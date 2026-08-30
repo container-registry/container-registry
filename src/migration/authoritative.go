@@ -41,9 +41,8 @@ var authoritativeSchemaLockTimeout = 10 * time.Minute
 
 const (
 	authoritativeSchemaLockQuery = "SELECT pg_advisory_xact_lock($1)"
-	// statement_timeout would cut the lock wait short of authoritativeSchemaLockTimeout
+	// the pool's statement_timeout would cut the lock wait and long DDL short
 	disableStatementTimeout = "SET LOCAL statement_timeout = 0"
-	restoreStatementTimeout = "RESET statement_timeout"
 )
 
 type schemaDB interface {
@@ -121,13 +120,10 @@ func applyAuthoritativeSchema(ctx context.Context, db schemaDB, path string) err
 	lockCtx, cancel := context.WithTimeout(ctx, authoritativeSchemaLockTimeout)
 	defer cancel()
 	if err := tx.Exec(ctx, disableStatementTimeout); err != nil {
-		return fmt.Errorf("disable statement timeout for authoritative 8gcr schema lock: %w", err)
+		return fmt.Errorf("disable statement timeout for authoritative 8gcr schema: %w", err)
 	}
 	if err := tx.Exec(lockCtx, authoritativeSchemaLockQuery, authoritativeSchemaLockID); err != nil {
 		return fmt.Errorf("lock authoritative 8gcr schema (another instance may hold it, waited up to %s): %w", authoritativeSchemaLockTimeout, err)
-	}
-	if err := tx.Exec(ctx, restoreStatementTimeout); err != nil {
-		return fmt.Errorf("restore statement timeout after authoritative 8gcr schema lock: %w", err)
 	}
 	if err := tx.Exec(ctx, string(schema)); err != nil {
 		return fmt.Errorf("apply authoritative 8gcr schema: %w", err)
