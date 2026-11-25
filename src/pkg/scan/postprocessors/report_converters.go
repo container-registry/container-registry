@@ -50,7 +50,7 @@ type nativeToRelationalSchemaConverter struct {
 
 // NewNativeToRelationalSchemaConverter returns a new instance of a V1 report to V2 report converter
 func NewNativeToRelationalSchemaConverter() NativeScanReportConverter {
-	return &nativeToRelationalSchemaConverter{dao: scan.NewVulnerabilityRecordDao()}
+	return &nativeToRelationalSchemaConverter{dao: cleanupLockedDao{scan.NewVulnerabilityRecordDao()}}
 }
 
 // ToRelationalSchema converts the vulnerability report data present as JSON  to the new relational VulnerabilityRecord instance
