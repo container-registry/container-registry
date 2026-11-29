@@ -188,6 +188,11 @@ To use locally built images instead, set `IMAGE_REPO=` (empty) in `.env`.
 
 Images resolve to `${IMAGE_REPO}harbor-core:${HARBOR_TAG}`, so the value must end with `/`.
 
+This compose file needs `HARBOR_TAG` v2.17.0 or later, or `latest` (the main
+branch build) until v2.17.0 is released. It has no registryctl service: the
+registry serves the GC deletion API itself, which older registry images lack,
+so garbage collection fails with them.
+
 Keep `HARBOR_TAG` in step with this compose file. Its portal healthcheck probes
 `127.0.0.1:8081/healthz`, which older portal images do not serve, so an older
 portal image stays `unhealthy` even though it works. Pull or build a portal image
