@@ -1,57 +1,79 @@
-# 8gcr
+# 8gears Container Registry
 
 <p align="center"><img alt="8gcr" width="256px" src="https://raw.githubusercontent.com/container-registry/container-registry/refs/heads/main/docs/img/8gcr-logo.svg"></p>
 
-<!-- The stable badge filters on v2.15.*; change the filter when the maintained line moves. -->
+<!-- The stable badge filters on v2.16.*; change the filter when the maintained line moves. -->
 [![Nightly](https://github.com/container-registry/container-registry/actions/workflows/nightly.yml/badge.svg)](https://github.com/container-registry/container-registry/actions/workflows/nightly.yml)
-[![stable](https://img.shields.io/github/v/release/container-registry/container-registry?filter=v2.15.*&label=stable)](https://github.com/container-registry/container-registry/releases?q=v2.15)
+[![stable](https://img.shields.io/github/v/release/container-registry/container-registry?filter=v2.16.*&label=stable)](https://github.com/container-registry/container-registry/releases?q=v2.16)
 [![beta](https://img.shields.io/github/v/release/container-registry/container-registry?include_prereleases&filter=*-beta&label=beta&color=orange)](https://github.com/container-registry/container-registry/releases?q=prerelease%3Atrue)
 [![helm](https://img.shields.io/github/v/release/container-registry/container-registry?filter=chart-v*&label=helm&logo=helm&logoColor=white)](https://github.com/container-registry/container-registry/releases?q=chart)
 
-Harbor is a CNCF graduated open-source container registry to store and manage container images and other OCI artifacts securely with policies, role-based access control, vulnerability scans and signing.
+8gears Container Registry (8gcr) is a distribution of [Harbor](https://goharbor.io), built by Harbor maintainers and contributors at [8gears](https://container-registry.com). Apache 2.0, with optional commercial extensions.
 
-Harbor is hosted by the [Cloud Native Computing Foundation](https://cncf.io)
-(CNCF).
-If you are an organization that wants to help shape the evolution of Harbor,
-[reach out](https://container-registry.com/contact/) to us.
+We build 8gcr backwards from the people who run it, with requirements from enterprises, public agencies and cloud providers.
 
-## What is 8gcr
+- Same API and clients as Harbor. Switch between Harbor and 8gcr within a minor version.
+- Includes upstream Harbor. Fixes and features made here are proposed upstream.
+- Same minor releases as Harbor, more frequent patch and security releases.
+- Ships features before upstream, mostly requested by customers of the commercial [8gcr](https://container-registry.com/8gcr).
 
-This project, 8gcr, is a community-driven evolution of Harbor, designed to accelerate innovation and lower the barrier to entry for contributors.
-It is the open source foundation of the [8gcr](https://container-registry.com/8gcr) (8gears Container Registry) commercial distribution, used across enterprises, government agencies, and cloud providers.
+If your organization wants to shape where 8gcr and Harbor go next, [reach out](https://container-registry.com/contact/).
 
-We're developing 8gcr as a [community proposal](https://github.com/goharbor/community/pull/272) with the goal of advancing Harbor and the container registry ecosystem.
+## Differences from Harbor
 
-- 8gcr and CNCF Harbor cross-pollinate: 8gcr cherry-picks features and fixes from Harbor, and upstream Harbor adopts features and concepts proven in 8gcr.
-- 8gcr follows Harbor's release cadence. The `main` branch always targets the next development release in `VERSION`; published release state is tracked by release-please.
-- 8gcr is a drop-in replacement for Harbor.
+8gcr focuses on operational excellence through resource and cost utilization, scalability, stability and load distribution, on software supply chain transparency, and on enterprise fit with features outside the scope of the community edition.
+
+**Operations at scale**
+- pgx/v5 database driver with a connection pool
+- Exporter metrics served by core, Grafana dashboard with pool metrics
+- Scheduled jobs spread across the minute instead of firing together
+- Schema reconciled on start, independent of migration numbers
+- Docker Distribution v3, with patches not yet released upstream
+- [Compose deployment](deploy/compose/README.md) without `install.sh`, non-root, Docker and Podman
+
+**Supply chain**
+- Scratch-based, signed multi-arch images, scanned daily for CVEs
+- Audit log: client IP and user agent for push, pull and delete, export, configuration page
+- Conditional immutability rules: recently pushed, recently pulled, most recent N
+- Model Sync from Hugging Face (beta)
+
+**Enterprise requirements**
+- Production [Helm chart](deploy/chart/README.md), tested on [OpenShift](deploy/chart/docs/guide/openshift.md), [Rancher](deploy/chart/docs/guide/rancher.md), [k3s](deploy/chart/docs/guide/k3s.md), [Nutanix (NKP)](deploy/chart/docs/guide/nutanix-kp.md)
+- Replication to `sftp://` and `s3://` endpoints
+- Harbor Satellite support
+- Optional commercial extensions, see [Commercial](#commercial)
+- Bookmarks for projects, repositories, tags and filtered lists (beta)
 
 
-## Notable Changes in 8gcr
-- Contributor/Maintainer ladder automation
-- Continuous delivery
-- Easy Contributor onboarding with out of the box dev environments
-- Multi-architecture artifacts
-- Scratch images with minimal size and attack surface.
-- Use of Docker Distribution V3
-- Replicate images to SFTP endpoints
-- Harbor Satellite Support
-- Versatile Helm Chart
-- Open Compose (install.sh less) supporting Docker & Podman Compose
-- Support for OpenShift, Rancher, k3s, Nutanix (NKP)
-- Prepending vetted features not yet upstream — see the [release notes](https://github.com/container-registry/container-registry/releases)
-- See [ROADMAP.md](/ROADMAP.md) for more...
+8gcr 2.15.x shipped 16 releases with 20 features, 125 fixes and 106 changes cherry-picked from Harbor.
+8gcr 2.16.0 added 19 features, 113 fixes and 131 cherry-picks.
+
+Full list: [release notes](https://github.com/container-registry/container-registry/releases), plans: [ROADMAP.md](/ROADMAP.md).
+
+## Commercial
+
+8gears offers commercial support for Harbor and 8gcr, and a set of extensions built on top of this open source code. Extensions are opt-in and require a commercial license when enabled.
+
+- Branding: product name, login page and header colors
+- Federated Robot Accounts: push and pull with short-lived OIDC tokens from GitHub, GitLab, Kubernetes and cloud providers, no static robot secrets
+- Multi-Format Artifacts (beta): NPM, PyPI, Maven, Cargo, Nix, Go modules and Homebrew next to container images
+- SFTP Replication: replicate artifacts to SFTP endpoints
+- OTLP Audit Logging: forward audit log events over OpenTelemetry
+- PGX Monitoring: database connection pool metrics over OpenTelemetry
+- AWS RDS IAM Authentication: connect to RDS without a database password
+
+Full list: [release notes](https://github.com/container-registry/container-registry/releases)
 
 ## Harbor Features
 
 * **Cloud native registry**: Stores container images and OCI artifacts, including Helm charts as OCI artifacts, for container runtimes and orchestration platforms.
 * **Role based access control**: Users access repositories through 'projects', with per-project permissions on the artifacts they contain.
-* **Policy based replication**: Replicate artifacts between registry instances by policy and filters (repository, tag, label) with automatic retries — for load balancing, high availability, and multi-datacenter/hybrid/multi-cloud deployments.
+* **Policy based replication**: Replicate artifacts between registry instances by policy and filters (repository, tag, label) with automatic retries, for load balancing, high availability, and multi-datacenter/hybrid/multi-cloud deployments.
 * **Vulnerability scanning**: Scans images for vulnerabilities and enforces policy checks to block vulnerable images from being deployed.
 * **LDAP/AD support**: Integrates with enterprise LDAP/AD for authentication and group import, mapping groups to project permissions.
 * **OIDC support**: Authenticates users via OpenID Connect against an external identity provider, with single sign-on into the portal.
 * **Image deletion & garbage collection**: Delete artifacts and reclaim storage by running garbage collection on dangling manifests and unreferenced blobs.
-* **Image signing & verification**: Released images are signed with keyless [cosign](https://github.com/sigstore/cosign) signatures — see [docs/signature-verification.md](docs/signature-verification.md).
+* **Image signing & verification**: Released images are signed with keyless [cosign](https://github.com/sigstore/cosign) signatures, see [docs/signature-verification.md](docs/signature-verification.md).
 * **Graphical user portal**: Browse, search repositories, and manage projects from the web UI.
 * **Auditing**: All repository operations are tracked through logs.
 * **Grafana dashboards**: A [Harbor metrics dashboard](contrib/grafana-dashboard/README.md) and [Security Hub vulnerability dashboard](contrib/grafana-dashboard/security-hub.md), shippable with the Helm chart.
@@ -67,88 +89,71 @@ For the architecture design of 8gcr, see [Architecture Overview](docs/architectu
 
 8gcr exposes a RESTful API for administrative operations and integration. Explore it in the [Swagger editor](https://editor.swagger.io/?url=https://raw.githubusercontent.com/container-registry/container-registry/main/api/v2.0/swagger.yaml) or from the source spec [`api/v2.0/swagger.yaml`](api/v2.0/swagger.yaml).
 
-## Install & Run
+## Install
 
-**System requirements:** Docker Engine 24+ with Compose v2.24+.
+Images and the chart are published to `8gears.container-registry.com/8gcr/`.
 
-### Pick a version
+- **Stable:** newest `v2.16.x`, built from `release-2.16`. Patch releases only.
+- **Beta:** `v2.17.0-beta`, rebuilt nightly from `main`. The tag moves, pin a stable tag for anything you keep running.
 
-| Channel | Tag | Built from | Use it for |
-|---------|-----|------------|------------|
-| Stable | the newest `v2.15.x`, shown in the badge above | `release-2.15` | Production. Patch releases only, no new features. |
-| Beta | `v2.16.0-beta` | `main`, updated nightly when release-eligible changes are pending | Trying the next release and reporting what breaks before it ships. |
-| Source | `main` | nothing published | Development only, see [Development](#development). |
+Release notes for every tag: [releases page](https://github.com/container-registry/container-registry/releases).
 
-Both channels are published to `8gears.container-registry.com/8gcr/`, and every tag has its
-notes on the [releases page](https://github.com/container-registry/container-registry/releases).
+### Docker Compose
 
-The beta tag rolls: the nightly build moves it onto that night's commit, so the same tag
-pulled a week apart is a different image. Pin a stable tag for anything you have to keep
-running, and watch the Nightly badge above before you pull a beta.
+Requires Docker Engine 24+ with Compose v2.24+, or Podman Compose.
 
-**Docker Compose** — see [deploy/compose/README.md](deploy/compose/README.md):
+Try it locally, no TLS, `http://localhost`, `admin` / `Harbor12345`:
 
 ```bash
-cd deploy/compose
-cp .env.example .env          # set HARBOR_TAG, EXT_ENDPOINT, TLS_CERT/TLS_KEY, and secrets
-docker compose up -d
+git clone --branch v2.16.0 https://github.com/container-registry/container-registry.git
+cd container-registry
+task dev:release:up IMAGE_REPO=8gears.container-registry.com/8gcr/ TAG=v2.16.0
 ```
 
-**Kubernetes** — install the 8gcr Helm chart (`deploy/chart/`, also published as an OCI artifact; under active development). Platform guides live in [deploy/chart/docs/guide/](deploy/chart/docs/guide/) (k3s, OpenShift, Rancher, Nutanix).
+Production setup with TLS, secrets and upgrades: [deploy/compose/README.md](deploy/compose/README.md).
 
-The chart carries its own version, released under `chart-v*` tags and shown in the helm
-badge above. It does not track the Harbor version, so read its `appVersion` to see which
-Harbor release a given chart deploys.
+### Kubernetes (Helm)
+
+```bash
+helm install harbor oci://8gears.container-registry.com/8gcr/charts/harbor \
+  --version 2.2.1 -n harbor --create-namespace -f my-values.yaml
+```
+
+The chart needs an external PostgreSQL. It has its own version (`chart-v*` tags); its `appVersion` is the 8gcr release it deploys.
+
+- Local cluster: [k3d example](deploy/chart/example/k3d-local/README.md), with a throwaway PostgreSQL
+- Values and options: [deploy/chart/README.md](deploy/chart/README.md)
+- Platform guides: [k3s](deploy/chart/docs/guide/k3s.md), [OpenShift](deploy/chart/docs/guide/openshift.md), [Rancher](deploy/chart/docs/guide/rancher.md), [Nutanix](deploy/chart/docs/guide/nutanix-kp.md)
+- More examples (Argo CD, Flux, EKS IRSA, private CA): [deploy/chart/example/](deploy/chart/example/)
 
 ## Development
 
-8gcr uses [Taskfile](https://taskfile.dev) for local development and in pipelines for a fast, hybrid development environment with hot reload capabilities.
+Build and run 8gcr from source with hot reload, driven by [Task](https://taskfile.dev).
 
-### Prerequisites
-
-| Tool | Version | Purpose |
-|------|---------|---------|
-| [Task](https://taskfile.dev/installation/) | v3.x | Build system (replaces Make) |
-| [Docker](https://docs.docker.com/get-docker/) / [Podman](https://podman.io/) | 20.10.10+ | Dev environment, linting, image builds |
-| [Go](https://go.dev/dl/) | see `versions.env` | Backend compilation and tests |
-| [Bun](https://bun.sh) | see `versions.env` | Frontend dependency management |
-| [Node.js](https://nodejs.org/) | 16+ | Frontend build, tests, and API codegen |
-| Git | any | Required by build metadata and mock checks |
-
-Additional Go tools (`air`, `dlv`, `govulncheck`) are auto-installed on first use via `go install` or by running `task setup`.
-
-### Quick Start
+Requirements: Task v3, Docker or Podman, Go and Bun (versions in `versions.env`), Node.js 16+, Git. `task setup` installs `air`, `dlv` and `govulncheck`.
 
 ```bash
-# Install Task
-brew install go-task/tap/go-task  # macOS
-# or: sh -c "$(curl --location https://taskfile.dev/install.sh)" -- -d  # Linux
-
-# Start DevEnv
-task
-
-# Open http://localhost:4200
+brew install go-task/tap/go-task   # or: sh -c "$(curl --location https://taskfile.dev/install.sh)" -- -d
+task                               # full dev environment, portal on http://localhost:4200
 ```
 
-### Common Commands
+Test locally built release images with Compose:
 
 ```bash
-task                     # Start full dev environment (foreground)
-task setup               # Install development tools (air, dlv, govulncheck)
-task build               # Build all binaries (alias: task b:all-binaries)
-task images              # Build all Docker images
-task test                # Run all tests (alias: task t:all)
-task lint                # Run API lint, Go lint, and vuln-check
-task test:unit:pure      # Run pure unit tests only
-task test:unit:db        # Run DB-backed unit tests only
-task clean               # Clean build artifacts
-task info                # Show build info and tool versions
-task -l                  # List all available tasks
+task images                        # build all images
+task dev:release:up IMAGE_REPO=8gears.container-registry.com/8gcr/   # run them on http://localhost
 ```
 
-Namespace aliases: `b:` (build), `t:` (test), `img:` (image), `d:` (dev).
+```bash
+task build               # build all binaries
+task test                # all tests
+task test:unit:pure      # unit tests without a database
+task test:unit:db        # DB-backed unit tests
+task lint                # API lint, Go lint, vuln-check
+task -l                  # list all tasks
+```
 
-See [devenv/README.md](devenv/README.md) for detailed development environment commands.
+Details: [devenv/README.md](devenv/README.md).
 
 ## Contributing
 
@@ -169,7 +174,8 @@ The [compatibility list](https://goharbor.io/docs/edge/install-config/harbor-com
 
 ## Demos
 
-* **[Live Demo](https://8gcr.container-registry.dev)** - A demo environment with the latest 8gcr build.
+* **[Live Demo](https://demo.container-registry.com)** - A demo environment with the latest 8gcr release.
+* **[Dev Env](https://8gcr.container-registry.dev)** - A test environment with the latest 8gcr build.
 * **[Harbor Demo Videos](https://github.com/goharbor/harbor/wiki/Video-demos-for-Harbor)** - Demos for Harbor features and continuously updated.
 
 ## Partners and Users
@@ -179,4 +185,6 @@ For a list of users, please refer to [ADOPTERS.md](ADOPTERS.md).
 
 ## License
 
-Harbor is available under the [Apache 2 license](LICENSE).
+8gears Container Registry is available under the [Apache 2 license](LICENSE).
+
+Commercial features of [8gcr](https://container-registry.com/8gcr) are optional extensions under a commercial license. They are not part of this repository and are not covered by the Apache 2 license. Everything in this repository works without them.
