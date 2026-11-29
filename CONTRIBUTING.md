@@ -1,4 +1,17 @@
-# Contributing to 8gcr
+# Contributing to 8gears Container Registry
+
+8gcr is developed in the open and improved by its users, contributors and maintainers. Reports, reviews and tests from people who run it decide what we build next.
+
+## Before you open a pull request
+
+Please do not open unsolicited pull requests. Open an [issue](https://github.com/container-registry/container-registry/issues) or ask in [Slack](https://cloud-native.slack.com/archives/C0B3SFW2N4T) first. Describe the problem and wait for a maintainer to agree on the approach. Pull requests opened without that agreement may be closed without review.
+
+Often the most useful contribution is not new code:
+
+- **Review open pull requests:** look for bugs, edge cases and missing tests.
+- **Test pull request builds:** every PR publishes images. Run them against your setup and report what works and what breaks.
+- **Report bugs** with steps to reproduce, the version and logs.
+- **Add your use case** to existing issues.
 
 Thank you for contributing! This guide explains how to open PRs and merge them correctly so the automated release pipeline works as expected.
 
