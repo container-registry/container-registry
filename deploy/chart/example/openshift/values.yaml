@@ -103,6 +103,11 @@ registry:
   image:
     repository: ttl.sh/harbor-next/harbor-registry
     tag: "v2.15.0"
+  # v2.15.0 predates the registry GC API, so the registryctl sidecar still runs
+  controller:
+    image:
+      repository: ttl.sh/harbor-next/harbor-registryctl
+      tag: "v2.15.0"
   persistence:
     enabled: true
     storageClass: "gp3"

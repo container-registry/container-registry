@@ -21,6 +21,10 @@ portal:
   deploymentStrategy:
     type: Recreate
 registry:
+  controller:
+    image:
+      repository: mirror/harbor-registryctl
+      registry: harbor.example.com
   extraEnv:
   - name: OTEL_TRACES_EXPORTER
     value: none

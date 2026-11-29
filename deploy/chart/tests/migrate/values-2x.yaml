@@ -53,6 +53,7 @@ registry:
         value: none
   controller:
     image:
+      repository: harbor.example.com/mirror/harbor-registryctl
       tag: v2.11.0
     resources:
       requests:

@@ -416,7 +416,7 @@ For kustomize overlays, GitOps pipelines, or external config generators:
 
 ```yaml
 registry:
-  existingConfigMap: my-registry-config       # config.yml (+ ctl-config.yml for image.source=upstream)
+  existingConfigMap: my-registry-config       # config.yml (+ ctl-config.yml while the registryctl sidecar runs)
   storageCredentials:
     s3:
       existingSecret: my-s3-creds             # still wired even with external ConfigMap

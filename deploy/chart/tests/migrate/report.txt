@@ -5,7 +5,7 @@
   tables: docs/MIGRATION-REFERENCE.md
 ============================================================
 
-WARN — migrated, but review the changed behavior (7)
+WARN — migrated, but review the changed behavior (8)
   * nginx.*
       The nginx reverse proxy deployment is gone — Ingress/Gateway/ expose Services route to core directly (core proxies the portal). Use ingress.annotations for body-size or ssl-redirect tuning and portal.existingConfigMap for custom portal nginx config.
   * core.secret
@@ -14,8 +14,12 @@ WARN — migrated, but review the changed behavior (7)
   * core probe overrides
       -> core.probes
       Probe tuning is not auto-migrated. Probes are now full Kubernetes probe specs under <component>.probes.{startup,liveness,readiness} with retuned defaults (fast 2s startup polling instead of fixed initialDelay) — review those before carrying old timings over.
-  * registry.controller.*
-      The migrated values target Harbor Next images (image.source 8gcr), whose registry serves the GC deletion API itself, so no controller sidecar runs. Controller image and resources were dropped; controller.extraEnvVars moved to registry.extraEnv. Only if you switch to image.source upstream, set registry.controller again.
+  * registry.controller.resources
+      -> registry.resources
+      Registry and registryctl share ONE resources block now — controller-specific resources were dropped.
+  * registry.controller.image.repository
+      -> registry.controller.image.registry / .repository
+      Custom registry carried over — make sure it serves 8gcr images. A registry host (if present) was split into image.registry; the legacy tag was dropped (now defaults to the chart appVersion).
   * registry.credentials.password
       -> registry.credentials.password
       Carried over, but this is the publicly known 2.x default — change it.
@@ -24,7 +28,7 @@ WARN — migrated, but review the changed behavior (7)
   * metrics.serviceMonitor.metricRelabelings/relabelings
       No equivalent — dropped. Apply relabelings in your Prometheus config or via an own ServiceMonitor (extraManifests).
 
-INFO — mapped automatically (16)
+INFO — mapped automatically (17)
   * secretKey
       -> secretKey
       Carried over. Keep it identical to the old install whenever you reuse the 2.x database — replication endpoints and scanner credentials are encrypted with it.
@@ -37,6 +41,9 @@ INFO — mapped automatically (16)
   * updateStrategy.type
       -> <component>.deploymentStrategy.type
       Now a full per-component Deployment strategy spec — applied to core, portal, registry, jobservice, and exporter.
+  * registry.controller.image
+      -> registry.controller.image
+      Only used while the registryctl sidecar runs: with image.source upstream or a Harbor Next registry tag before v2.17.0. From v2.17.0 the registry serves the GC deletion API itself; remove the override then.
   * registry.relativeurls
       -> registry.config.http.relativeurls
       Now plain distribution config syntax.
