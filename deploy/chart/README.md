@@ -1,6 +1,6 @@
 # harbor
 
-A modern, production-ready Helm chart for [Harbor distribution 8gcr](https://github.com/container-registry/8gcr) - the cloud-native container registry for Kubernetes.
+A modern, production-ready Helm chart for [Harbor distribution 8gcr](https://github.com/container-registry/container-registry) - the cloud-native container registry for Kubernetes.
 
 ## TL;DR
 
@@ -22,7 +22,7 @@ helm install my-harbor oci://8gears.container-registry.com/8gcr/charts/harbor \
 
 ## Why This Chart?
 
-This chart is a ground-up redesign of the Harbor Helm chart with modern Kubernetes best practices, built for [8gcr](https://github.com/container-registry/8gcr):
+This chart is a ground-up redesign of the Harbor Helm chart with modern Kubernetes best practices, built for [8gcr](https://github.com/container-registry/container-registry):
 
 | Feature | Legacy harbor-helm | This Chart |
 |---------|-------------------|------------|
@@ -503,6 +503,10 @@ tls:
     renewBefore: 360h  # 15 days
 ```
 
+### Trivy Scanner Subchart Mode
+
+`harbor-scanner-trivy.enabled: true` deploys the Trivy adapter from the [harbor-scanner-trivy](https://github.com/container-registry/harbor-scanner-trivy/tree/main/deploy/chart) subchart instead of the built-in `trivy.*` templates; it wins when both are enabled. Its values follow that chart's shape, and its Redis URL defaults to the bundled Valkey, so set `harbor-scanner-trivy.redis.url` for external Redis or Valkey auth. Key map: [MIGRATION-REFERENCE](docs/MIGRATION-REFERENCE.md).
+
 ### HPA / Autoscaling
 
 Per-component HPAs target the matching Deployment (or the trivy StatefulSet) and the controller template OMITS `replicas:` whenever `autoscaling.enabled=true` — otherwise each `helm upgrade` would reset the count and fight the HPA. Available on `core`, `jobservice`, `registry`, `portal`, and `trivy`.
@@ -768,6 +772,7 @@ Kubernetes: `>=1.28.0-0`
 
 | Repository | Name | Version |
 |------------|------|---------|
+| oci://8gears.container-registry.com/8gcr/charts | harbor-scanner-trivy | 1.0.1 |
 | oci://ghcr.io/valkey-io/valkey-helm | valkey | 0.12.1 |
 | oci://registry-1.docker.io/cloudpirates | postgresql(postgres) | 0.21.2 |
 
@@ -814,7 +819,7 @@ Kubernetes: `>=1.28.0-0`
 | core.probes | object | See [values.yaml](values.yaml) | Container probes, rendered verbatim (full Kubernetes probe spec — change paths, ports, timings, or swap httpGet for exec/grpc freely). `startup` gates liveness/readiness: its 2s period makes the pod Ready as soon as the endpoint responds instead of after a fixed initialDelay, while the failureThreshold gives slow first boots (DB migrations) a 180s budget. Disable a probe by setting it to null. |
 | core.quotaUpdateProvider | string | `"db"` | Quota update provider (db or redis) |
 | core.replicas | int | `1` | Number of Core replicas (ignored when autoscaling.enabled=true) |
-| core.resources | object | `{"limits":{"memory":"512Mi"},"requests":{"cpu":"100m","memory":"256Mi"}}` | Core resource requests and limits |
+| core.resources | object | `{"limits":{"memory":"512Mi"},"requests":{"cpu":"100m","memory":"256Mi"}}` | Core resource requests and limits. Core sets its Go soft memory limit (GOMEMLIMIT) to 90% of limits.memory at startup; set GOMEMLIMIT in core.extraEnv to override it. |
 | core.secret | object | {} | Sensitive config for Core (converted to env vars in Secret) |
 | core.securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"readOnlyRootFilesystem":true,"runAsGroup":10000,"runAsNonRoot":true,"runAsUser":10000,"seccompProfile":{"type":"RuntimeDefault"}}` | Security context for Core container |
 | core.serviceAccount | object | `{"annotations":{},"automountServiceAccountToken":false,"create":true,"name":""}` | Service account settings for Core |
@@ -938,6 +943,12 @@ Kubernetes: `>=1.28.0-0`
 | global.imageRegistry | string | `""` | Override the registry host for ALL component images at once (air-gap / mirror). When set it wins over per-component `image.registry` and `image.source`. Repository paths are preserved, so a flat mirror works (`global.imageRegistry=mirror.io` -> `mirror.io/8gcr/harbor-core`). Propagated to subcharts; the valkey subchart image must be mirrored/overridden separately (it may not honor this). |
 | global.priorityClassName | string | `""` | Priority class name for all component pods |
 | global.revisionHistoryLimit | int | `3` | Number of old ReplicaSets to retain (K8s default is 10) |
+| harbor-scanner-trivy.enabled | bool | `false` | Deploy the Trivy adapter via the harbor-scanner-trivy subchart instead of the built-in `trivy.*` templates |
+| harbor-scanner-trivy.nameOverride | string | `"scanner-trivy"` | Kept apart from the built-in `<fullname>-trivy` so switching modes replaces the StatefulSet instead of patching its immutable selector |
+| harbor-scanner-trivy.persistence.enabled | bool | `false` |  |
+| harbor-scanner-trivy.redis | object | `{"url":"redis://valkey:6379/5"}` | Cannot inherit `externalRedis` or Valkey auth; set it for those setups |
+| harbor-scanner-trivy.trivy.dbRepository | string | `"mirror.gcr.io/aquasec/trivy-db,ghcr.io/aquasecurity/trivy-db"` |  |
+| harbor-scanner-trivy.trivy.javaDBRepository | string | `"mirror.gcr.io/aquasec/trivy-java-db,ghcr.io/aquasecurity/trivy-java-db"` |  |
 | harborAdminPassword | string | `""` | Harbor admin password (initial setup). **REQUIRED** unless `existingSecretAdminPassword` is set. Do not use the legacy default `Harbor12345` — it is publicly known. For production reference a pre-created Secret via `existingSecretAdminPassword` rather than passing the value here. Rotate from the Harbor UI after first login. |
 | image | object | `{"pullPolicy":"IfNotPresent","source":"8gcr"}` | Global image settings |
 | image.pullPolicy | string | `"IfNotPresent"` | Image pull policy for all Harbor components |
@@ -987,7 +998,7 @@ Kubernetes: `>=1.28.0-0`
 | jobservice.podSecurityContext | object | `{"fsGroup":10000}` | Pod security context for Jobservice |
 | jobservice.probes | object | See [values.yaml](values.yaml) | Container probes, rendered verbatim. See `core.probes` for the tuning rationale. Startup budget is long (120s) because jobservice waits on core availability during first boot. |
 | jobservice.replicas | int | `1` | Number of Jobservice replicas (ignored when autoscaling.enabled=true) |
-| jobservice.resources | object | `{"limits":{"memory":"512Mi"},"requests":{"cpu":"100m","memory":"256Mi"}}` | Jobservice resource requests and limits |
+| jobservice.resources | object | `{"limits":{"memory":"512Mi"},"requests":{"cpu":"100m","memory":"256Mi"}}` | Jobservice resource requests and limits. Jobservice sets its Go soft memory limit (GOMEMLIMIT) to 90% of limits.memory at startup; set GOMEMLIMIT in jobservice.extraEnv to override it. |
 | jobservice.secret | object | {} | Sensitive config for Jobservice (converted to env vars in Secret) |
 | jobservice.securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"readOnlyRootFilesystem":true,"runAsGroup":10000,"runAsNonRoot":true,"runAsUser":10000,"seccompProfile":{"type":"RuntimeDefault"}}` | Security context for Jobservice container |
 | jobservice.serviceAccount | object | `{"annotations":{},"automountServiceAccountToken":false,"create":true,"name":""}` | Service account settings for Jobservice |
@@ -1151,7 +1162,7 @@ Kubernetes: `>=1.28.0-0`
 | trivy.image.digest | string | `""` | Pin by digest (sha256:...); used instead of tag when set |
 | trivy.image.registry | string | `""` | Registry host override; empty uses `image.source` (`global.imageRegistry` wins over both) |
 | trivy.image.repository | string | `""` | Repository override (path WITHOUT registry host); empty uses `image.source` |
-| trivy.image.tag | string | `""` | Trivy adapter image tag (defaults to appVersion) |
+| trivy.image.tag | string | `""` | Trivy adapter image tag (defaults to the `image.source` pin, else appVersion) |
 | trivy.initContainers | list | `[]` | Init containers (run before main containers) |
 | trivy.insecure | bool | `false` | Skip verifying registry certificate |
 | trivy.javaDBRepository[0] | string | `"mirror.gcr.io/aquasec/trivy-java-db"` |  |
