@@ -1198,10 +1198,11 @@ Kubernetes: `>=1.28.0-0`
 | trivy.vulnType | string | `"os,library"` | Vulnerability types to scan (os,library) |
 | valkey.architecture | string | `"standalone"` | Valkey architecture: standalone or replication |
 | valkey.auth | object | `{"enabled":false,"password":""}` | Valkey authentication settings |
-| valkey.dataStorage | object | `{"enabled":false}` | Valkey persistence configuration |
+| valkey.deploymentStrategy | string | `"RollingUpdate"` | Valkey Deployment update strategy. Valkey chart 1.x defaults to Recreate, which only matters with a ReadWriteOnce volume; without persistence RollingUpdate keeps upgrades free of downtime. |
 | valkey.enabled | bool | `true` | Enable Valkey subchart |
 | valkey.fullnameOverride | string | `"valkey"` |  |
 | valkey.initResources | object | `{"limits":{"memory":"64Mi"},"requests":{"cpu":"10m","memory":"32Mi"}}` | Resources for the valkey init container (subchart passthrough) |
+| valkey.persistence | object | `{"enabled":false}` | Valkey persistence configuration. Redis data is disposable, so it lives on an emptyDir by default. |
 | valkey.podSecurityContext.fsGroup | int | `1000` |  |
 | valkey.podSecurityContext.runAsGroup | int | `1000` |  |
 | valkey.podSecurityContext.runAsUser | int | `1000` |  |

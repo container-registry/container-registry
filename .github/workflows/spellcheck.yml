@@ -44,7 +44,7 @@ jobs:
           esac
 
           install_dir="$(mktemp -d)"
-          curl -fsSL "https://github.com/crate-ci/typos/releases/download/v${TYPOS_VERSION}/typos-v${TYPOS_VERSION}-${target}.tar.gz" -o /tmp/typos.tar.gz
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 "https://github.com/crate-ci/typos/releases/download/v${TYPOS_VERSION}/typos-v${TYPOS_VERSION}-${target}.tar.gz" -o /tmp/typos.tar.gz
           tar -xzf /tmp/typos.tar.gz -C "$install_dir" --strip-components=1 --no-same-owner --no-same-permissions
           typos="$install_dir/typos"
 
