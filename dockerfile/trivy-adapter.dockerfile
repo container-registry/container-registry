@@ -13,6 +13,7 @@ FROM alpine:${ALPINE_VERSION} AS certs
 FROM 8gears.container-registry.com/healthprobe/healthprobe:${HEALTHPROBE_VERSION} AS healthprobe
 
 FROM docker.io/aquasec/trivy:${TRIVY_BASE_IMAGE_VERSION}
+RUN apk upgrade --no-cache
 COPY --from=certs /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 ARG TARGETARCH
 COPY --from=healthprobe /healthprobe-notls /healthprobe
