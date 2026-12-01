@@ -32,7 +32,7 @@ The artifact backbone of the software supply chain.
 - ✅ **Audit log context** (2.16): client IP and user agent for push, pull and delete.
 - ✅ **Audit log forwarding over OTLP** 💲 (2.16).
 - ✅ **Model Sync** (beta, 2.16): import Hugging Face models as OCI artifacts.
-- ✅ **Multi-format artifacts** 💲 (beta, 2.16): NPM, PyPI, Maven, Cargo, Nix, Go modules and Homebrew next to container images.
+- ✅ **Package Repositories** 💲 (beta, 2.16): NPM, PyPI, Maven, Cargo, Nix, Go modules and Homebrew next to container images.
 - 🚧 **Helm chart proxy**: proxy and replicate charts in ChartMuseum format.
 - 🗓 **Risk-based vulnerability triage**: risk score from EPSS, CISA KEV, fixability and severity; suppression via OpenVEX/CSAF with owner, justification and expiry.
 - 🗓 **Continuous rescanning**: scan-coverage visibility and automatic rescans when the CVE database updates.
