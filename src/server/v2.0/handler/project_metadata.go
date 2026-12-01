@@ -183,6 +183,15 @@ func (p *projectMetadataAPI) validate(ctx context.Context, projectID int64, meta
 				WithMessagef("invalid value for %s: %d", key, v)
 		}
 		metas[proModels.ProMetaMaxUpstreamConn] = strconv.FormatInt(v, 10)
+	case proModels.ProMetaProxyCacheRefreshDuration, proModels.ProMetaProxyCacheMissDuration:
+		if err := p.requireProxyProject(ctx, projectID); err != nil {
+			return nil, err
+		}
+		v, err := proModels.ParseProxyCacheDuration(key, value)
+		if err != nil {
+			return nil, errors.New(nil).WithCode(errors.BadRequestCode).WithMessage(err.Error())
+		}
+		metas[key] = strconv.FormatInt(v, 10)
 	case proModels.ProMetaProxyCacheFilterPattern:
 		if err := p.requireProxyProject(ctx, projectID); err != nil {
 			return nil, err
@@ -242,15 +251,15 @@ func validateProxyCacheFilterMetadata(metas map[string]string) error {
 	})
 }
 
-// requireProxyProject rejects proxy-cache-filter metadata changes on projects
-// that are not proxy cache projects.
+// requireProxyProject rejects proxy cache metadata changes on projects that are
+// not proxy cache projects.
 func (p *projectMetadataAPI) requireProxyProject(ctx context.Context, projectID int64) error {
 	pro, err := p.proCtl.Get(ctx, projectID)
 	if err != nil {
 		return err
 	}
 	if !pro.IsProxy() {
-		return errors.New(nil).WithCode(errors.BadRequestCode).WithMessage("can not update the normal project with proxy cache filter metadata")
+		return errors.New(nil).WithCode(errors.BadRequestCode).WithMessage("can not update the normal project with proxy cache metadata")
 	}
 	return nil
 }
