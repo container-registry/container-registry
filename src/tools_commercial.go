@@ -30,6 +30,12 @@
 package tools
 
 import (
+	// 0002-branding
+	_ "github.com/srwiley/oksvg"
+	_ "github.com/srwiley/rasterx"
+	_ "golang.org/x/image/draw"
+	_ "golang.org/x/image/webp"
+
 	// 0003-sftp-replication
 	_ "github.com/aws/aws-sdk-go/service/s3"
 	_ "github.com/pkg/sftp"
