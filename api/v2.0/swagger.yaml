@@ -5363,6 +5363,33 @@ paths:
           description: The API server is alive
           schema:
             type: string
+  /branding/favicon:
+    get:
+      operationId: getFavicon
+      summary: Redirect to the tab icon.
+      description: >-
+        Redirects to the browser tab icon for the light or dark color scheme.
+        Without a configured icon it redirects to the stock Harbor icon. This
+        path does not require any authentication.
+      tags:
+        - systeminfo
+      parameters:
+        - $ref: '#/parameters/requestId'
+        - name: theme
+          in: query
+          type: string
+          enum: [light, dark]
+          required: false
+          description: The color scheme of the icon; light when omitted.
+      responses:
+        '302':
+          description: Redirect to the icon.
+          headers:
+            Location:
+              type: string
+              description: The icon URL.
+        '404':
+          $ref: '#/responses/404'
   /retentions/metadatas:
     get:
       summary: Get Retention Metadatas
