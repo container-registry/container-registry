@@ -177,4 +177,58 @@ func TestPackageRepoTablesRenameFromMultiFormat(t *testing.T) {
 	if nextID != 2 {
 		t.Errorf("new package id is %d, want 2", nextID)
 	}
+
+	// a 2.16 core started after the rename (rollback) recreates the legacy tables
+	recreate := func(row bool) {
+		t.Helper()
+		statements := []string{
+			"CREATE TABLE multi_format_package (id BIGSERIAL PRIMARY KEY, native_name VARCHAR(512))",
+			"CREATE TABLE multi_format_version (id BIGSERIAL PRIMARY KEY, package_id BIGINT REFERENCES multi_format_package(id))",
+		}
+		if row {
+			statements = append(statements, "INSERT INTO multi_format_package (native_name) VALUES ('written-by-2.16')")
+		}
+		for _, statement := range statements {
+			if _, err := db.ExecContext(ctx, statement); err != nil {
+				t.Fatalf("recreate legacy tables %q: %v", statement, err)
+			}
+		}
+	}
+	legacyExists := func() bool {
+		t.Helper()
+		var found bool
+		if err := db.QueryRowContext(ctx, "SELECT to_regclass('multi_format_package') IS NOT NULL").Scan(&found); err != nil {
+			t.Fatalf("look up multi_format_package: %v", err)
+		}
+		return found
+	}
+
+	recreate(false)
+	if err := applyAuthoritativeSchema(ctx, sqlSchemaDB{db: db}, path); err != nil {
+		t.Fatalf("applyAuthoritativeSchema() with empty legacy tables: %v", err)
+	}
+	if legacyExists() {
+		t.Error("empty legacy tables recreated by a 2.16 core were not dropped")
+	}
+
+	recreate(true)
+	if err := applyAuthoritativeSchema(ctx, sqlSchemaDB{db: db}, path); err != nil {
+		t.Fatalf("applyAuthoritativeSchema() with filled legacy tables: %v", err)
+	}
+	var legacyRows int
+	var legacyVersion bool
+	if err := db.QueryRowContext(ctx,
+		"SELECT (SELECT count(*) FROM multi_format_package), to_regclass('multi_format_version') IS NOT NULL").Scan(&legacyRows, &legacyVersion); err != nil {
+		t.Fatalf("legacy tables holding rows were dropped: %v", err)
+	}
+	if legacyRows != 1 || !legacyVersion {
+		t.Errorf("legacy tables kept %d rows (want 1), multi_format_version kept = %v", legacyRows, legacyVersion)
+	}
+	var packages int
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM package_repo_package").Scan(&packages); err != nil {
+		t.Fatalf("count packages: %v", err)
+	}
+	if packages != 2 {
+		t.Errorf("package_repo_package has %d rows, want 2", packages)
+	}
 }
