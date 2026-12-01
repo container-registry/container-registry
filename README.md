@@ -56,7 +56,7 @@ Full list: [release notes](https://github.com/container-registry/container-regis
 
 - Branding: product name, login page and header colors
 - Federated Robot Accounts: push and pull with short-lived OIDC tokens from GitHub, GitLab, Kubernetes and cloud providers, no static robot secrets
-- Multi-Format Artifacts (beta): NPM, PyPI, Maven, Cargo, Nix, Go modules and Homebrew next to container images
+- Package Repositories (beta): NPM, PyPI, Maven, Cargo, Nix, Go modules and Homebrew next to container images
 - SFTP Replication: replicate artifacts to SFTP endpoints
 - OTLP Audit Logging: forward audit log events over OpenTelemetry
 - PGX Monitoring: database connection pool metrics over OpenTelemetry

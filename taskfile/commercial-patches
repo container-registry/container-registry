@@ -4,5 +4,5 @@
 0004-federated-robot-accounts
 0005-pgx-monitoring
 0006-aws-rds-iam-auth
-0007-multi-format-artifacts
+0007-package-repositories
 0008-audit-log-otel
