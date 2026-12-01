@@ -54,7 +54,7 @@ The scratch images trust the public CA bundle copied from Alpine at build time (
 | `/etc/harbor/ca` | Generic location, for example a Kubernetes Secret volume |
 | `/harbor_cust_cert` | Kept for the goharbor chart's `caBundleSecretName` |
 
-The core, jobservice, exporter, registryctl and registry images set `SSL_CERT_DIR=/etc/harbor/ca:/harbor_cust_cert`, so Go adds every certificate in both directories to the public bundle at process start. Go reads each directory without recursing into subdirectories, and it reads the certificates once per process, so a restart picks up changes. Setting `SSL_CERT_DIR` in the deployment replaces this list. Setting `SSL_CERT_FILE` replaces the public bundle. The portal image runs nginx, not Go, and does not read these directories.
+The core, jobservice, exporter, registryctl and registry images set `SSL_CERT_DIR=/etc/ssl/certs:/etc/pki/tls/certs:/etc/harbor/ca:/harbor_cust_cert`, so Go adds every certificate in these directories to the public bundle at process start. `/etc/ssl/certs` and `/etc/pki/tls/certs` are Go's defaults, which `SSL_CERT_DIR` would otherwise replace, so certificates already mounted there stay trusted. Go reads each directory without recursing into subdirectories, and it reads the certificates once per process, so a restart picks up changes. Setting `SSL_CERT_DIR` in the deployment replaces this list. Setting `SSL_CERT_FILE` replaces the public bundle. The portal image runs nginx, not Go, and does not read these directories.
 
 ## Portal: SPA-only vs SPA + Reverse Proxy
 
