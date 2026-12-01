@@ -48,6 +48,20 @@ data:
             location / {
                 try_files $uri $uri/ /index.html;
             }
+            # Tab and home screen icons; core decides where they point. Relative
+            # redirects keep the client's host and port. Same as config/portal/nginx.conf.
+            location = /favicon.ico {
+                absolute_redirect off;
+                return 302 /api/v2.0/branding/favicon;
+            }
+            location = /favicon-dark.ico {
+                absolute_redirect off;
+                return 302 /api/v2.0/branding/favicon?theme=dark;
+            }
+            location = /apple-touch-icon.png {
+                absolute_redirect off;
+                return 302 /api/v2.0/branding/favicon;
+            }
             # Deployment configuration and translations, unlike the hashed bundles
             location ~ ^/([^/]+\.json$|i18n/) {
                 try_files $uri $uri/ /index.html;
