@@ -122,7 +122,12 @@
                     </clr-control-error>
                 </div>
             </div>
-            <div class="row-inline ml-2" clrInline>
+        </div>
+        <div
+            *ngIf="isSystemAdmin && projectPolicy.ProxyCacheEnabled"
+            class="clr-form-control mt-0 mb-2">
+            <label class="clr-control-label"></label>
+            <div class="row-inline" clrInline>
                 <label
                     class="clr-control-label"
                     for="proxy_cache_refresh_duration">
@@ -215,7 +220,12 @@
                     </clr-control-error>
                 </div>
             </div>
-            <div class="row-inline ml-2" clrInline>
+        </div>
+        <div
+            *ngIf="isSystemAdmin && projectPolicy.ProxyCacheEnabled"
+            class="clr-form-control mt-0 mb-2">
+            <label class="clr-control-label"></label>
+            <div class="row-inline" clrInline>
                 <label class="clr-control-label">
                     {{ 'PROJECT.REPOSITORY_FILTER' | translate }}
                     <clr-tooltip>
