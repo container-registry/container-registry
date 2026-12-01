@@ -29,7 +29,11 @@
                 "output": "/"
               },
               "src/images",
-              "src/favicon.ico",
+              {
+                "glob": "favicon.ico",
+                "input": "src",
+                "output": "/stock"
+              },
               "src/setting.json",
               "src/i18n"
             ],
@@ -136,7 +140,11 @@
                 "output": "/"
               },
               "src/images",
-              "src/favicon.ico",
+              {
+                "glob": "favicon.ico",
+                "input": "src",
+                "output": "/stock"
+              },
               "src/setting.json",
               "src/i18n"
             ]
