@@ -4,12 +4,12 @@
 
 ## Before you open a pull request
 
-Please do not open unsolicited pull requests. Open an [issue](https://github.com/container-registry/container-registry/issues) or ask in [Slack](https://cloud-native.slack.com/archives/C0B3SFW2N4T) first. Describe the problem and wait for a maintainer to agree on the approach. Pull requests opened without that agreement may be closed without review.
+Please do not open unsolicited pull requests. Open an [issue](https://github.com/container-registry/container-registry/issues) or ask in [Slack](https://cloud-native.slack.com/archives/C0B3SFW2N4T) first. Describe the problem and wait for a maintainer to agree on the approach. Pull requests opened without that agreement may be closed without review. Report undisclosed security vulnerabilities privately, see [SECURITY.md](SECURITY.md).
 
 Often the most useful contribution is not new code:
 
 - **Review open pull requests:** look for bugs, edge cases and missing tests.
-- **Test pull request builds:** every PR publishes images. Run them against your setup and report what works and what breaks.
+- **Test pull request builds:** many PRs publish preview images, linked in a PR comment. Run them against your setup and report what works and what breaks.
 - **Report bugs** with steps to reproduce, the version and logs.
 - **Add your use case** to existing issues.
 

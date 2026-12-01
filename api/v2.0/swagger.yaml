@@ -5363,6 +5363,33 @@ paths:
           description: The API server is alive
           schema:
             type: string
+  /branding/favicon:
+    get:
+      operationId: getFavicon
+      summary: Redirect to the tab icon.
+      description: >-
+        Redirects to the browser tab icon for the light or dark color scheme.
+        Without a configured icon it redirects to the stock Harbor icon. This
+        path does not require any authentication.
+      tags:
+        - systeminfo
+      parameters:
+        - $ref: '#/parameters/requestId'
+        - name: theme
+          in: query
+          type: string
+          enum: [light, dark]
+          required: false
+          description: The color scheme of the icon; light when omitted.
+      responses:
+        '302':
+          description: Redirect to the icon.
+          headers:
+            Location:
+              type: string
+              description: The icon URL.
+        '404':
+          $ref: '#/responses/404'
   /retentions/metadatas:
     get:
       summary: Get Retention Metadatas
@@ -7885,6 +7912,14 @@ definitions:
       proxy_referrer_api:
         type: string
         description: 'Whether the proxy cache project should proxy OCI 1.1 referrer API requests to the upstream registry. The valid values are "true", "false".'
+        x-nullable: true
+      proxy_cache_refresh_duration:
+        type: string
+        description: 'Minutes a tag pull is served from the proxy cache without checking the upstream registry. After that the tag is checked with a HEAD request and pulled again only when its digest changed. -1 never re-checks, otherwise 1 to 525600 (one year), defaults to 1440. Only has value when the current project is a proxy cache project.'
+        x-nullable: true
+      proxy_cache_miss_duration:
+        type: string
+        description: 'Minutes an upstream "not found" answer is remembered, so repeated pulls of a missing image do not reach the upstream registry. -1 keeps the answer for 7 days, otherwise 5 to 30, defaults to 10. Only has value when the current project is a proxy cache project.'
         x-nullable: true
       proxy_cache_filter_pattern:
         type: string

@@ -108,11 +108,75 @@ WHERE ip.audience = ''
 CREATE INDEX IF NOT EXISTS idx_identity_providers_jwks_cache
     ON identity_providers (id, jwks_expires_at, jwks_last_fetch_attempt);
 
--- Multi-format artifact repositories (npm, Maven): rebuildable Postgres
--- projection over the OCI `_index` control artifact. Authoritative mutable
--- state lives in OCI annotations; these tables are a derived view
--- (reconcilable from `_index`). Formerly numbered migration 0191.
-CREATE TABLE IF NOT EXISTS multi_format_package (
+-- Package repositories (npm, Maven): rebuildable Postgres projection over
+-- the OCI `_index` control artifact. Authoritative mutable state lives in OCI
+-- annotations; these tables are a derived view (reconcilable from `_index`).
+-- Formerly numbered migration 0191.
+--
+-- 2.16 named them multi_format_*; rename in place, with their sequences,
+-- indexes and constraints, so upgraded installs keep their rows. Idempotent.
+DO $$
+DECLARE
+    tbl text;
+    con record;
+    legacy_rows boolean;
+BEGIN
+    FOREACH tbl IN ARRAY ARRAY['package', 'version'] LOOP
+        IF to_regclass('multi_format_' || tbl) IS NOT NULL
+           AND to_regclass('package_repo_' || tbl) IS NULL THEN
+            EXECUTE format('ALTER TABLE %I RENAME TO %I', 'multi_format_' || tbl, 'package_repo_' || tbl);
+        END IF;
+        IF to_regclass('multi_format_' || tbl || '_id_seq') IS NOT NULL
+           AND to_regclass('package_repo_' || tbl || '_id_seq') IS NULL THEN
+            EXECUTE format('ALTER SEQUENCE %I RENAME TO %I',
+                'multi_format_' || tbl || '_id_seq', 'package_repo_' || tbl || '_id_seq');
+        END IF;
+        -- pkey, unique, foreign key and (PostgreSQL 18+) NOT NULL constraints
+        FOR con IN
+            SELECT c.conname FROM pg_constraint c
+             WHERE c.conrelid = to_regclass('package_repo_' || tbl)
+               AND c.conname LIKE 'multi\_format\_%'
+        LOOP
+            IF NOT EXISTS (
+                SELECT 1 FROM pg_constraint n
+                 WHERE n.conrelid = to_regclass('package_repo_' || tbl)
+                   AND n.conname = 'package_repo_' || substr(con.conname, 14)
+            ) THEN
+                EXECUTE format('ALTER TABLE %I RENAME CONSTRAINT %I TO %I', 'package_repo_' || tbl,
+                    con.conname, 'package_repo_' || substr(con.conname, 14));
+            END IF;
+        END LOOP;
+    END LOOP;
+    -- a 2.16 core started after the rename (rollback) recreates empty legacy tables
+    IF to_regclass('package_repo_package') IS NOT NULL AND to_regclass('multi_format_package') IS NOT NULL THEN
+        -- lock first so a running 2.16 core cannot write between the check and the drop
+        IF to_regclass('multi_format_version') IS NOT NULL THEN
+            LOCK TABLE multi_format_package, multi_format_version IN ACCESS EXCLUSIVE MODE;
+        ELSE
+            LOCK TABLE multi_format_package IN ACCESS EXCLUSIVE MODE;
+        END IF;
+        legacy_rows := EXISTS (SELECT 1 FROM multi_format_package);
+        IF NOT legacy_rows AND to_regclass('multi_format_version') IS NOT NULL THEN
+            legacy_rows := EXISTS (SELECT 1 FROM multi_format_version);
+        END IF;
+        IF legacy_rows THEN
+            RAISE WARNING 'multi_format_package/version hold rows written by a 2.16 core after the rename; kept for a manual merge into package_repo_*';
+        ELSE
+            DROP TABLE IF EXISTS multi_format_version;
+            DROP TABLE multi_format_package;
+        END IF;
+    END IF;
+    IF to_regclass('idx_multi_format_package_proj_fmt') IS NOT NULL
+       AND to_regclass('idx_package_repo_package_proj_fmt') IS NULL THEN
+        ALTER INDEX idx_multi_format_package_proj_fmt RENAME TO idx_package_repo_package_proj_fmt;
+    END IF;
+    IF to_regclass('idx_multi_format_version_pkg') IS NOT NULL
+       AND to_regclass('idx_package_repo_version_pkg') IS NULL THEN
+        ALTER INDEX idx_multi_format_version_pkg RENAME TO idx_package_repo_version_pkg;
+    END IF;
+END $$;
+
+CREATE TABLE IF NOT EXISTS package_repo_package (
   id BIGSERIAL PRIMARY KEY,
   project_id BIGINT NOT NULL,
   format VARCHAR(32) NOT NULL,
@@ -125,9 +189,9 @@ CREATE TABLE IF NOT EXISTS multi_format_package (
   UNIQUE (project_id, format, native_name)
 );
 
-CREATE TABLE IF NOT EXISTS multi_format_version (
+CREATE TABLE IF NOT EXISTS package_repo_version (
   id BIGSERIAL PRIMARY KEY,
-  package_id BIGINT NOT NULL REFERENCES multi_format_package(id) ON DELETE CASCADE,
+  package_id BIGINT NOT NULL REFERENCES package_repo_package(id) ON DELETE CASCADE,
   version VARCHAR(255) NOT NULL,
   payload_digest VARCHAR(255) NOT NULL DEFAULT '',
   payload_size BIGINT NOT NULL DEFAULT 0,
@@ -137,8 +201,8 @@ CREATE TABLE IF NOT EXISTS multi_format_version (
   UNIQUE (package_id, version)
 );
 
-CREATE INDEX IF NOT EXISTS idx_multi_format_package_proj_fmt ON multi_format_package(project_id, format);
-CREATE INDEX IF NOT EXISTS idx_multi_format_version_pkg ON multi_format_version(package_id);
+CREATE INDEX IF NOT EXISTS idx_package_repo_package_proj_fmt ON package_repo_package(project_id, format);
+CREATE INDEX IF NOT EXISTS idx_package_repo_version_pkg ON package_repo_version(package_id);
 
 -- Multi-project (project of projects): ordered sub-project references of a
 -- multi-project. A project is marked as a multi-project by the
