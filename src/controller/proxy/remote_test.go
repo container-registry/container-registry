@@ -55,4 +55,3 @@ func TestLazyRemoteReturnsBuildError(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 	require.Equal(t, 1, built)
 }
-

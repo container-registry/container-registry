@@ -746,8 +746,7 @@
             class="btn btn-outline"
             (click)="cancel()"
             [disabled]="
-                ((!isValid() || !hasChanges()) && !hasAllowlistChanged) ||
-                !hasChangeConfigRole
+                (!hasChanges() && !hasAllowlistChanged) || !hasChangeConfigRole
             ">
             {{ 'BUTTON.CANCEL' | translate }}
         </button>

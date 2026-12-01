@@ -325,12 +325,13 @@ func handleManifest(w http.ResponseWriter, r *http.Request, next http.Handler) e
 	if p.IsProxy() && config.Metric().Enabled {
 		metric.TotalProxyReq.WithLabelValues(p.Name, r.Method).Inc()
 	}
-	if !canProxy(r.Context(), p) {
+	reg, ok := proxyRegistry(r.Context(), p)
+	if !ok {
 		next.ServeHTTP(w, r)
 		return nil
 	}
 	remote := proxy.NewLazyRemoteHelper(r.Context(), p.RegistryID, proxy.WithSpeed(p.ProxyCacheSpeed()))
-	useLocal, man, err := proxyCtl.UseLocalManifest(ctx, art, remote, p)
+	useLocal, man, err := proxyCtl.UseLocalManifest(ctx, art, remote, p, reg.URL)
 	if err != nil {
 		return err
 	}
@@ -403,18 +404,24 @@ func proxyManifestGet(ctx context.Context, w http.ResponseWriter, ctl proxy.Cont
 }
 
 func canProxy(ctx context.Context, p *proModels.Project) bool {
+	_, ok := proxyRegistry(ctx, p)
+	return ok
+}
+
+// proxyRegistry returns the project's upstream registry and whether it can be proxied to.
+func proxyRegistry(ctx context.Context, p *proModels.Project) (*model.Registry, bool) {
 	if p.RegistryID < 1 {
-		return false
+		return nil, false
 	}
 	reg, err := registry.Ctl.Get(ctx, p.RegistryID)
 	if err != nil {
 		log.Errorf("failed to get registry, error:%v", err)
-		return false
+		return nil, false
 	}
 	if reg.Status != model.Healthy {
 		log.Errorf("current registry is unhealthy, regID:%v, Name:%v, Status: %v", reg.ID, reg.Name, reg.Status)
 	}
-	return reg.Status == model.Healthy
+	return reg, reg.Status == model.Healthy
 }
 
 func setHeaders(w http.ResponseWriter, size int64, mediaType string, dig string) {

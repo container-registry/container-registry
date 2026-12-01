@@ -17,6 +17,7 @@ package proxy
 import (
 	"context"
 	"fmt"
+	"hash/fnv"
 	"time"
 
 	"github.com/goharbor/harbor/src/lib/cache"
@@ -39,28 +40,34 @@ type upstreamMiss struct {
 	CheckedAt time.Time `json:"checked_at"`
 }
 
-// keys carry the project ID so a recreated project with the same name starts clean
-func tagCheckKey(projectID int64, repo, tag string) string {
-	return fmt.Sprintf("proxycache:checked:%d:%s:%s", projectID, repo, tag)
+// recordScope keys records by project ID and upstream URL, so a recreated project or a changed endpoint starts clean.
+func recordScope(projectID int64, upstream string) string {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(upstream))
+	return fmt.Sprintf("%d:%x", projectID, h.Sum64())
 }
 
-func upstreamMissKey(projectID int64, repo, ref string) string {
-	return fmt.Sprintf("proxycache:miss:%d:%s:%s", projectID, repo, ref)
+func tagCheckKey(scope, repo, tag string) string {
+	return fmt.Sprintf("proxycache:checked:%s:%s:%s", scope, repo, tag)
+}
+
+func upstreamMissKey(scope, repo, ref string) string {
+	return fmt.Sprintf("proxycache:miss:%s:%s:%s", scope, repo, ref)
 }
 
 // lastTagCheck returns the last recorded upstream digest of a tag and whether it is inside the refresh window.
-func (c *controller) lastTagCheck(ctx context.Context, p *proModels.Project, repo, tag string) (string, bool) {
+func (c *controller) lastTagCheck(ctx context.Context, p *proModels.Project, upstream string, repo, tag string) (string, bool) {
 	if c.cache == nil || p == nil {
 		return "", false
 	}
 	var rec tagCheck
-	if !c.fetchRecord(ctx, tagCheckKey(p.ProjectID, repo, tag), &rec) || rec.Digest == "" {
+	if !c.fetchRecord(ctx, tagCheckKey(recordScope(p.ProjectID, upstream), repo, tag), &rec) || rec.Digest == "" {
 		return "", false
 	}
 	return rec.Digest, p.ProxyCacheRefreshWindow().Fresh(rec.CheckedAt, now())
 }
 
-func (c *controller) saveTagCheck(ctx context.Context, p *proModels.Project, repo, tag, dig string) {
+func (c *controller) saveTagCheck(ctx context.Context, p *proModels.Project, upstream string, repo, tag, dig string) {
 	if c.cache == nil || p == nil || dig == "" {
 		return
 	}
@@ -69,22 +76,22 @@ func (c *controller) saveTagCheck(ctx context.Context, p *proModels.Project, rep
 	if ttl > 0 {
 		ttl += manifestListCacheInterval
 	}
-	c.saveRecord(ctx, tagCheckKey(p.ProjectID, repo, tag), tagCheck{Digest: dig, CheckedAt: now()}, ttl)
+	c.saveRecord(ctx, tagCheckKey(recordScope(p.ProjectID, upstream), repo, tag), tagCheck{Digest: dig, CheckedAt: now()}, ttl)
 }
 
 // recentMiss reports whether upstream answered 404 for ref inside the miss window.
-func (c *controller) recentMiss(ctx context.Context, p *proModels.Project, repo, ref string) bool {
+func (c *controller) recentMiss(ctx context.Context, p *proModels.Project, upstream string, repo, ref string) bool {
 	if c.cache == nil || p == nil {
 		return false
 	}
 	var rec upstreamMiss
-	if !c.fetchRecord(ctx, upstreamMissKey(p.ProjectID, repo, ref), &rec) {
+	if !c.fetchRecord(ctx, upstreamMissKey(recordScope(p.ProjectID, upstream), repo, ref), &rec) {
 		return false
 	}
 	return p.ProxyCacheMissWindow().Fresh(rec.CheckedAt, now())
 }
 
-func (c *controller) saveMiss(ctx context.Context, p *proModels.Project, repo, ref string) {
+func (c *controller) saveMiss(ctx context.Context, p *proModels.Project, upstream string, repo, ref string) {
 	if c.cache == nil || p == nil {
 		return
 	}
@@ -93,18 +100,18 @@ func (c *controller) saveMiss(ctx context.Context, p *proModels.Project, repo, r
 	if ttl == 0 {
 		ttl = manifestListCacheInterval
 	}
-	c.saveRecord(ctx, upstreamMissKey(p.ProjectID, repo, ref), upstreamMiss{CheckedAt: now()}, ttl)
+	c.saveRecord(ctx, upstreamMissKey(recordScope(p.ProjectID, upstream), repo, ref), upstreamMiss{CheckedAt: now()}, ttl)
 }
 
-func (c *controller) clearTagCheck(ctx context.Context, p *proModels.Project, repo, tag string) {
+func (c *controller) clearTagCheck(ctx context.Context, p *proModels.Project, upstream string, repo, tag string) {
 	if c.cache != nil && p != nil {
-		c.deleteRecord(ctx, tagCheckKey(p.ProjectID, repo, tag))
+		c.deleteRecord(ctx, tagCheckKey(recordScope(p.ProjectID, upstream), repo, tag))
 	}
 }
 
-func (c *controller) clearMiss(ctx context.Context, p *proModels.Project, repo, ref string) {
+func (c *controller) clearMiss(ctx context.Context, p *proModels.Project, upstream string, repo, ref string) {
 	if c.cache != nil && p != nil {
-		c.deleteRecord(ctx, upstreamMissKey(p.ProjectID, repo, ref))
+		c.deleteRecord(ctx, upstreamMissKey(recordScope(p.ProjectID, upstream), repo, ref))
 	}
 }
 

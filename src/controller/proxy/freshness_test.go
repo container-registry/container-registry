@@ -35,8 +35,9 @@ import (
 )
 
 const (
-	digestA = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	digestB = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	testUpstream = "https://registry-1.docker.io"
+	digestA      = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	digestB      = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 )
 
 type freshnessRig struct {
@@ -91,7 +92,7 @@ func (r *freshnessRig) upstreamDown() {
 }
 
 func (r *freshnessRig) pull(p *proModels.Project, art lib.ArtifactInfo) (bool, error) {
-	useLocal, _, err := r.ctl.UseLocalManifest(context.Background(), art, r.remote, p)
+	useLocal, _, err := r.ctl.UseLocalManifest(context.Background(), art, r.remote, p, testUpstream)
 	return useLocal, err
 }
 
@@ -353,14 +354,14 @@ func TestIndexPullUpstreamDownServesCachedManifestList(t *testing.T) {
 	require.NoError(t, r.ctl.cache.Save(context.Background(), manifestListKey(tagArt.Repository, listArt), []byte("{}")))
 	require.NoError(t, r.ctl.cache.Save(context.Background(), manifestListContentTypeKey(tagArt.Repository, listArt), "application/vnd.oci.image.index.v1+json"))
 	r.upstreamDigest(digestA)
-	useLocal, man, err := r.ctl.UseLocalManifest(context.Background(), tagArt, r.remote, p)
+	useLocal, man, err := r.ctl.UseLocalManifest(context.Background(), tagArt, r.remote, p, testUpstream)
 	require.NoError(t, err)
 	require.True(t, useLocal)
 	require.NotNil(t, man)
 
 	r.clock = r.clock.Add(2 * time.Hour)
 	r.upstreamDown()
-	useLocal, man, err = r.ctl.UseLocalManifest(context.Background(), tagArt, r.remote, p)
+	useLocal, man, err = r.ctl.UseLocalManifest(context.Background(), tagArt, r.remote, p, testUpstream)
 	require.NoError(t, err)
 	require.True(t, useLocal)
 	require.NotNil(t, man)
@@ -385,17 +386,17 @@ func TestRecordExpiration(t *testing.T) {
 	ctx := context.Background()
 
 	p := proxyProject(map[string]string{proModels.ProMetaProxyCacheRefreshDuration: "1", proModels.ProMetaProxyCacheMissDuration: "5"})
-	r.ctl.saveTagCheck(ctx, p, tagArt.Repository, "a", digestA)
-	r.ctl.saveMiss(ctx, p, tagArt.Repository, "b")
+	r.ctl.saveTagCheck(ctx, p, testUpstream, tagArt.Repository, "a", digestA)
+	r.ctl.saveMiss(ctx, p, testUpstream, tagArt.Repository, "b")
 	// the tag record outlives its window so an unreachable upstream can still be answered
-	require.Equal(t, []time.Duration{time.Minute + manifestListCacheInterval}, rec.ttl[tagCheckKey(0, tagArt.Repository, "a")])
-	require.Equal(t, []time.Duration{5 * time.Minute}, rec.ttl[upstreamMissKey(0, tagArt.Repository, "b")])
+	require.Equal(t, []time.Duration{time.Minute + manifestListCacheInterval}, rec.ttl[tagCheckKey(recordScope(0, testUpstream), tagArt.Repository, "a")])
+	require.Equal(t, []time.Duration{5 * time.Minute}, rec.ttl[upstreamMissKey(recordScope(0, testUpstream), tagArt.Repository, "b")])
 
 	never := proxyProject(map[string]string{proModels.ProMetaProxyCacheRefreshDuration: "-1", proModels.ProMetaProxyCacheMissDuration: "-1"})
-	r.ctl.saveTagCheck(ctx, never, tagArt.Repository, "c", digestA)
-	r.ctl.saveMiss(ctx, never, tagArt.Repository, "d")
-	require.Empty(t, rec.ttl[tagCheckKey(0, tagArt.Repository, "c")])
-	require.Equal(t, []time.Duration{manifestListCacheInterval}, rec.ttl[upstreamMissKey(0, tagArt.Repository, "d")])
+	r.ctl.saveTagCheck(ctx, never, testUpstream, tagArt.Repository, "c", digestA)
+	r.ctl.saveMiss(ctx, never, testUpstream, tagArt.Repository, "d")
+	require.Empty(t, rec.ttl[tagCheckKey(recordScope(0, testUpstream), tagArt.Repository, "c")])
+	require.Equal(t, []time.Duration{manifestListCacheInterval}, rec.ttl[upstreamMissKey(recordScope(0, testUpstream), tagArt.Repository, "d")])
 }
 
 func TestTagMovedBetweenHeadAndGetIsReconciled(t *testing.T) {
@@ -433,7 +434,7 @@ func TestOutcomesReplaceEachOther(t *testing.T) {
 	r.upstreamMissing()
 	_, err = r.pull(p, tagArt)
 	require.True(t, errors.IsNotFoundErr(err))
-	dig, _ := r.ctl.lastTagCheck(ctx, p, tagArt.Repository, tagArt.Tag)
+	dig, _ := r.ctl.lastTagCheck(ctx, p, testUpstream, tagArt.Repository, tagArt.Tag)
 	require.Empty(t, dig, "a 404 drops the checked digest")
 
 	r.clock = r.clock.Add(6 * time.Minute)
@@ -441,7 +442,7 @@ func TestOutcomesReplaceEachOther(t *testing.T) {
 	_, err = r.pull(p, tagArt)
 	require.NoError(t, err)
 	p.Metadata[proModels.ProMetaProxyCacheMissDuration] = "30"
-	require.False(t, r.ctl.recentMiss(ctx, p, tagArt.Repository, tagArt.Tag), "a found tag drops the miss")
+	require.False(t, r.ctl.recentMiss(ctx, p, testUpstream, tagArt.Repository, tagArt.Tag), "a found tag drops the miss")
 }
 
 func TestRecordsAreScopedToTheProject(t *testing.T) {
@@ -461,6 +462,28 @@ func TestRecordsAreScopedToTheProject(t *testing.T) {
 	require.Equal(t, 1, r.heads())
 }
 
+func TestRecordsAreScopedToTheUpstream(t *testing.T) {
+	r := newFreshnessRig(t)
+	p := proxyProject(nil)
+	r.localDigest(digestA)
+	r.upstreamDigest(digestA)
+	_, err := r.pull(p, tagArt)
+	require.NoError(t, err)
+	r.upstreamMissing()
+	_, _, err = r.ctl.UseLocalManifest(context.Background(), lib.ArtifactInfo{ProjectName: "hub", Repository: "hub/library/nginx", Tag: "gone"}, r.remote, p, testUpstream)
+	require.True(t, errors.IsNotFoundErr(err))
+
+	// after the endpoint URL changes, neither the checked tag nor the remembered 404 is trusted
+	r.upstreamDigest(digestA)
+	moved := "https://mirror.example.com"
+	useLocal, _, err := r.ctl.UseLocalManifest(context.Background(), tagArt, r.remote, p, moved)
+	require.NoError(t, err)
+	require.True(t, useLocal)
+	_, _, err = r.ctl.UseLocalManifest(context.Background(), lib.ArtifactInfo{ProjectName: "hub", Repository: "hub/library/nginx", Tag: "gone"}, r.remote, p, moved)
+	require.NoError(t, err)
+	require.Equal(t, 2, r.heads())
+}
+
 func TestDigestPullOfCachedIndexSkipsUpstream(t *testing.T) {
 	r := newFreshnessRig(t)
 	r.localDigest("")
@@ -468,7 +491,7 @@ func TestDigestPullOfCachedIndexSkipsUpstream(t *testing.T) {
 	art := lib.ArtifactInfo{ProjectName: "hub", Repository: "hub/library/nginx", Digest: digestA}
 	require.NoError(t, r.ctl.cache.Save(context.Background(), manifestListKey(art.Repository, art), []byte("{}")))
 	require.NoError(t, r.ctl.cache.Save(context.Background(), manifestListContentTypeKey(art.Repository, art), "application/vnd.oci.image.index.v1+json"))
-	useLocal, man, err := r.ctl.UseLocalManifest(context.Background(), art, r.remote, proxyProject(nil))
+	useLocal, man, err := r.ctl.UseLocalManifest(context.Background(), art, r.remote, proxyProject(nil), testUpstream)
 	require.NoError(t, err)
 	require.True(t, useLocal)
 	require.NotNil(t, man)

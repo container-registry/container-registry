@@ -251,15 +251,15 @@ func validateProxyCacheFilterMetadata(metas map[string]string) error {
 	})
 }
 
-// requireProxyProject rejects proxy-cache-filter metadata changes on projects
-// that are not proxy cache projects.
+// requireProxyProject rejects proxy cache metadata changes on projects that are
+// not proxy cache projects.
 func (p *projectMetadataAPI) requireProxyProject(ctx context.Context, projectID int64) error {
 	pro, err := p.proCtl.Get(ctx, projectID)
 	if err != nil {
 		return err
 	}
 	if !pro.IsProxy() {
-		return errors.New(nil).WithCode(errors.BadRequestCode).WithMessage("can not update the normal project with proxy cache filter metadata")
+		return errors.New(nil).WithCode(errors.BadRequestCode).WithMessage("can not update the normal project with proxy cache metadata")
 	}
 	return nil
 }

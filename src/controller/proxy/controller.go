@@ -58,8 +58,8 @@ var (
 type Controller interface {
 	// UseLocalBlob check if the blob should use local copy
 	UseLocalBlob(ctx context.Context, art lib.ArtifactInfo) bool
-	// UseLocalManifest check manifest should use local copy
-	UseLocalManifest(ctx context.Context, art lib.ArtifactInfo, remote RemoteInterface, p *proModels.Project) (bool, *ManifestList, error)
+	// UseLocalManifest check manifest should use local copy; upstream is the registry URL its records are kept for
+	UseLocalManifest(ctx context.Context, art lib.ArtifactInfo, remote RemoteInterface, p *proModels.Project, upstream string) (bool, *ManifestList, error)
 	// ProxyBlob proxy the blob request to the remote server, p is the proxy project
 	// art is the ArtifactInfo which includes the digest of the blob
 	ProxyBlob(ctx context.Context, p *proModels.Project, art lib.ArtifactInfo) (int64, io.ReadCloser, error)
@@ -154,7 +154,7 @@ type ManifestList struct {
 // the return error should be nil when it is not found in local and need to delegate to remote registry
 // the return error should be NotFoundError when it is not found in remote registry
 // the error will be captured by framework and return 404 to client
-func (c *controller) UseLocalManifest(ctx context.Context, art lib.ArtifactInfo, remote RemoteInterface, p *proModels.Project) (bool, *ManifestList, error) {
+func (c *controller) UseLocalManifest(ctx context.Context, art lib.ArtifactInfo, remote RemoteInterface, p *proModels.Project, upstream string) (bool, *ManifestList, error) {
 	a, err := c.local.GetManifest(ctx, art)
 	if err != nil {
 		return false, nil, err
@@ -171,14 +171,14 @@ func (c *controller) UseLocalManifest(ctx context.Context, art lib.ArtifactInfo,
 	}
 
 	ref := getReference(art)
-	if c.recentMiss(ctx, p, art.Repository, ref) {
+	if c.recentMiss(ctx, p, upstream, art.Repository, ref) {
 		log.Debugf("upstream answered 404 for %v:%v inside the miss window, not asking again", art.Repository, ref)
 		return c.upstreamNotFound(a, p, art)
 	}
 
 	var lastDigest string
 	if len(art.Digest) == 0 {
-		dig, fresh := c.lastTagCheck(ctx, p, art.Repository, art.Tag)
+		dig, fresh := c.lastTagCheck(ctx, p, upstream, art.Repository, art.Tag)
 		if fresh {
 			if ok, man := c.servable(ctx, a, art, dig); ok {
 				log.Debugf("tag %v:%v checked inside the refresh window, digest %v", art.Repository, art.Tag, dig)
@@ -205,15 +205,15 @@ func (c *controller) UseLocalManifest(ctx context.Context, art lib.ArtifactInfo,
 		}
 		return false, nil, err
 	case !exist || desc == nil:
-		c.saveMiss(ctx, p, art.Repository, ref)
+		c.saveMiss(ctx, p, upstream, art.Repository, ref)
 		if len(art.Digest) == 0 {
-			c.clearTagCheck(ctx, p, art.Repository, art.Tag)
+			c.clearTagCheck(ctx, p, upstream, art.Repository, art.Tag)
 		}
 		return c.upstreamNotFound(a, p, art)
 	}
-	c.clearMiss(ctx, p, art.Repository, ref)
+	c.clearMiss(ctx, p, upstream, art.Repository, ref)
 	if len(art.Digest) == 0 {
-		c.saveTagCheck(ctx, p, art.Repository, art.Tag, string(desc.Digest))
+		c.saveTagCheck(ctx, p, upstream, art.Repository, art.Tag, string(desc.Digest))
 	}
 	ok, man := c.servable(ctx, a, art, string(desc.Digest))
 	return ok, man, nil
