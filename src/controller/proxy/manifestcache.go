@@ -92,11 +92,11 @@ func (m *ManifestListCache) CacheContent(ctx context.Context, _ string, man dist
 }
 
 // cacheTrimmedDigest - cache the change Trimmed Digest for controller.EnsureTag when digest is changed
-func (m *ManifestListCache) cacheTrimmedDigest(ctx context.Context, origDig, newDig string) {
+func (m *ManifestListCache) cacheTrimmedDigest(ctx context.Context, repo, origDig, newDig string) {
 	if m.cache == nil || len(origDig) == 0 {
 		return
 	}
-	key := TrimmedManifestlist + origDig
+	key := trimmedManifestKey(repo, origDig)
 	err := m.cache.Save(ctx, key, newDig)
 	if err != nil {
 		log.Warningf("failed to cache the trimmed manifest, err %v", err)
@@ -152,7 +152,7 @@ func (m *ManifestListCache) push(ctx context.Context, art lib.ArtifactInfo, man 
 	}
 	log.Debugf("The manifest list payload: %v", string(pl))
 	newDig := string(digest.FromBytes(pl))
-	m.cacheTrimmedDigest(ctx, art.Digest, newDig)
+	m.cacheTrimmedDigest(ctx, repo, art.Digest, newDig)
 
 	// A trimmed list has its own digest, so push it by that digest; a tag GET also tags it, like a single manifest.
 	var refs []string
@@ -177,15 +177,14 @@ func (m *ManifestListCache) pushReference(ctx context.Context, repo, reference, 
 	if err != nil {
 		return err
 	}
-	if a != nil && a.Digest == newDig {
-		return nil
+	if a == nil || a.Digest != newDig {
+		if err := m.local.PushManifest(repo, reference, newMan); err != nil {
+			log.Errorf("failed to push manifest list, error: %v", err)
+			return err
+		}
+		log.Debugf("push manifest list successfully, repository: %v, reference: %v, digest: %v", repo, reference, newDig)
 	}
-	if err := m.local.PushManifest(repo, reference, newMan); err != nil {
-		log.Errorf("failed to push manifest list, error: %v", err)
-		return err
-	}
-	log.Debugf("push manifest list successfully, repository: %v, reference: %v, digest: %v", repo, reference, newDig)
-	log.Debug("update artifact pull time to avoid it is removed by GC before the manifest list is pushed to local")
+	// a pull of an index that is already cached still counts as a pull
 	artForPullTime := lib.ArtifactInfo{Repository: repo}
 	if strings.HasPrefix(reference, "sha256:") {
 		artForPullTime.Digest = reference

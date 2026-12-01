@@ -307,7 +307,7 @@ func TestManifestListCache_PushTagsIndexOnTagGet(t *testing.T) {
 
 	c := testcache.NewCache(t)
 	var trimmedDig string
-	c.On("Save", ctx, TrimmedManifestlist+origDig, mock.Anything).Run(func(args mock.Arguments) {
+	c.On("Save", ctx, trimmedManifestKey(repo, origDig), mock.Anything).Run(func(args mock.Arguments) {
 		trimmedDig = args.String(2)
 	}).Return(nil).Once()
 
@@ -345,7 +345,7 @@ func TestManifestListCache_PushDigestGetDoesNotTag(t *testing.T) {
 	local.On("UpdatePullTime", ctx, mock.Anything).Return(nil)
 
 	c := testcache.NewCache(t)
-	c.On("Save", ctx, TrimmedManifestlist+origDig, origDig).Return(nil).Once()
+	c.On("Save", ctx, trimmedManifestKey(repo, origDig), origDig).Return(nil).Once()
 
 	m := &ManifestListCache{local: local, cache: c}
 	if err := m.push(ctx, lib.ArtifactInfo{Repository: repo, Digest: origDig}, list); err != nil {
@@ -353,6 +353,35 @@ func TestManifestListCache_PushDigestGetDoesNotTag(t *testing.T) {
 	}
 	local.AssertCalled(t, "PushManifest", repo, origDig, mock.Anything)
 	local.AssertNumberOfCalls(t, "PushManifest", 1)
+}
+
+// An index that is already cached is not pushed again, but its pull time is still updated.
+func TestManifestListCache_PushAlreadyCachedUpdatesPullTime(t *testing.T) {
+	oldWait, oldSleep := maxManifestListWait, sleepIntervalSec
+	maxManifestListWait, sleepIntervalSec = 1, 0
+	defer func() { maxManifestListWait, sleepIntervalSec = oldWait, oldSleep }()
+
+	ctx := context.Background()
+	repo := "hub/library/busybox"
+	list, _, _ := twoPlatformList(t)
+	_, payload, err := list.Payload()
+	if err != nil {
+		t.Fatal(err)
+	}
+	origDig := string(digest.FromBytes(payload))
+	cached := &artifact.Artifact{}
+	cached.Digest = origDig
+
+	local := &localInterfaceMock{}
+	local.On("GetManifest", ctx, mock.Anything).Return(cached, nil)
+	local.On("UpdatePullTime", ctx, lib.ArtifactInfo{Repository: repo, Digest: origDig}).Return(nil).Once()
+
+	m := &ManifestListCache{local: local}
+	if err := m.push(ctx, lib.ArtifactInfo{Repository: repo, Digest: origDig}, list); err != nil {
+		t.Fatal(err)
+	}
+	local.AssertNotCalled(t, "PushManifest", mock.Anything, mock.Anything, mock.Anything)
+	local.AssertExpectations(t)
 }
 
 func TestCacheTestSuite(t *testing.T) {
