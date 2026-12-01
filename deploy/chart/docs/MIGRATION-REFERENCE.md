@@ -77,7 +77,7 @@ Per-component `persistence` blocks replace the central
 | `persistence.persistentVolumeClaim.registry.subPath` | *N/A* | |
 | `persistence.persistentVolumeClaim.jobservice.jobLog.*` | `jobservice.persistence.*` | Same renames as registry |
 | `persistence.persistentVolumeClaim.database.*` | *N/A* | No internal database |
-| `persistence.persistentVolumeClaim.redis.*` | `valkey.dataStorage` (subchart) | Redis data is disposable |
+| `persistence.persistentVolumeClaim.redis.*` | `valkey.persistence` (subchart) | Redis data is disposable |
 | `persistence.persistentVolumeClaim.trivy.*` | `trivy.persistence.*` | |
 
 Registry storage backends are no longer chart-templated fields — the full
@@ -240,7 +240,7 @@ Jobservice config moved into a verbatim `config.yml` passthrough
 
 | 2.x | This chart | Notes |
 |---|---|---|
-| `redis.type: internal` | `valkey.enabled: true` (default) | Bitnami-style Valkey subchart; `redis.internal.*` fields map to subchart values (`valkey.architecture`, `valkey.auth`, `valkey.dataStorage`, …) |
+| `redis.type: internal` | `valkey.enabled: true` (default) | Bitnami-style Valkey subchart; `redis.internal.*` fields map to subchart values (`valkey.architecture`, `valkey.auth`, `valkey.persistence`, …) |
 | `redis.type: external` | `valkey.enabled: false` + `externalRedis.*` | |
 | `redis.external.addr` (`host:port`) | `externalRedis.host` + `externalRedis.port` | Split into two fields |
 | `redis.external.sentinelMasterSet` | `externalRedis.sentinelMasterSet` | |
