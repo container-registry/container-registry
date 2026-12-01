@@ -4,5 +4,5 @@ release-2.16/0003-sftp-replication
 release-2.16/0004-federated-robot-accounts
 release-2.16/0005-pgx-monitoring
 release-2.16/0006-aws-rds-iam-auth
-release-2.16/0007-multi-format-artifacts
+release-2.16/0007-package-repositories
 release-2.16/0008-audit-log-otel

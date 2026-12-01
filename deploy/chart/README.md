@@ -752,7 +752,7 @@ Kubernetes: `>=1.28.0-0`
 | Repository | Name | Version |
 |------------|------|---------|
 | oci://ghcr.io/valkey-io/valkey-helm | valkey | 0.12.1 |
-| oci://registry-1.docker.io/cloudpirates | postgresql(postgres) | 0.21.2 |
+| oci://registry-1.docker.io/cloudpirates | postgresql(postgres) | 0.22.1 |
 
 ## Values
 
