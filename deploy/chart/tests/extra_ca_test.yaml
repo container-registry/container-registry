@@ -146,28 +146,31 @@ tests:
                 - key: custom-ca-key.pem
                   path: ca.crt
 
-  # Valkey is the in-cluster Redis. The CA mount is for EXTERNAL TLS
-  # endpoints — the helper must skip when valkey is enabled because
-  # the in-cluster Service uses cluster-internal trust, no custom CA
-  # involved. Tests `not .Values.valkey.enabled` branch.
-  - it: should NOT mount when valkey is enabled (in-cluster Redis)
+  # The Secret also carries private CAs for S3, OIDC, LDAP and
+  # replication targets, and caBundleSecretName migrates here, so it
+  # must mount with the in-cluster Valkey too.
+  - it: should mount + env when valkey is enabled (in-cluster Redis)
     template: templates/core.deployment.yaml
     set:
       valkey.enabled: true
       externalRedis.host: ""
-      # Even with a CA value set, in-cluster valkey path skips it.
+      externalRedis.tlsOptions.enable: false
       externalRedis.tlsOptions.existingCaSecret: my-redis-ca
     asserts:
-      - notContains:
+      - contains:
           path: spec.template.spec.containers[0].env
           content:
             name: SSL_CERT_DIR
-          any: true
-      - notContains:
+            value: "/etc/ssl/certs:/etc/pki/tls/certs:/etc/harbor/ca:/harbor_cust_cert"
+      - contains:
           path: spec.template.spec.volumes
           content:
             name: extra-ca
-          any: true
+            secret:
+              secretName: my-redis-ca
+              items:
+                - key: ca.crt
+                  path: ca.crt
 
   # Default case: the env / volume / mount must NOT appear when no CA
   # is set. Guards against the helper accidentally leaking SSL_CERT_DIR

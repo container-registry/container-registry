@@ -144,21 +144,18 @@ Return the Redis URL for Harbor core
 {{- end -}}
 
 {{/*
-Whether the user supplied a custom CA bundle for external Redis (and,
-incidentally, any other private-CA endpoint Harbor talks to over TLS —
-S3, OIDC, LDAP). When true the chart mounts that Secret at
-/etc/harbor/ca/ on every component that opens a TLS connection
-and sets SSL_CERT_DIR so Go's crypto/x509 also reads from that dir on
-top of the default system bundle.
+Whether the user supplied a custom CA bundle. Despite living under
+externalRedis, it covers every private-CA endpoint Harbor talks to over
+TLS (S3, OIDC, LDAP, replication targets), so it applies with the Valkey
+subchart too. When true the chart mounts that Secret at /etc/harbor/ca/
+on every component that opens a TLS connection and sets SSL_CERT_DIR so
+Go's crypto/x509 also reads from that dir on top of the default system
+bundle.
 */}}
 {{- define "harbor.redis.caBundleEnabled" -}}
-{{- $hasCA := false -}}
 {{- if and .Values.externalRedis .Values.externalRedis.tlsOptions -}}
-  {{- if ne (.Values.externalRedis.tlsOptions.existingCaSecret | toString) "" -}}
-    {{- $hasCA = true -}}
-  {{- end -}}
+  {{- if ne (.Values.externalRedis.tlsOptions.existingCaSecret | toString) "" -}}true{{- end -}}
 {{- end -}}
-{{- if and (not .Values.valkey.enabled) $hasCA -}}true{{- end -}}
 {{- end -}}
 
 {{/*
