@@ -102,11 +102,8 @@ func TestAuthoritativeSchemaAgainstPostgreSQL(t *testing.T) {
 		"idx_identity_providers_jwks_cache",
 		"multi_format_package",
 		"multi_format_version",
-		"multi_project_reference",
 		"idx_multi_format_package_proj_fmt",
 		"idx_multi_format_version_pkg",
-		"idx_multi_project_reference_multi",
-		"idx_multi_project_reference_sub",
 		"policy_version",
 		"linked_project",
 		"idx_linked_project_project",
@@ -703,6 +700,131 @@ func TestIdentityProvidersAudienceReconcilesLegacyTable(t *testing.T) {
 	if _, err := schemaPool.DB().ExecContext(ctx,
 		"INSERT INTO identity_providers (name, issuer, audience, project_id) VALUES ('second', 'https://issuer.example.com', 'harbor', 1)"); err != nil {
 		t.Errorf("insert second audience of the same issuer in the same project: %v", err)
+	}
+}
+
+// The cleanup block drops every project group row and leaves the Linked
+// Projects (linked-project) grants alone.
+func TestProjectGroupCleanupKeepsLinkedProjects(t *testing.T) {
+	ctx := context.Background()
+	cfg := dbenv.PostgreSQLConfig()
+	adminPool, err := dbpool.New(ctx, cfg)
+	if err != nil {
+		t.Fatalf("create admin database pool: %v", err)
+	}
+	t.Cleanup(adminPool.Close)
+
+	schemaName := fmt.Sprintf("harbor_next_project_group_%d", time.Now().UnixNano())
+	if _, err := adminPool.DB().ExecContext(ctx, "CREATE SCHEMA "+schemaName); err != nil {
+		t.Fatalf("create test schema: %v", err)
+	}
+	t.Cleanup(func() {
+		if _, err := adminPool.DB().ExecContext(ctx, "DROP SCHEMA "+schemaName+" CASCADE"); err != nil {
+			t.Errorf("drop test schema: %v", err)
+		}
+	})
+
+	cfg.MaxOpenConns = 4
+	schemaPool, err := dbpool.New(ctx, cfg, func(poolCfg *pgxpool.Config) {
+		poolCfg.ConnConfig.RuntimeParams["search_path"] = schemaName
+	})
+	if err != nil {
+		t.Fatalf("create schema database pool: %v", err)
+	}
+	t.Cleanup(schemaPool.Close)
+	db := schemaPool.DB()
+
+	// permission tables with the constraints of 0050_2.2.0_schema.up.sql
+	for _, statement := range []string{
+		"CREATE TABLE robot (id BIGSERIAL PRIMARY KEY)",
+		"CREATE TABLE audit_log_ext (id BIGSERIAL PRIMARY KEY)",
+		"CREATE TABLE project (project_id SERIAL PRIMARY KEY, owner_id INTEGER, name VARCHAR(255), deleted BOOLEAN NOT NULL DEFAULT false)",
+		"CREATE TABLE properties (id SERIAL PRIMARY KEY, k VARCHAR(64) NOT NULL UNIQUE, v VARCHAR(128) NOT NULL)",
+		"CREATE TABLE execution (id SERIAL PRIMARY KEY, revision INTEGER)",
+		"CREATE TABLE project_metadata (id SERIAL PRIMARY KEY, project_id INT NOT NULL, name VARCHAR(255) NOT NULL, value VARCHAR(255), UNIQUE (project_id, name))",
+		`CREATE TABLE role_permission (id BIGSERIAL PRIMARY KEY, role_type VARCHAR(255) NOT NULL, role_id BIGINT NOT NULL,
+			permission_policy_id BIGINT NOT NULL, creation_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+			CONSTRAINT unique_role_permission UNIQUE (role_type, role_id, permission_policy_id))`,
+		`CREATE TABLE permission_policy (id BIGSERIAL PRIMARY KEY, scope VARCHAR(255) NOT NULL, resource VARCHAR(255),
+			action VARCHAR(255), effect VARCHAR(255), creation_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+			CONSTRAINT unique_rbac_policy UNIQUE (scope, resource, action, effect))`,
+		"CREATE TABLE multi_project_reference (id BIGSERIAL PRIMARY KEY, multi_project_id BIGINT, sub_project_id BIGINT)",
+		"INSERT INTO multi_project_reference (multi_project_id, sub_project_id) VALUES (1, 2)",
+		`INSERT INTO project_metadata (project_id, name, value) VALUES
+			(1, 'multi_project', 'true'), (1, 'public', 'false'), (2, 'composite_project', 'true'),
+			(3, 'multi_project', 'true'), (3, 'composite_project', 'true'),
+			(4, 'is_project_group', 'true'), (4, 'multi_project', 'true')`,
+		`INSERT INTO permission_policy (id, scope, resource, action, effect) VALUES
+			(1, '/project/*', 'sub-project', 'list', 'allow'),
+			(2, '/project/*', 'sub-project', 'create', 'allow'),
+			(3, '/project/*', 'linked-project', 'create', 'allow'),
+			(4, '/project/2', 'linked-project', 'read', ''),
+			(5, '/project/9', 'sub-project', 'list', NULL),
+			(6, '/project/9', 'sub-project', 'list', NULL),
+			(7, '/project/9', 'linked-project', 'list', NULL),
+			(8, '/project/9', 'grouped-project', 'list', NULL),
+			(9, '/project/1', 'repository', 'pull', 'allow')`,
+		`INSERT INTO role_permission (role_type, role_id, permission_policy_id) VALUES
+			('project-role', 1, 1), ('project-role', 1, 2), ('project-role', 1, 3),
+			('project-role', 6, 4), ('robotaccount', 10, 2), ('robotaccount', 10, 9),
+			('robotaccount', 30, 5), ('robotaccount', 30, 6), ('robotaccount', 30, 7), ('project-role', 31, 5)`,
+	} {
+		if _, err := db.ExecContext(ctx, statement); err != nil {
+			t.Fatalf("prepare old rows: %v", err)
+		}
+	}
+
+	path := authoritativeTestSchemaPath()
+	for pass := 1; pass <= 2; pass++ {
+		if err := applyAuthoritativeSchema(ctx, sqlSchemaDB{db: db}, path); err != nil {
+			t.Fatalf("pass %d: applyAuthoritativeSchema(): %v", pass, err)
+		}
+
+		var table *string
+		var groupKeys, groupPolicies, orphans int
+		if err := db.QueryRowContext(ctx, `SELECT
+			to_regclass('multi_project_reference')::text,
+			(SELECT count(*) FROM project_metadata WHERE name IN ('is_project_group', 'multi_project', 'composite_project')),
+			(SELECT count(*) FROM permission_policy WHERE resource IN ('grouped-project', 'sub-project')),
+			(SELECT count(*) FROM role_permission rp LEFT JOIN permission_policy p ON p.id = rp.permission_policy_id WHERE p.id IS NULL)`,
+		).Scan(&table, &groupKeys, &groupPolicies, &orphans); err != nil {
+			t.Fatalf("pass %d: count group rows: %v", pass, err)
+		}
+		if table != nil || groupKeys != 0 || groupPolicies != 0 || orphans != 0 {
+			t.Fatalf("pass %d: table=%v group keys=%d group policies=%d orphan grants=%d, want nil, 0, 0, 0",
+				pass, table, groupKeys, groupPolicies, orphans)
+		}
+
+		var publicValue string
+		if err := db.QueryRowContext(ctx, "SELECT value FROM project_metadata WHERE project_id = 1 AND name = 'public'").Scan(&publicValue); err != nil || publicValue != "false" {
+			t.Fatalf("pass %d: project 1 public = %q (%v), want false", pass, publicValue, err)
+		}
+
+		rows, err := db.QueryContext(ctx, `SELECT rp.role_type || ':' || rp.role_id || ' ' || p.scope || ' ' || p.resource || ':' || p.action
+			FROM role_permission rp JOIN permission_policy p ON p.id = rp.permission_policy_id ORDER BY 1`)
+		if err != nil {
+			t.Fatalf("pass %d: list grants: %v", pass, err)
+		}
+		var grants []string
+		for rows.Next() {
+			var grant string
+			if err := rows.Scan(&grant); err != nil {
+				t.Fatalf("pass %d: scan grant: %v", pass, err)
+			}
+			grants = append(grants, grant)
+		}
+		if err := rows.Close(); err != nil {
+			t.Fatalf("pass %d: close grants: %v", pass, err)
+		}
+		want := []string{
+			"project-role:1 /project/* linked-project:create",
+			"project-role:6 /project/2 linked-project:read",
+			"robotaccount:10 /project/1 repository:pull",
+			"robotaccount:30 /project/9 linked-project:list",
+		}
+		if fmt.Sprint(grants) != fmt.Sprint(want) {
+			t.Fatalf("pass %d: grants = %q, want %q", pass, grants, want)
+		}
 	}
 }
 
