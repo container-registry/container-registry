@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -44,7 +45,21 @@ const (
 	// statement_timeout would cut the lock wait short of authoritativeSchemaLockTimeout
 	disableStatementTimeout = "SET LOCAL statement_timeout = 0"
 	restoreStatementTimeout = "RESET statement_timeout"
+	// harbor_next.sql turns Linked Projects on for migrated project groups only
+	// when the environment does not decide the switch
+	linkedProjectsGateQuery = "SELECT set_config('harbor.linked_projects_gate_overridden', $1, true)"
+	linkedProjectsNoteQuery = "SELECT COALESCE(current_setting('harbor.linked_projects_gate_note', true), '')"
 )
+
+// linkedProjectsGateOverridden reports whether the environment sets the Linked
+// Projects switch: its own variable, or CONFIG_OVERWRITE_JSON, which makes
+// every setting read-only.
+func linkedProjectsGateOverridden() bool {
+	if _, ok := os.LookupEnv("HARBOR_ENABLE_COMMERCIAL_LINKED_PROJECTS"); ok {
+		return true
+	}
+	return os.Getenv("CONFIG_OVERWRITE_JSON") != ""
+}
 
 type schemaDB interface {
 	Begin(context.Context) (schemaTx, error)
@@ -75,6 +90,12 @@ type sqlSchemaTx struct {
 func (t sqlSchemaTx) Exec(ctx context.Context, query string, args ...any) error {
 	_, err := t.tx.ExecContext(ctx, query, args...)
 	return err
+}
+
+func (t sqlSchemaTx) QueryString(ctx context.Context, query string) (string, error) {
+	var out string
+	err := t.tx.QueryRowContext(ctx, query).Scan(&out)
+	return out, err
 }
 
 func (t sqlSchemaTx) Commit() error {
@@ -129,8 +150,22 @@ func applyAuthoritativeSchema(ctx context.Context, db schemaDB, path string) err
 	if err := tx.Exec(ctx, restoreStatementTimeout); err != nil {
 		return fmt.Errorf("restore statement timeout after authoritative 8gcr schema lock: %w", err)
 	}
+	if err := tx.Exec(ctx, linkedProjectsGateQuery, strconv.FormatBool(linkedProjectsGateOverridden())); err != nil {
+		return fmt.Errorf("pass the Linked Projects override to the authoritative 8gcr schema: %w", err)
+	}
 	if err := tx.Exec(ctx, string(schema)); err != nil {
 		return fmt.Errorf("apply authoritative 8gcr schema: %w", err)
+	}
+	if q, ok := tx.(interface {
+		QueryString(context.Context, string) (string, error)
+	}); ok {
+		note, err := q.QueryString(ctx, linkedProjectsNoteQuery)
+		if err != nil {
+			return fmt.Errorf("read the authoritative 8gcr schema Linked Projects note: %w", err)
+		}
+		if note != "" {
+			log.Info(note)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit authoritative 8gcr schema: %w", err)

@@ -107,7 +107,7 @@ func TestApplyAuthoritativeSchemaIsRepeatable(t *testing.T) {
 		if tx.rolledBack {
 			t.Errorf("transaction %d was rolled back", i+1)
 		}
-		wantQueries := []string{disableStatementTimeout, authoritativeSchemaLockQuery, restoreStatementTimeout, schema}
+		wantQueries := []string{disableStatementTimeout, authoritativeSchemaLockQuery, restoreStatementTimeout, linkedProjectsGateQuery, schema}
 		if got, want := len(tx.queries), len(wantQueries); got != want {
 			t.Fatalf("transaction %d query count = %d, want %d", i+1, got, want)
 		}
@@ -178,9 +178,16 @@ func TestApplyAuthoritativeSchemaErrors(t *testing.T) {
 			wantRollback: true,
 		},
 		{
-			name:         "execute schema",
+			name:         "pass linked projects override",
 			path:         func(t *testing.T) string { return writeSchema(t, "SELECT 1;") },
 			execErrors:   map[int]error{4: errApply},
+			wantErr:      errApply,
+			wantRollback: true,
+		},
+		{
+			name:         "execute schema",
+			path:         func(t *testing.T) string { return writeSchema(t, "SELECT 1;") },
+			execErrors:   map[int]error{5: errApply},
 			wantErr:      errApply,
 			wantRollback: true,
 		},
@@ -232,7 +239,7 @@ type lockWaitSchemaTx struct {
 }
 
 func (tx *lockWaitSchemaTx) Exec(ctx context.Context, query string, _ ...any) error {
-	if query == disableStatementTimeout || query == restoreStatementTimeout {
+	if query == disableStatementTimeout || query == restoreStatementTimeout || query == linkedProjectsGateQuery {
 		return nil
 	}
 	if strings.Contains(query, "pg_advisory_xact_lock") {
@@ -362,7 +369,7 @@ type serializingTx struct {
 }
 
 func (tx *serializingTx) Exec(_ context.Context, query string, _ ...any) error {
-	if query == disableStatementTimeout || query == restoreStatementTimeout {
+	if query == disableStatementTimeout || query == restoreStatementTimeout || query == linkedProjectsGateQuery {
 		return nil
 	}
 	if query == authoritativeSchemaLockQuery {
