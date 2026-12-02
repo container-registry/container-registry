@@ -67,6 +67,18 @@ func (c *controller) lastTagCheck(ctx context.Context, p *proModels.Project, ups
 	return rec.Digest, p.ProxyCacheRefreshWindow().Fresh(rec.CheckedAt, now())
 }
 
+// tagStillUpstream reports whether dig is still the last recorded upstream digest of tag, checked right before a fill writes the tag.
+func (c *controller) tagStillUpstream(ctx context.Context, p *proModels.Project, upstream string, repo, tag, dig string) bool {
+	if c.cache == nil || p == nil {
+		return true
+	}
+	var rec tagCheck
+	if !c.fetchRecord(ctx, tagCheckKey(recordScope(p.ProjectID, upstream), repo, tag), &rec) || rec.Digest == "" {
+		return true
+	}
+	return rec.Digest == dig
+}
+
 func (c *controller) saveTagCheck(ctx context.Context, p *proModels.Project, upstream string, repo, tag, dig string) {
 	if c.cache == nil || p == nil || dig == "" {
 		return
