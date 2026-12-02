@@ -28,6 +28,7 @@ import (
 
 	"github.com/goharbor/harbor/src/controller/artifact"
 	"github.com/goharbor/harbor/src/lib"
+	testcache "github.com/goharbor/harbor/src/testing/lib/cache"
 	"github.com/goharbor/harbor/src/testing/mock"
 
 	v1 "github.com/opencontainers/image-spec/specs-go/v1"
@@ -184,7 +185,7 @@ func (suite *CacheTestSuite) TestPushManifestList() {
 	suite.local.On("PushManifest", repo, mock.Anything, mock.Anything).Return(nil)
 	suite.local.On("UpdatePullTime", ctx, mock.Anything).Return(nil)
 
-	err = suite.mListCache.push(ctx, "library/hello-world", string(originDigest), manList)
+	err = suite.mListCache.push(ctx, lib.ArtifactInfo{Repository: repo, Digest: string(originDigest)}, manList)
 	suite.Require().Nil(err)
 	suite.local.AssertCalled(suite.T(), "UpdatePullTime", ctx, mock.Anything)
 }
@@ -262,6 +263,125 @@ func (suite *CacheTestSuite) TestManifestCache_push_fails() {
 	suite.Assert().Len(errs, 2)
 	suite.Assert().Contains(errs, digestErr)
 	suite.Assert().Contains(errs, tagErr)
+}
+
+func twoPlatformList(t *testing.T) (*manifestlist.DeserializedManifestList, string, string) {
+	t.Helper()
+	amdDig := "sha256:1a9ec845ee94c202b2d5da74a24f0ed2058318bfa9879fa541efaecba272e86b"
+	armDig := "sha256:92c7f9c92844bbbb5d0a101b22f7c2a7949e40f8ea90c8b3bc396879d95e899a"
+	desc := func(dig, arch string) manifestlist.ManifestDescriptor {
+		return manifestlist.ManifestDescriptor{
+			Descriptor: distribution.Descriptor{Digest: digest.Digest(dig), Size: 3253, MediaType: schema2.MediaTypeManifest},
+			Platform:   manifestlist.PlatformSpec{Architecture: arch, OS: "linux"},
+		}
+	}
+	list, err := manifestlist.FromDescriptors([]manifestlist.ManifestDescriptor{desc(amdDig, "amd64"), desc(armDig, "arm")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return list, amdDig, armDig
+}
+
+// A GET by tag must leave the cached index tagged, not only reachable by digest.
+func TestManifestListCache_PushTagsIndexOnTagGet(t *testing.T) {
+	oldWait, oldSleep := maxManifestListWait, sleepIntervalSec
+	maxManifestListWait, sleepIntervalSec = 1, 0
+	defer func() { maxManifestListWait, sleepIntervalSec = oldWait, oldSleep }()
+
+	ctx := context.Background()
+	repo := "hub/library/busybox"
+	list, amdDig, armDig := twoPlatformList(t)
+	_, payload, err := list.Payload()
+	if err != nil {
+		t.Fatal(err)
+	}
+	origDig := string(digest.FromBytes(payload))
+
+	local := &localInterfaceMock{}
+	// only the amd64 child is cached, so the pushed index is trimmed and has a new digest
+	local.On("GetManifest", ctx, lib.ArtifactInfo{Repository: repo, Digest: amdDig}).Return(&artifact.Artifact{}, nil)
+	local.On("GetManifest", ctx, lib.ArtifactInfo{Repository: repo, Digest: armDig}).Return(nil, nil)
+	local.On("GetManifest", ctx, mock.Anything).Return(nil, nil)
+	local.On("PushManifest", repo, mock.Anything, mock.Anything).Return(nil)
+	local.On("UpdatePullTime", ctx, mock.Anything).Return(nil)
+
+	c := testcache.NewCache(t)
+	var trimmedDig string
+	c.On("Save", ctx, trimmedManifestKey(repo, origDig), mock.Anything).Run(func(args mock.Arguments) {
+		trimmedDig = args.String(2)
+	}).Return(nil).Once()
+
+	m := &ManifestListCache{local: local, cache: c}
+	if err := m.push(ctx, lib.ArtifactInfo{Repository: repo, Digest: origDig, Tag: "latest"}, list); err != nil {
+		t.Fatal(err)
+	}
+	if trimmedDig == "" || trimmedDig == origDig {
+		t.Fatalf("trimmed digest not cached under the original digest, got %q", trimmedDig)
+	}
+	local.AssertCalled(t, "PushManifest", repo, trimmedDig, mock.Anything)
+	local.AssertCalled(t, "PushManifest", repo, "latest", mock.Anything)
+	local.AssertNotCalled(t, "PushManifest", repo, origDig, mock.Anything)
+}
+
+// A GET by digest pushes by the trimmed digest only, and an untagged ctx must not write an empty-digest key.
+func TestManifestListCache_PushDigestGetDoesNotTag(t *testing.T) {
+	oldWait, oldSleep := maxManifestListWait, sleepIntervalSec
+	maxManifestListWait, sleepIntervalSec = 1, 0
+	defer func() { maxManifestListWait, sleepIntervalSec = oldWait, oldSleep }()
+
+	ctx := context.Background()
+	repo := "hub/library/busybox"
+	list, _, _ := twoPlatformList(t)
+	_, payload, err := list.Payload()
+	if err != nil {
+		t.Fatal(err)
+	}
+	origDig := string(digest.FromBytes(payload))
+
+	local := &localInterfaceMock{}
+	local.On("GetManifest", ctx, mock.Anything).Return(&artifact.Artifact{}, nil).Times(2)
+	local.On("GetManifest", ctx, mock.Anything).Return(nil, nil)
+	local.On("PushManifest", repo, mock.Anything, mock.Anything).Return(nil)
+	local.On("UpdatePullTime", ctx, mock.Anything).Return(nil)
+
+	c := testcache.NewCache(t)
+	c.On("Save", ctx, trimmedManifestKey(repo, origDig), origDig).Return(nil).Once()
+
+	m := &ManifestListCache{local: local, cache: c}
+	if err := m.push(ctx, lib.ArtifactInfo{Repository: repo, Digest: origDig}, list); err != nil {
+		t.Fatal(err)
+	}
+	local.AssertCalled(t, "PushManifest", repo, origDig, mock.Anything)
+	local.AssertNumberOfCalls(t, "PushManifest", 1)
+}
+
+// An index that is already cached is not pushed again, but its pull time is still updated.
+func TestManifestListCache_PushAlreadyCachedUpdatesPullTime(t *testing.T) {
+	oldWait, oldSleep := maxManifestListWait, sleepIntervalSec
+	maxManifestListWait, sleepIntervalSec = 1, 0
+	defer func() { maxManifestListWait, sleepIntervalSec = oldWait, oldSleep }()
+
+	ctx := context.Background()
+	repo := "hub/library/busybox"
+	list, _, _ := twoPlatformList(t)
+	_, payload, err := list.Payload()
+	if err != nil {
+		t.Fatal(err)
+	}
+	origDig := string(digest.FromBytes(payload))
+	cached := &artifact.Artifact{}
+	cached.Digest = origDig
+
+	local := &localInterfaceMock{}
+	local.On("GetManifest", ctx, mock.Anything).Return(cached, nil)
+	local.On("UpdatePullTime", ctx, lib.ArtifactInfo{Repository: repo, Digest: origDig}).Return(nil).Once()
+
+	m := &ManifestListCache{local: local}
+	if err := m.push(ctx, lib.ArtifactInfo{Repository: repo, Digest: origDig}, list); err != nil {
+		t.Fatal(err)
+	}
+	local.AssertNotCalled(t, "PushManifest", mock.Anything, mock.Anything, mock.Anything)
+	local.AssertExpectations(t)
 }
 
 func TestCacheTestSuite(t *testing.T) {

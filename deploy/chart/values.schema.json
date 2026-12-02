@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/container-registry/8gcr/deploy/chart/values.schema.json",
+  "$id": "https://github.com/container-registry/container-registry/deploy/chart/values.schema.json",
   "title": "8gcr Helm Chart Values",
   "description": "Schema for 8gcr Helm chart values.yaml validation",
   "type": "object",
@@ -797,7 +797,7 @@
             },
             "existingCaSecret": {
               "type": "string",
-              "description": "Secret holding a CA bundle that all Harbor components should trust (Redis, S3, OIDC, etc.). Mounted at /etc/harbor/extra-ca."
+              "description": "Secret holding a CA bundle that all Harbor components should trust (Redis, S3, OIDC, etc.). Mounted at /etc/harbor/ca."
             },
             "existingCaSecretKey": {
               "type": "string",
@@ -875,6 +875,16 @@
           "type": "array",
           "items": { "type": "string" },
           "description": "OCI repositories for the Trivy Java DB, in priority order."
+        }
+      }
+    },
+    "harbor-scanner-trivy": {
+      "type": "object",
+      "description": "harbor-scanner-trivy subchart values, validated by the subchart's own schema",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
         }
       }
     },
@@ -967,7 +977,15 @@
             "enabled": {"type": "boolean", "default": false},
             "namespace": {"type": "string"},
             "labels": {"type": "object", "additionalProperties": {"type": "string"}},
-            "annotations": {"type": "object", "additionalProperties": {"type": "string"}}
+            "annotations": {"type": "object", "additionalProperties": {"type": "string"}},
+            "securityHub": {
+              "type": "object",
+              "description": "Ship the Harbor Security Hub dashboard (Infinity datasource) as a second ConfigMap",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {"type": "boolean", "default": false}
+              }
+            }
           }
         }
       }

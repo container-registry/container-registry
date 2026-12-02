@@ -113,7 +113,7 @@ func (p *proxyControllerTestSuite) TestUseLocalManifest_True() {
 	art := lib.ArtifactInfo{Repository: "library/hello-world", Digest: dig}
 	p.local.On("GetManifest", mock.Anything, mock.Anything).Return(&artifact.Artifact{}, nil)
 
-	result, _, err := p.ctr.UseLocalManifest(ctx, art, p.remote, p.proj)
+	result, _, err := p.ctr.UseLocalManifest(ctx, art, p.remote, p.proj, testUpstream)
 	p.Assert().Nil(err)
 	p.Assert().True(result)
 }
@@ -125,7 +125,7 @@ func (p *proxyControllerTestSuite) TestUseLocalManifest_False() {
 	art := lib.ArtifactInfo{Repository: "library/hello-world", Digest: dig}
 	p.remote.On("ManifestExist", mock.Anything, mock.Anything).Return(true, desc, nil)
 	p.local.On("GetManifest", mock.Anything, mock.Anything).Return(nil, nil)
-	result, _, err := p.ctr.UseLocalManifest(ctx, art, p.remote, p.proj)
+	result, _, err := p.ctr.UseLocalManifest(ctx, art, p.remote, p.proj, testUpstream)
 	p.Assert().Nil(err)
 	p.Assert().False(result)
 }
@@ -137,7 +137,7 @@ func (p *proxyControllerTestSuite) TestUseLocalManifest_429() {
 	art := lib.ArtifactInfo{Repository: "library/hello-world", Digest: dig}
 	p.remote.On("ManifestExist", mock.Anything, mock.Anything).Return(false, desc, errors.New("too many requests").WithCode(errors.RateLimitCode))
 	p.local.On("GetManifest", mock.Anything, mock.Anything).Return(nil, nil)
-	_, _, err := p.ctr.UseLocalManifest(ctx, art, p.remote, p.proj)
+	_, _, err := p.ctr.UseLocalManifest(ctx, art, p.remote, p.proj, testUpstream)
 	p.Assert().NotNil(err)
 	errors.IsRateLimitError(err)
 }
@@ -149,7 +149,7 @@ func (p *proxyControllerTestSuite) TestUseLocalManifest_429ToLocal() {
 	art := lib.ArtifactInfo{Repository: "library/hello-world", Digest: dig}
 	p.remote.On("ManifestExist", mock.Anything, mock.Anything).Return(false, desc, errors.New("too many requests").WithCode(errors.RateLimitCode))
 	p.local.On("GetManifest", mock.Anything, mock.Anything).Return(&artifact.Artifact{}, nil)
-	result, _, err := p.ctr.UseLocalManifest(ctx, art, p.remote, p.proj)
+	result, _, err := p.ctr.UseLocalManifest(ctx, art, p.remote, p.proj, testUpstream)
 	p.Assert().Nil(err)
 	p.Assert().True(result)
 }
@@ -165,7 +165,7 @@ func (p *proxyControllerTestSuite) TestUseLocalManifestWithTag_True() {
 	}
 	p.local.On("GetManifest", mock.Anything, mock.Anything).Return(&artifact.Artifact{}, nil)
 	p.remote.On("ManifestExist", mock.Anything, mock.Anything).Return(false, desc, nil)
-	result, _, err := p.ctr.UseLocalManifest(ctx, art, p.remote, proj)
+	result, _, err := p.ctr.UseLocalManifest(ctx, art, p.remote, proj, testUpstream)
 	p.Assert().Nil(err)
 	p.Assert().True(result)
 }
@@ -181,7 +181,7 @@ func (p *proxyControllerTestSuite) TestUseLocalManifestWithTag_NotFoundWhenOptio
 	}
 	p.local.On("GetManifest", mock.Anything, mock.Anything).Return(&artifact.Artifact{}, nil)
 	p.remote.On("ManifestExist", mock.Anything, mock.Anything).Return(false, desc, nil)
-	result, _, err := p.ctr.UseLocalManifest(ctx, art, p.remote, proj)
+	result, _, err := p.ctr.UseLocalManifest(ctx, art, p.remote, proj, testUpstream)
 	p.Assert().NotNil(err)
 	p.Assert().False(result)
 }

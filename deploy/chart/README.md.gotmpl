@@ -23,7 +23,7 @@ helm install my-harbor oci://8gears.container-registry.com/8gcr/charts/harbor \
 
 ## Why This Chart?
 
-This chart is a ground-up redesign of the Harbor Helm chart with modern Kubernetes best practices, built for [8gcr](https://github.com/container-registry/8gcr):
+This chart is a ground-up redesign of the Harbor Helm chart with modern Kubernetes best practices, built for [8gcr](https://github.com/container-registry/container-registry):
 
 | Feature | Legacy harbor-helm | This Chart |
 |---------|-------------------|------------|
@@ -504,6 +504,10 @@ tls:
     renewBefore: 360h  # 15 days
 ```
 
+### Trivy Scanner Subchart Mode
+
+`harbor-scanner-trivy.enabled: true` deploys the Trivy adapter from the [harbor-scanner-trivy](https://github.com/container-registry/harbor-scanner-trivy/tree/main/deploy/chart) subchart instead of the built-in `trivy.*` templates; it wins when both are enabled. Its values follow that chart's shape, and its Redis URL defaults to the bundled Valkey, so set `harbor-scanner-trivy.redis.url` for external Redis or Valkey auth. Key map: [MIGRATION-REFERENCE](docs/MIGRATION-REFERENCE.md).
+
 ### HPA / Autoscaling
 
 Per-component HPAs target the matching Deployment (or the trivy StatefulSet) and the controller template OMITS `replicas:` whenever `autoscaling.enabled=true` — otherwise each `helm upgrade` would reset the count and fight the HPA. Available on `core`, `jobservice`, `registry`, `portal`, and `trivy`.
@@ -660,6 +664,23 @@ metrics:
     namespace: monitoring  # Optional, defaults to release namespace
     annotations:
       grafana_folder: Harbor  # Optional, sidecar folder annotation
+```
+
+#### Security Hub dashboard
+
+`metrics.grafanaDashboard.securityHub.enabled: true` ships the vulnerability dashboard
+(`dashboards/harbor-security-hub.json`) in a second ConfigMap with the same
+namespace, labels and annotations. It queries the Harbor Security Hub API through the
+Infinity datasource plugin instead of Prometheus, so it needs neither `metrics.enabled`
+nor a ServiceMonitor. It does need the plugin installed in Grafana and an Infinity
+datasource that authenticates as a robot account with Security Hub read access; the chart
+creates neither. See the [Security Hub dashboard guide](../../contrib/grafana-dashboard/security-hub.md).
+
+```yaml
+metrics:
+  grafanaDashboard:
+    securityHub:
+      enabled: true
 ```
 
 ### CloudNativePG via extraManifests
