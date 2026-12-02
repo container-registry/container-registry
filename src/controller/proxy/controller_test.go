@@ -314,3 +314,30 @@ func (p *proxyControllerTestSuite) TestProxyManifestReleasesFillOnPanic() {
 	p.True(startFill(key, pullEvent{}), "the key is free for the next fill")
 	endFill(key)
 }
+
+// A fill keeps the tag only while upstream still points it at the fill's digest; a failed HEAD keeps the old behavior.
+func TestTagStillUpstream(t *testing.T) {
+	const digA, digB = "sha256:aaaa", "sha256:bbbb"
+	for _, tc := range []struct {
+		name  string
+		exist bool
+		desc  *distribution.Descriptor
+		err   error
+		want  bool
+	}{
+		{"same digest", true, &distribution.Descriptor{Digest: digA}, nil, true},
+		{"tag moved", true, &distribution.Descriptor{Digest: digB}, nil, false},
+		{"head failed", false, nil, errors.New("boom"), true},
+		{"tag gone", false, nil, nil, true},
+		{"no digest header", true, &distribution.Descriptor{}, nil, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &testproxy.RemoteInterface{}
+			r.On("ManifestExist", "library/app", "latest").Return(tc.exist, tc.desc, tc.err).Once()
+			if got := tagStillUpstream(r, "library/app", "latest", digA); got != tc.want {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+			r.AssertExpectations(t)
+		})
+	}
+}

@@ -24,6 +24,7 @@ import (
 	"github.com/docker/distribution/manifest/manifestlist"
 	"github.com/docker/distribution/manifest/schema2"
 	"github.com/opencontainers/go-digest"
+	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 
 	"github.com/goharbor/harbor/src/controller/artifact"
@@ -56,9 +57,9 @@ const ociManifest = `{
 
 type CacheTestSuite struct {
 	suite.Suite
-	mCache     *ManifestCache
-	mListCache *ManifestListCache
-	local      localInterfaceMock
+	mCache      *ManifestCache
+	mListCache  *ManifestListCache
+	local       localInterfaceMock
 	oldListWait int
 	oldWait     int
 	oldSleepSec int
@@ -185,7 +186,7 @@ func (suite *CacheTestSuite) TestPushManifestList() {
 	suite.local.On("PushManifest", repo, mock.Anything, mock.Anything).Return(nil)
 	suite.local.On("UpdatePullTime", ctx, mock.Anything).Return(nil)
 
-	err = suite.mListCache.push(ctx, lib.ArtifactInfo{Repository: repo, Digest: string(originDigest)}, manList)
+	err = suite.mListCache.push(ctx, lib.ArtifactInfo{Repository: repo, Digest: string(originDigest)}, manList, nil)
 	suite.Require().Nil(err)
 	suite.local.AssertCalled(suite.T(), "UpdatePullTime", ctx, mock.Anything)
 }
@@ -210,7 +211,7 @@ func (suite *CacheTestSuite) TestManifestCache_CacheContent() {
 	suite.local.On("PushManifest", artInfo.Repository, artInfo.Digest, man).Once().Return(nil)
 	suite.local.On("PushManifest", artInfo.Repository, artInfo.Tag, man).Once().Return(nil)
 
-	suite.mCache.CacheContent(ctx, repo, man, artInfo, nil, "")
+	suite.mCache.CacheContent(ctx, repo, man, artInfo, nil, "", nil)
 }
 
 func (suite *CacheTestSuite) TestManifestCache_push_succeeds() {
@@ -231,7 +232,7 @@ func (suite *CacheTestSuite) TestManifestCache_push_succeeds() {
 	suite.local.On("PushManifest", artInfo.Repository, artInfo.Digest, man).Once().Return(nil)
 	suite.local.On("PushManifest", artInfo.Repository, artInfo.Tag, man).Once().Return(nil)
 
-	err = suite.mCache.push(artInfo, man)
+	err = suite.mCache.push(context.Background(), artInfo, man, nil)
 	suite.Assert().NoError(err)
 }
 
@@ -255,7 +256,7 @@ func (suite *CacheTestSuite) TestManifestCache_push_fails() {
 	suite.local.On("PushManifest", artInfo.Repository, artInfo.Digest, man).Once().Return(digestErr)
 	suite.local.On("PushManifest", artInfo.Repository, artInfo.Tag, man).Once().Return(tagErr)
 
-	err = suite.mCache.push(artInfo, man)
+	err = suite.mCache.push(context.Background(), artInfo, man, nil)
 	suite.Assert().Error(err)
 	wrappedErr, isWrappedErr := err.(interface{ Unwrap() []error })
 	suite.Assert().True(isWrappedErr)
@@ -312,7 +313,7 @@ func TestManifestListCache_PushTagsIndexOnTagGet(t *testing.T) {
 	}).Return(nil).Once()
 
 	m := &ManifestListCache{local: local, cache: c}
-	if err := m.push(ctx, lib.ArtifactInfo{Repository: repo, Digest: origDig, Tag: "latest"}, list); err != nil {
+	if err := m.push(ctx, lib.ArtifactInfo{Repository: repo, Digest: origDig, Tag: "latest"}, list, nil); err != nil {
 		t.Fatal(err)
 	}
 	if trimmedDig == "" || trimmedDig == origDig {
@@ -348,7 +349,7 @@ func TestManifestListCache_PushDigestGetDoesNotTag(t *testing.T) {
 	c.On("Save", ctx, trimmedManifestKey(repo, origDig), origDig).Return(nil).Once()
 
 	m := &ManifestListCache{local: local, cache: c}
-	if err := m.push(ctx, lib.ArtifactInfo{Repository: repo, Digest: origDig}, list); err != nil {
+	if err := m.push(ctx, lib.ArtifactInfo{Repository: repo, Digest: origDig}, list, nil); err != nil {
 		t.Fatal(err)
 	}
 	local.AssertCalled(t, "PushManifest", repo, origDig, mock.Anything)
@@ -377,7 +378,7 @@ func TestManifestListCache_PushAlreadyCachedUpdatesPullTime(t *testing.T) {
 	local.On("UpdatePullTime", ctx, lib.ArtifactInfo{Repository: repo, Digest: origDig}).Return(nil).Once()
 
 	m := &ManifestListCache{local: local}
-	if err := m.push(ctx, lib.ArtifactInfo{Repository: repo, Digest: origDig}, list); err != nil {
+	if err := m.push(ctx, lib.ArtifactInfo{Repository: repo, Digest: origDig}, list, nil); err != nil {
 		t.Fatal(err)
 	}
 	local.AssertNotCalled(t, "PushManifest", mock.Anything, mock.Anything, mock.Anything)
@@ -386,4 +387,51 @@ func TestManifestListCache_PushAlreadyCachedUpdatesPullTime(t *testing.T) {
 
 func TestCacheTestSuite(t *testing.T) {
 	suite.Run(t, &CacheTestSuite{})
+}
+
+// A fill whose digest is no longer the tag's upstream digest stores its manifest by digest only.
+func TestManifestCache_PushStaleFillKeepsTag(t *testing.T) {
+	man, desc, err := distribution.UnmarshalManifest(v1.MediaTypeImageManifest, []byte(ociManifest))
+	require.NoError(t, err)
+	repo := "library/hello-world"
+	art := lib.ArtifactInfo{Repository: repo, Digest: string(desc.Digest), Tag: "latest"}
+
+	local := &localInterfaceMock{}
+	local.On("PushManifest", repo, art.Digest, man).Once().Return(nil)
+	m := &ManifestCache{local: local}
+	require.NoError(t, m.push(context.Background(), art, man, func(context.Context) bool { return false }))
+	local.AssertExpectations(t)
+	local.AssertNotCalled(t, "PushManifest", repo, "latest", man)
+}
+
+// An index fill whose digest is no longer the tag's upstream digest stores the index by digest only.
+func TestManifestListCache_PushStaleFillKeepsTag(t *testing.T) {
+	oldWait, oldSleep := maxManifestListWait, sleepIntervalSec
+	maxManifestListWait, sleepIntervalSec = 1, 0
+	defer func() { maxManifestListWait, sleepIntervalSec = oldWait, oldSleep }()
+
+	ctx := context.Background()
+	repo := "hub/library/busybox"
+	list, _, _ := twoPlatformList(t)
+	_, payload, err := list.Payload()
+	if err != nil {
+		t.Fatal(err)
+	}
+	origDig := string(digest.FromBytes(payload))
+
+	local := &localInterfaceMock{}
+	local.On("GetManifest", ctx, mock.Anything).Return(&artifact.Artifact{}, nil).Times(2)
+	local.On("GetManifest", ctx, mock.Anything).Return(nil, nil)
+	local.On("PushManifest", repo, origDig, mock.Anything).Once().Return(nil)
+	local.On("UpdatePullTime", ctx, mock.Anything).Return(nil)
+	c := testcache.NewCache(t)
+	c.On("Save", ctx, trimmedManifestKey(repo, origDig), origDig).Return(nil).Once()
+
+	m := &ManifestListCache{local: local, cache: c}
+	stale := func(context.Context) bool { return false }
+	if err := m.push(ctx, lib.ArtifactInfo{Repository: repo, Digest: origDig, Tag: "latest"}, list, stale); err != nil {
+		t.Fatal(err)
+	}
+	local.AssertExpectations(t)
+	local.AssertNotCalled(t, "PushManifest", repo, "latest", mock.Anything)
 }

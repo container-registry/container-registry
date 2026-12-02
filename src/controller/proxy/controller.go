@@ -258,7 +258,10 @@ func (c *controller) ProxyManifest(ctx context.Context, art lib.ArtifactInfo, re
 			if len(artInfo.Digest) == 0 {
 				artInfo.Digest = dig
 			}
-			c.waitAndPushManifest(bCtx, remoteRepo, man, artInfo, ct, remote)
+			tagCurrent := func(context.Context) bool {
+				return tagStillUpstream(remote, remoteRepo, art.Tag, dig)
+			}
+			c.waitAndPushManifest(bCtx, remoteRepo, man, artInfo, ct, remote, tagCurrent)
 		}
 
 		// Query artifact after push
@@ -357,7 +360,7 @@ func (c *controller) putBlobToLocal(remoteRepo string, localRepo string, desc di
 	return err
 }
 
-func (c *controller) waitAndPushManifest(ctx context.Context, remoteRepo string, man distribution.Manifest, art lib.ArtifactInfo, contType string, r RemoteInterface) {
+func (c *controller) waitAndPushManifest(ctx context.Context, remoteRepo string, man distribution.Manifest, art lib.ArtifactInfo, contType string, r RemoteInterface, tagCurrent func(context.Context) bool) {
 	h, ok := c.handlerRegistry[contType]
 	if !ok {
 		h, ok = c.handlerRegistry[defaultHandler]
@@ -365,7 +368,16 @@ func (c *controller) waitAndPushManifest(ctx context.Context, remoteRepo string,
 			return
 		}
 	}
-	h.CacheContent(ctx, remoteRepo, man, art, r, contType)
+	h.CacheContent(ctx, remoteRepo, man, art, r, contType, tagCurrent)
+}
+
+// tagStillUpstream reports whether dig is still the upstream digest of tag, checked right before a fill writes the tag.
+func tagStillUpstream(remote RemoteInterface, remoteRepo, tag, dig string) bool {
+	exist, desc, err := remote.ManifestExist(remoteRepo, tag)
+	if err != nil || !exist || desc == nil || desc.Digest == "" {
+		return true
+	}
+	return string(desc.Digest) == dig
 }
 
 // GetRemoteRepo get the remote repository name, used in proxy cache
