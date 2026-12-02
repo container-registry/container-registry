@@ -676,6 +676,11 @@ func TestProjectGroupCleanupKeepsLinkedProjects(t *testing.T) {
 				pass, table, groupKeys, groupPolicies, orphans)
 		}
 
+		var publicValue string
+		if err := db.QueryRowContext(ctx, "SELECT value FROM project_metadata WHERE project_id = 1 AND name = 'public'").Scan(&publicValue); err != nil || publicValue != "false" {
+			t.Fatalf("pass %d: project 1 public = %q (%v), want false", pass, publicValue, err)
+		}
+
 		rows, err := db.QueryContext(ctx, `SELECT rp.role_type || ':' || rp.role_id || ' ' || p.scope || ' ' || p.resource || ':' || p.action
 			FROM role_permission rp JOIN permission_policy p ON p.id = rp.permission_policy_id ORDER BY 1`)
 		if err != nil {
