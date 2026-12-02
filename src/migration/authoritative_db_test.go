@@ -184,7 +184,7 @@ func TestAuthoritativeSchemaAgainstPostgreSQL(t *testing.T) {
 			"id", "name", "description", "issuer", "audience", "openid_config_url",
 			"offline_validation", "supported_algorithms", "claims_supported",
 			"jwks_uri", "jwks_keys", "jwks_cached_at", "jwks_expires_at",
-			"jwks_last_fetch_attempt", "project_id", "creation_time", "update_time",
+			"jwks_last_fetch_attempt", "project_id", "creation_time", "update_time", "ca_bundle",
 		},
 		"robot_identity_providers": {
 			"id", "identity_provider_id", "robot_id", "creation_time",
@@ -486,18 +486,20 @@ func TestIdentityProvidersAudienceReconcilesLegacyTable(t *testing.T) {
 			t.Fatalf("applyAuthoritativeSchema() pass %d: %v", pass, err)
 		}
 
-		var dataType, isNullable, columnDefault string
-		if err := schemaPool.DB().QueryRowContext(ctx, `
-			SELECT data_type, is_nullable, COALESCE(column_default, '')
-			FROM information_schema.columns
-			WHERE table_schema = current_schema()
-			  AND table_name = 'identity_providers'
-			  AND column_name = 'audience'`).Scan(&dataType, &isNullable, &columnDefault); err != nil {
-			t.Fatalf("pass %d: look up identity_providers.audience: %v", pass, err)
-		}
-		if dataType != "text" || isNullable != "NO" || columnDefault != "''::text" {
-			t.Errorf("pass %d: identity_providers.audience is %s nullable=%s default=%s, want text NOT NULL DEFAULT ''",
-				pass, dataType, isNullable, columnDefault)
+		for _, column := range []string{"audience", "ca_bundle"} {
+			var dataType, isNullable, columnDefault string
+			if err := schemaPool.DB().QueryRowContext(ctx, `
+				SELECT data_type, is_nullable, COALESCE(column_default, '')
+				FROM information_schema.columns
+				WHERE table_schema = current_schema()
+				  AND table_name = 'identity_providers'
+				  AND column_name = $1`, column).Scan(&dataType, &isNullable, &columnDefault); err != nil {
+				t.Fatalf("pass %d: look up identity_providers.%s: %v", pass, column, err)
+			}
+			if dataType != "text" || isNullable != "NO" || columnDefault != "''::text" {
+				t.Errorf("pass %d: identity_providers.%s is %s nullable=%s default=%s, want text NOT NULL DEFAULT ''",
+					pass, column, dataType, isNullable, columnDefault)
+			}
 		}
 
 		var constraintExists bool
