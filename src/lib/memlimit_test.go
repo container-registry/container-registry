@@ -104,3 +104,33 @@ func TestCgroupV2MemoryLimit(t *testing.T) {
 		assert.Zero(t, got)
 	})
 }
+
+func TestCgroupV1MemoryLimit(t *testing.T) {
+	// root (unlimited) > docker/ctr (512Mi)
+	root := t.TempDir()
+	leaf := filepath.Join(root, "docker", "ctr")
+	require.NoError(t, os.MkdirAll(leaf, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "memory.limit_in_bytes"), []byte("9223372036854771712\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(leaf, "memory.limit_in_bytes"), []byte("536870912\n"), 0o600))
+	self := func(t *testing.T, content string) string {
+		p := filepath.Join(t.TempDir(), "cgroup")
+		require.NoError(t, os.WriteFile(p, []byte(content), 0o600))
+		return p
+	}
+
+	t.Run("host namespace reads the own cgroup, not the root", func(t *testing.T) {
+		got, err := cgroupV1MemoryLimit(root, self(t, "12:cpuset:/docker/ctr\n5:memory:/docker/ctr\n0::/\n"))
+		require.NoError(t, err)
+		assert.Equal(t, int64(536870912), got)
+	})
+	t.Run("own cgroup mounted at root", func(t *testing.T) {
+		got, err := cgroupV1MemoryLimit(leaf, self(t, "5:memory:/docker/ctr\n"))
+		require.NoError(t, err)
+		assert.Equal(t, int64(536870912), got, "missing descendants fall back to the mount")
+	})
+	t.Run("combined controller list", func(t *testing.T) {
+		got, err := cgroupV1MemoryLimit(root, self(t, "5:cpu,memory:/docker/ctr\n"))
+		require.NoError(t, err)
+		assert.Equal(t, int64(536870912), got)
+	})
+}
