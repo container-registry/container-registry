@@ -108,7 +108,7 @@ WHERE ip.audience = ''
 CREATE INDEX IF NOT EXISTS idx_identity_providers_jwks_cache
     ON identity_providers (id, jwks_expires_at, jwks_last_fetch_attempt);
 
--- Multi-format artifact repositories (npm, Maven): rebuildable Postgres
+-- Package repositories (npm, Maven): rebuildable Postgres
 -- projection over the OCI `_index` control artifact. Authoritative mutable
 -- state lives in OCI annotations; these tables are a derived view
 -- (reconcilable from `_index`). Formerly numbered migration 0191.

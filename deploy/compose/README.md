@@ -58,6 +58,11 @@ the layout the PostgreSQL 18 image expects. The version is fixed in the compose
 file and `POSTGRES_VERSION` is no longer read, because an older image on this
 mount would ignore the existing data and start an empty database.
 
+The compose file starts postgres with `-c max_connections=1024`, the value
+upstream's harbor-db image uses, which overrides `postgresql.conf` and
+`ALTER SYSTEM`. To change it, edit the `command` of the `postgresql` service or
+use a compose override file.
+
 Swapping the image does not upgrade a data directory. On a volume created by an
 earlier compose file (PostgreSQL 16, or 15 if you pinned it), the PostgreSQL 18
 container refuses to start and logs that it found data from an older version.

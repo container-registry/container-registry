@@ -52,7 +52,7 @@ import (
 	_ "go.opentelemetry.io/otel/metric"
 	_ "go.opentelemetry.io/otel/sdk/metric"
 
-	// 0007-multi-format-artifacts
+	// 0007-package-repositories
 	_ "github.com/cucumber/godog"
 	_ "golang.org/x/mod/module"
 	_ "golang.org/x/mod/sumdb"
