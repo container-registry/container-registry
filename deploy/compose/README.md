@@ -154,7 +154,13 @@ services:
   registryctl: *ca
   registry: *ca
   exporter: *ca
+  trivy-adapter:
+    <<: *ca
+    environment:
+      SSL_CERT_DIR: /etc/ssl/certs:/etc/harbor/ca
 ```
+
+The Trivy adapter image does not set `SSL_CERT_DIR`, so it ignores `/etc/harbor/ca` until the override sets it. It needs the CA when it downloads the vulnerability database from a mirror signed by a private CA.
 
 Certificate files must be world-readable (`chmod 644`), since the containers run as UID 10000. Restart the services after changing a certificate. See [`dockerfile/README.md`](../../dockerfile/README.md#trusted-ca-certificates) for details.
 
