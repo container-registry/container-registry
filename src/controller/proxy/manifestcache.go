@@ -54,7 +54,8 @@ func NewCacheHandlerRegistry(local localInterface) map[string]ManifestCacheHandl
 // ManifestCacheHandler define how to cache manifest content
 type ManifestCacheHandler interface {
 	// CacheContent - cache the content of the manifest
-	CacheContent(ctx context.Context, remoteRepo string, man distribution.Manifest, art lib.ArtifactInfo, r RemoteInterface, contentType string)
+	// tagCurrent is asked right before art.Tag is written; nil always writes it.
+	CacheContent(ctx context.Context, remoteRepo string, man distribution.Manifest, art lib.ArtifactInfo, r RemoteInterface, contentType string, tagCurrent func(context.Context) bool)
 }
 
 // ManifestListCache handle Manifest list type and index type
@@ -64,7 +65,7 @@ type ManifestListCache struct {
 }
 
 // CacheContent ...
-func (m *ManifestListCache) CacheContent(ctx context.Context, _ string, man distribution.Manifest, art lib.ArtifactInfo, _ RemoteInterface, contentType string) {
+func (m *ManifestListCache) CacheContent(ctx context.Context, _ string, man distribution.Manifest, art lib.ArtifactInfo, _ RemoteInterface, contentType string, tagCurrent func(context.Context) bool) {
 	_, payload, err := man.Payload()
 	if err != nil {
 		log.Errorf("failed to get payload, error %v", err)
@@ -86,7 +87,7 @@ func (m *ManifestListCache) CacheContent(ctx context.Context, _ string, man dist
 	if err := m.cache.Save(ctx, key, payload, manifestListCacheInterval); err != nil {
 		log.Errorf("failed to cache payload, error %v", err)
 	}
-	if err := m.push(ctx, art, man); err != nil {
+	if err := m.push(ctx, art, man, tagCurrent); err != nil {
 		log.Errorf("error when push manifest list to local :%v", err)
 	}
 }
@@ -124,7 +125,7 @@ func (m *ManifestListCache) updateManifestList(ctx context.Context, repo string,
 	return nil, fmt.Errorf("current manifest list type is unknown, manifest type[%T], content [%+v]", manifest, manifest)
 }
 
-func (m *ManifestListCache) push(ctx context.Context, art lib.ArtifactInfo, man distribution.Manifest) error {
+func (m *ManifestListCache) push(ctx context.Context, art lib.ArtifactInfo, man distribution.Manifest, tagCurrent func(context.Context) bool) error {
 	repo := art.Repository
 	// For manifest list, it might include some different manifest
 	// it will wait and check for 30 mins, if all depend manifests are ready then push it
@@ -159,7 +160,7 @@ func (m *ManifestListCache) push(ctx context.Context, art lib.ArtifactInfo, man 
 	if len(art.Digest) > 0 {
 		refs = append(refs, newDig)
 	}
-	if len(art.Tag) > 0 {
+	if len(art.Tag) > 0 && (tagCurrent == nil || tagCurrent(ctx)) {
 		refs = append(refs, art.Tag)
 	}
 	errs := []error{}
@@ -203,7 +204,7 @@ type ManifestCache struct {
 }
 
 // CacheContent ...
-func (m *ManifestCache) CacheContent(ctx context.Context, remoteRepo string, man distribution.Manifest, art lib.ArtifactInfo, r RemoteInterface, _ string) {
+func (m *ManifestCache) CacheContent(ctx context.Context, remoteRepo string, man distribution.Manifest, art lib.ArtifactInfo, r RemoteInterface, _ string, tagCurrent func(context.Context) bool) {
 	var waitBlobs []distribution.Descriptor
 	for n := range maxManifestWait {
 		time.Sleep(time.Duration(sleepIntervalSec) * time.Second)
@@ -228,13 +229,13 @@ func (m *ManifestCache) CacheContent(ctx context.Context, remoteRepo string, man
 		}
 	}
 
-	err := m.push(art, man)
+	err := m.push(ctx, art, man, tagCurrent)
 	if err != nil {
 		log.Errorf("error occurred on manifest push to local: %v", err)
 	}
 }
 
-func (m *ManifestCache) push(art lib.ArtifactInfo, man distribution.Manifest) error {
+func (m *ManifestCache) push(ctx context.Context, art lib.ArtifactInfo, man distribution.Manifest, tagCurrent func(context.Context) bool) error {
 	errs := []error{}
 	if len(art.Digest) > 0 {
 		err := m.local.PushManifest(art.Repository, art.Digest, man)
@@ -243,7 +244,7 @@ func (m *ManifestCache) push(art lib.ArtifactInfo, man distribution.Manifest) er
 			errs = append(errs, err)
 		}
 	}
-	if len(art.Tag) > 0 {
+	if len(art.Tag) > 0 && (tagCurrent == nil || tagCurrent(ctx)) {
 		err := m.local.PushManifest(art.Repository, art.Tag, man)
 		if err != nil {
 			log.Errorf("failed to push manifest referencing tag, tag: %v, digest: %v, error %v", art.Tag, art.Digest, err)
