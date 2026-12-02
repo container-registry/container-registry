@@ -108,6 +108,9 @@ func TestAuthoritativeSchemaAgainstPostgreSQL(t *testing.T) {
 		"idx_multi_project_reference_multi",
 		"idx_multi_project_reference_sub",
 		"policy_version",
+		"linked_project",
+		"idx_linked_project_project",
+		"idx_linked_project_linked",
 	}
 	for _, object := range objects {
 		var exists bool
@@ -117,6 +120,21 @@ func TestAuthoritativeSchemaAgainstPostgreSQL(t *testing.T) {
 		}
 		if !exists {
 			t.Errorf("authoritative schema object %q does not exist", object)
+		}
+	}
+	for signature, want := range map[string]bool{
+		"linked_project_lookup(bigint,bigint,bigint)":      true,
+		"linked_project_reach_count(bigint,bigint,bigint)": true,
+		"linked_project_lookup(bigint,bigint)":             false,
+		"linked_project_lookup(bigint,integer)":            false,
+	} {
+		var exists bool
+		if err := schemaPool.DB().QueryRowContext(ctx, "SELECT to_regprocedure($1) IS NOT NULL", signature).Scan(&exists); err != nil {
+			t.Errorf("look up %s: %v", signature, err)
+			continue
+		}
+		if exists != want {
+			t.Errorf("function %s exists = %v, want %v", signature, exists, want)
 		}
 	}
 
@@ -229,6 +247,107 @@ func TestAuthoritativeSchemaAgainstPostgreSQL(t *testing.T) {
 		t.Errorf("look up execution.revision type: %v", err)
 	} else if revisionType != "bigint" {
 		t.Errorf("execution.revision is %q, want bigint", revisionType)
+	}
+}
+
+// claim_rule_match fails closed on NULL issuer keys, empties on TRUNCATE, and a
+// re-apply leaves the claim_rules triggers in place instead of recreating them.
+func TestClaimRuleMatchFailsClosedAndKeepsTriggers(t *testing.T) {
+	ctx := context.Background()
+	cfg := dbenv.PostgreSQLConfig()
+	adminPool, err := dbpool.New(ctx, cfg)
+	if err != nil {
+		t.Fatalf("create admin database pool: %v", err)
+	}
+	t.Cleanup(adminPool.Close)
+
+	schemaName := fmt.Sprintf("harbor_next_claim_match_%d", time.Now().UnixNano())
+	if _, err := adminPool.DB().ExecContext(ctx, "CREATE SCHEMA "+schemaName); err != nil {
+		t.Fatalf("create test schema: %v", err)
+	}
+	t.Cleanup(func() {
+		if _, err := adminPool.DB().ExecContext(ctx, "DROP SCHEMA "+schemaName+" CASCADE"); err != nil {
+			t.Errorf("drop test schema: %v", err)
+		}
+	})
+
+	cfg.MaxOpenConns = 4
+	schemaPool, err := dbpool.New(ctx, cfg, func(poolCfg *pgxpool.Config) {
+		poolCfg.ConnConfig.RuntimeParams["search_path"] = schemaName
+	})
+	if err != nil {
+		t.Fatalf("create schema database pool: %v", err)
+	}
+	t.Cleanup(schemaPool.Close)
+	db := schemaPool.DB()
+
+	for _, statement := range []string{
+		"CREATE TABLE robot (id BIGSERIAL PRIMARY KEY)",
+		"CREATE TABLE audit_log_ext (id BIGSERIAL PRIMARY KEY)",
+		"CREATE TABLE project (project_id SERIAL PRIMARY KEY, name VARCHAR(255), deleted BOOLEAN NOT NULL DEFAULT false)",
+		"CREATE TABLE properties (id SERIAL PRIMARY KEY, k VARCHAR(64) NOT NULL UNIQUE, v VARCHAR(128) NOT NULL)",
+		"CREATE TABLE execution (id SERIAL PRIMARY KEY, revision INTEGER)",
+		"CREATE TABLE role_permission (id BIGSERIAL PRIMARY KEY, role_type VARCHAR(255), role_id BIGINT, permission_policy_id BIGINT)",
+		"CREATE TABLE permission_policy (id BIGSERIAL PRIMARY KEY, scope VARCHAR(255), resource VARCHAR(255), action VARCHAR(255), effect VARCHAR(255))",
+	} {
+		if _, err := db.ExecContext(ctx, statement); err != nil {
+			t.Fatalf("create legacy dependency: %v", err)
+		}
+	}
+
+	path := authoritativeTestSchemaPath()
+	triggers := func() string {
+		var oids string
+		if err := db.QueryRowContext(ctx, `SELECT string_agg(tgname || '=' || oid, ',' ORDER BY tgname)
+			FROM pg_trigger WHERE tgrelid = 'claim_rules'::regclass AND NOT tgisinternal`).Scan(&oids); err != nil {
+			t.Fatalf("list claim_rules triggers: %v", err)
+		}
+		return oids
+	}
+	if err := applyAuthoritativeSchema(ctx, sqlSchemaDB{db: db}, path); err != nil {
+		t.Fatalf("first applyAuthoritativeSchema(): %v", err)
+	}
+	first := triggers()
+	if err := applyAuthoritativeSchema(ctx, sqlSchemaDB{db: db}, path); err != nil {
+		t.Fatalf("second applyAuthoritativeSchema(): %v", err)
+	}
+	if second := triggers(); second != first {
+		t.Errorf("re-apply recreated triggers: %s, then %s", first, second)
+	}
+
+	for _, statement := range []string{
+		"INSERT INTO robot (id) VALUES (7)",
+		"INSERT INTO identity_providers (name, issuer) VALUES ('ci', 'https://issuer.example')",
+		"INSERT INTO robot_identity_providers (identity_provider_id, robot_id) SELECT id, 7 FROM identity_providers",
+		"INSERT INTO claim_rules (identity_provider_id, claim_path, value) SELECT id, 'aud', 'harbor' FROM identity_providers",
+		"INSERT INTO claim_rules (identity_provider_id, robot_id, claim_path, value) SELECT id, 7, 'repo', 'a' FROM identity_providers",
+	} {
+		if _, err := db.ExecContext(ctx, statement); err != nil {
+			t.Fatalf("seed claim rules: %v", err)
+		}
+	}
+
+	match := func(issuerKeys string) (missing *string, robot *int64) {
+		if err := db.QueryRowContext(ctx, `SELECT missing_claim_path, matched_robot_id
+			FROM claim_rule_match_robot((SELECT id FROM identity_providers), `+issuerKeys+`, ARRAY[claim_rule_key('repo', 'a')])`).Scan(&missing, &robot); err != nil {
+			t.Fatalf("claim_rule_match_robot(%s): %v", issuerKeys, err)
+		}
+		return missing, robot
+	}
+	for _, keys := range []string{"NULL", "'{}'::text[]", "ARRAY[NULL]::text[]", "ARRAY['x', NULL]"} {
+		if missing, _ := match(keys); missing == nil || *missing != "aud" {
+			t.Errorf("issuer keys %s: missing claim = %v, want aud", keys, missing)
+		}
+	}
+	if missing, robot := match("ARRAY[claim_rule_key('aud', 'harbor')]"); missing != nil || robot == nil || *robot != 7 {
+		t.Errorf("all claims present: missing = %v, robot = %v, want nil, 7", missing, robot)
+	}
+
+	if _, err := db.ExecContext(ctx, "TRUNCATE claim_rules"); err != nil {
+		t.Fatalf("truncate claim_rules: %v", err)
+	}
+	if _, robot := match("ARRAY[claim_rule_key('aud', 'harbor')]"); robot != nil {
+		t.Errorf("after TRUNCATE robot %d still matches", *robot)
 	}
 }
 
