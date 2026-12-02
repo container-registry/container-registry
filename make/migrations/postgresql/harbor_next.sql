@@ -44,6 +44,9 @@ CREATE TABLE IF NOT EXISTS identity_providers (
 -- the pair unique, like the name.
 ALTER TABLE identity_providers ADD COLUMN IF NOT EXISTS audience TEXT NOT NULL DEFAULT '';
 
+-- PEM CA certificates trusted for the provider's HTTPS requests; empty means the system roots.
+ALTER TABLE identity_providers ADD COLUMN IF NOT EXISTS ca_bundle TEXT NOT NULL DEFAULT '';
+
 -- Drops the legacy uniqueness on (issuer, project_id); fresh installs never get it.
 ALTER TABLE identity_providers DROP CONSTRAINT IF EXISTS identity_providers_issuer_project_id_key;
 
