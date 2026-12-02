@@ -220,8 +220,9 @@ BEGIN
     RETURN NULL;
 END $$;
 
--- Trigger DDL locks claim_rules ACCESS EXCLUSIVE until the schema commits, so
--- it runs only when a trigger is missing. Change a trigger by renaming it.
+-- DROP TRIGGER locks claim_rules ACCESS EXCLUSIVE and CREATE TRIGGER SHARE ROW
+-- EXCLUSIVE, both until the schema commits, so trigger DDL runs only when a
+-- trigger is missing. Change a trigger by renaming it.
 DO $$
 BEGIN
     IF EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'claim_rules'::regclass AND tgname = 'claim_rules_sync_match') THEN
