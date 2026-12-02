@@ -322,6 +322,7 @@ DO $$
 DECLARE
     tbl text;
     con record;
+    legacy_rows boolean;
 BEGIN
     FOREACH tbl IN ARRAY ARRAY['package', 'version'] LOOP
         IF to_regclass('multi_format_' || tbl) IS NOT NULL
@@ -349,6 +350,25 @@ BEGIN
             END IF;
         END LOOP;
     END LOOP;
+    -- a 2.16 core started after the rename (rollback) recreates empty legacy tables
+    IF to_regclass('package_repo_package') IS NOT NULL AND to_regclass('multi_format_package') IS NOT NULL THEN
+        -- lock first so a running 2.16 core cannot write between the check and the drop
+        IF to_regclass('multi_format_version') IS NOT NULL THEN
+            LOCK TABLE multi_format_package, multi_format_version IN ACCESS EXCLUSIVE MODE;
+        ELSE
+            LOCK TABLE multi_format_package IN ACCESS EXCLUSIVE MODE;
+        END IF;
+        legacy_rows := EXISTS (SELECT 1 FROM multi_format_package);
+        IF NOT legacy_rows AND to_regclass('multi_format_version') IS NOT NULL THEN
+            legacy_rows := EXISTS (SELECT 1 FROM multi_format_version);
+        END IF;
+        IF legacy_rows THEN
+            RAISE WARNING 'multi_format_package/version hold rows written by a 2.16 core after the rename; kept for a manual merge into package_repo_*';
+        ELSE
+            DROP TABLE IF EXISTS multi_format_version;
+            DROP TABLE multi_format_package;
+        END IF;
+    END IF;
     IF to_regclass('idx_multi_format_package_proj_fmt') IS NOT NULL
        AND to_regclass('idx_package_repo_package_proj_fmt') IS NULL THEN
         ALTER INDEX idx_multi_format_package_proj_fmt RENAME TO idx_package_repo_package_proj_fmt;
