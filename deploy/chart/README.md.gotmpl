@@ -23,7 +23,7 @@ helm install my-harbor oci://8gears.container-registry.com/8gcr/charts/harbor \
 
 ## Why This Chart?
 
-This chart is a ground-up redesign of the Harbor Helm chart with modern Kubernetes best practices, built for [8gcr](https://github.com/container-registry/8gcr):
+This chart is a ground-up redesign of the Harbor Helm chart with modern Kubernetes best practices, built for [8gcr](https://github.com/container-registry/container-registry):
 
 | Feature | Legacy harbor-helm | This Chart |
 |---------|-------------------|------------|
@@ -504,6 +504,10 @@ tls:
     renewBefore: 360h  # 15 days
 ```
 
+### Trivy Scanner Subchart Mode
+
+`harbor-scanner-trivy.enabled: true` deploys the Trivy adapter from the [harbor-scanner-trivy](https://github.com/container-registry/harbor-scanner-trivy/tree/main/deploy/chart) subchart instead of the built-in `trivy.*` templates; it wins when both are enabled. Its values follow that chart's shape, and its Redis URL defaults to the bundled Valkey, so set `harbor-scanner-trivy.redis.url` for external Redis or Valkey auth. Key map: [MIGRATION-REFERENCE](docs/MIGRATION-REFERENCE.md).
+
 ### HPA / Autoscaling
 
 Per-component HPAs target the matching Deployment (or the trivy StatefulSet) and the controller template OMITS `replicas:` whenever `autoscaling.enabled=true` — otherwise each `helm upgrade` would reset the count and fight the HPA. Available on `core`, `jobservice`, `registry`, `portal`, and `trivy`.
@@ -561,7 +565,7 @@ externalRedis:
     existingCaSecretKey: ca.crt              # default, override if needed
 ```
 
-Because the mount affects the system trust pool, the **same Secret also covers private CAs used for S3 endpoints, OIDC providers, LDAP**, etc. — not just Redis. The plumbing is skipped automatically when `valkey.enabled=true` (in-cluster Redis uses cluster-internal trust, no custom CA involved).
+Because the mount affects the system trust pool, the **same Secret also covers private CAs used for S3 endpoints, OIDC providers, LDAP**, etc. — not just Redis. The mount applies with the bundled Valkey too, so `existingCaSecret` works for those endpoints without external Redis or `tlsOptions.enable`.
 
 ### PostgreSQL TLS / mTLS
 

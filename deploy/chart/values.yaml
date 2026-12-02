@@ -1633,9 +1633,14 @@ valkey:
     enabled: false
     password: ""
   fullnameOverride: "valkey"
-  # -- Valkey persistence configuration
-  dataStorage:
+  # -- Valkey persistence configuration. Redis data is disposable, so it
+  # lives on an emptyDir by default.
+  persistence:
     enabled: false
+  # -- Valkey Deployment update strategy. Valkey chart 1.x defaults to
+  # Recreate, which only matters with a ReadWriteOnce volume; without
+  # persistence RollingUpdate keeps upgrades free of downtime.
+  deploymentStrategy: RollingUpdate
 
   podSecurityContext:
     fsGroup: 1000
@@ -1688,7 +1693,7 @@ externalRedis:
   # CA (self-hosted Redis, some on-prem managed offerings, custom certs
   # via cert-manager), set `existingCaSecret` to a Secret holding the
   # CA bundle. The chart mounts it on every Harbor component at
-  # `/etc/harbor/extra-ca` and sets `SSL_CERT_DIR` so Go's TLS adds it
+  # `/etc/harbor/ca` and sets `SSL_CERT_DIR` so Go's TLS adds it
   # to the system trust pool — so the same Secret also covers private
   # CAs used for S3 endpoints, OIDC, etc. Tracks upstream
   # goharbor/harbor-helm#549.
@@ -1752,7 +1757,7 @@ trivy:
     registry: ""
     # -- Repository override (path WITHOUT registry host); empty uses `image.source`
     repository: ""
-    # -- Trivy adapter image tag (defaults to appVersion)
+    # -- Trivy adapter image tag (defaults to the `image.source` pin, else appVersion)
     tag: ""
     # -- Pin by digest (sha256:...); used instead of tag when set
     digest: ""
@@ -1890,6 +1895,21 @@ trivy:
     existingClaim: ""
     # -- Annotations for PVC
     annotations: {}
+
+# Opt-in harbor-scanner-trivy subchart, passed through verbatim; wins over `trivy.enabled`.
+harbor-scanner-trivy:
+  # -- Deploy the Trivy adapter via the harbor-scanner-trivy subchart instead of the built-in `trivy.*` templates
+  enabled: false
+  # -- Kept apart from the built-in `<fullname>-trivy` so switching modes replaces the StatefulSet instead of patching its immutable selector
+  nameOverride: scanner-trivy
+  # -- Cannot inherit `externalRedis` or Valkey auth; set it for those setups
+  redis:
+    url: redis://valkey:6379/5
+  persistence:
+    enabled: false
+  trivy:
+    dbRepository: mirror.gcr.io/aquasec/trivy-db,ghcr.io/aquasecurity/trivy-db
+    javaDBRepository: mirror.gcr.io/aquasec/trivy-java-db,ghcr.io/aquasecurity/trivy-java-db
 
 # ============================================================================
 # 5. TLS CONFIGURATION

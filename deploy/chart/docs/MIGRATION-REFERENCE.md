@@ -77,7 +77,7 @@ Per-component `persistence` blocks replace the central
 | `persistence.persistentVolumeClaim.registry.subPath` | *N/A* | |
 | `persistence.persistentVolumeClaim.jobservice.jobLog.*` | `jobservice.persistence.*` | Same renames as registry |
 | `persistence.persistentVolumeClaim.database.*` | *N/A* | No internal database |
-| `persistence.persistentVolumeClaim.redis.*` | `valkey.dataStorage` (subchart) | Redis data is disposable |
+| `persistence.persistentVolumeClaim.redis.*` | `valkey.persistence` (subchart) | Redis data is disposable |
 | `persistence.persistentVolumeClaim.trivy.*` | `trivy.persistence.*` | |
 
 Registry storage backends are no longer chart-templated fields — the full
@@ -209,6 +209,19 @@ Jobservice config moved into a verbatim `config.yml` passthrough
 | `persistence.persistentVolumeClaim.trivy.*` | `trivy.persistence.*` | |
 | — | `trivy.config` / `trivy.secret` | New: any `SCANNER_*` adapter env without chart changes |
 
+#### Optional: harbor-scanner-trivy subchart mode
+
+| This chart, built-in mode (`trivy.*`) | Subchart (`harbor-scanner-trivy.*`) | Notes |
+|---|---|---|
+| `trivy.enabled` | `harbor-scanner-trivy.enabled` | Subchart wins when both are on. Switching modes replaces the adapter StatefulSet and Service (`<release>-scanner-trivy`) and changes core's `TRIVY_ADAPTER_URL` |
+| `trivy.{debugMode,vulnType,severity,ignoreUnfixed,insecure,gitHubToken,skipUpdate,skipJavaDBUpdate,offlineScan,timeout}` | `harbor-scanner-trivy.trivy.*` | |
+| `trivy.securityCheck` | `harbor-scanner-trivy.trivy.securityChecks` | Renamed (plural) |
+| `trivy.dbRepository` / `javaDBRepository` (list) | comma-joined string | |
+| `trivy.replicas` | `harbor-scanner-trivy.replicaCount` | |
+| `trivy.persistence.*` | `harbor-scanner-trivy.persistence.*` | Subchart persistence is off by default |
+| `trivy.pdb` | `harbor-scanner-trivy.podDisruptionBudget` | |
+| — | `harbor-scanner-trivy.redis.url` | Not inherited. Required (or `redis.existingSecret`) with `externalRedis`, Valkey auth, or a disabled or renamed Valkey; rendering fails otherwise. Defaults to the bundled passwordless Valkey |
+
 ### Database
 
 | 2.x | This chart | Notes |
@@ -227,7 +240,7 @@ Jobservice config moved into a verbatim `config.yml` passthrough
 
 | 2.x | This chart | Notes |
 |---|---|---|
-| `redis.type: internal` | `valkey.enabled: true` (default) | Bitnami-style Valkey subchart; `redis.internal.*` fields map to subchart values (`valkey.architecture`, `valkey.auth`, `valkey.dataStorage`, …) |
+| `redis.type: internal` | `valkey.enabled: true` (default) | Bitnami-style Valkey subchart; `redis.internal.*` fields map to subchart values (`valkey.architecture`, `valkey.auth`, `valkey.persistence`, …) |
 | `redis.type: external` | `valkey.enabled: false` + `externalRedis.*` | |
 | `redis.external.addr` (`host:port`) | `externalRedis.host` + `externalRedis.port` | Split into two fields |
 | `redis.external.sentinelMasterSet` | `externalRedis.sentinelMasterSet` | |

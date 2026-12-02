@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 // RELEASE_NOTES_PREVIEW_PR_NUMBER (rewrite a release PR's preview instead),
 // RELEASE_NOTES_COMPONENT, RELEASE_NOTES_DRY_RUN and RELEASE_NOTES_OUTPUT.
 
-const IMAGES = ['core', 'jobservice', 'registryctl', 'exporter', 'portal', 'registry', 'trivy-adapter'];
+const IMAGES = ['core', 'jobservice', 'registryctl', 'exporter', 'portal', 'registry'];
 const SERIES = 'taskfile/commercial-patches';
 const PATCHES_REMOTE = 'https://x-access-token@github.com/container-registry/8gcr-ee';
 const FENCE = '```';
@@ -301,7 +301,8 @@ function commercialNotes(tag, tmp, token) {
     if (!succeeds('git', 'check-ref-format', '--branch', branch)) {
       throw new Failure(`Invalid commercial branch name in series: ${branch}`);
     }
-    run('git', ['-C', patches, 'fetch', '--depth=1', PATCHES_REMOTE, `${branch}:refs/remotes/origin/${branch}`], { extraEnv: gitEnv });
+    // Detached auto-maintenance rewrites the shallow file under the next fetch.
+    run('git', ['-C', patches, 'fetch', '--no-auto-maintenance', '--depth=1', PATCHES_REMOTE, `${branch}:refs/remotes/origin/${branch}`], { extraEnv: gitEnv });
     declared++;
     const changelog = tryOut('git', '-C', patches, 'cat-file', '-p', `refs/remotes/origin/${branch}:changelogs/${branch}.md`);
     let title = changelog ? (changelog.split('\n').find((entry) => entry.startsWith('# ')) ?? '').slice(2) : '';
@@ -320,6 +321,10 @@ function commercialNotes(tag, tmp, token) {
 function render(ctx) {
   const { tag, chartMode, registry, repo, branch } = ctx;
   const parts = [];
+  const appVersion = chartMode ? chartField(ctx.chartYaml, 'appVersion') : '';
+  if (appVersion) {
+    parts.push(lines(`Installs Harbor [${appVersion}](https://github.com/${repo}/releases/tag/${appVersion}) by default (chart \`appVersion\`).`, ''));
+  }
   if (ctx.declared) {
     // The branch inventory once listed here carried commit subjects, which
     // is how sync merges reached the notes.
@@ -349,13 +354,11 @@ function render(ctx) {
         '',
       ));
     }
-    parts.push(lines('---', ''));
+    if (!chartMode) {
+      parts.push(lines('---', ''));
+    }
   }
   if (chartMode) {
-    const appVersion = chartField(ctx.chartYaml, 'appVersion');
-    if (appVersion) {
-      parts.push(lines(`Default Harbor image tags follow the chart appVersion: \`${appVersion}\`.`));
-    }
     return parts.join('');
   }
   parts.push(lines(
@@ -367,7 +370,7 @@ function render(ctx) {
     '|-------|-----------|',
   ));
   for (const image of IMAGES) {
-    const name = image === 'trivy-adapter' ? image : `harbor-${image}`;
+    const name = `harbor-${image}`;
     parts.push(lines(`| \`${name}\` | \`${registry}/${name}:${tag}\` |`));
   }
   parts.push(lines(

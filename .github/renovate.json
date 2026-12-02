@@ -6,9 +6,20 @@
   "baseBranchPatterns": [
     "main"
   ],
+  "ignorePaths": [
+    "**/node_modules/**",
+    "**/bower_components/**",
+    "**/vendor/**",
+    "**/examples/**",
+    "**/__tests__/**",
+    "**/test/**",
+    "**/tests/**",
+    "**/__fixtures__/**",
+    "**/testdata/**"
+  ],
   "timezone": "Etc/UTC",
   "minimumReleaseAge": "7 days",
-  "minimumReleaseAgeBehaviour": "timestamp-optional",
+  "minimumReleaseAgeBehaviour": "timestamp-required",
   "dependencyDashboard": {
     "enabled": true
   },
@@ -24,7 +35,8 @@
     "docker-compose",
     "dockerfile",
     "github-actions",
-    "gomod"
+    "gomod",
+    "helmv3"
   ],
   "vulnerabilityAlerts": {
     "labels": [
@@ -33,6 +45,17 @@
     "minimumReleaseAge": null
   },
   "packageRules": [
+    {
+      "description": "These OCI chart registries publish no release timestamps. Under timestamp-required a minimumReleaseAge would hold their updates forever, and timestamp-optional only lets them through with a dashboard warning on every run, so skip the age check for them. Every other dependency keeps the strict 7 days.",
+      "matchManagers": [
+        "helmv3"
+      ],
+      "matchPackageNames": [
+        "8gears.container-registry.com/8gcr/charts/harbor-scanner-trivy",
+        "ghcr.io/valkey-io/valkey-helm/valkey"
+      ],
+      "minimumReleaseAge": null
+    },
     {
       "description": "Renovate's gomod artifact update runs `go get -t` before it tidies, and any package that imports the swagger code `task build:gen-apis` generates (gitignored) makes that `go get` exit 1 and the update is abandoned without a go.sum. That rules out src/core, src/server, src/testing and src/pkg (pkg/auditext/event/config decodes into server/v2.0/models), so scope `go get` to the trees that stay clear of it and let `go mod tidy -e` get the branch through the artifact step. postUpgradeTasks then generates the swagger code and runs a plain `go mod tidy` over the whole module, so go.mod and go.sum end up exactly as the CI tidy check expects. The commands must match allowedCommands in .github/workflows/renovate.yml. Matches every update type, digests included.",
       "matchManagers": [
@@ -222,6 +245,29 @@
       "matchStrings": [
         "#\\s*renovate:\\s+datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)(?:\\s+versioning=(?<versioning>\\S+))?(?:\\s+extractVersion=(?<extractVersion>\\S+))?\\s*\\n[A-Z_]+=(?<currentValue>[^\\s@]+)(?:@(?<currentDigest>sha256:[a-f0-9]{64}))?"
       ]
+    },
+    {
+      "customType": "regex",
+      "description": "Update the built-in Trivy adapter image tag default in the chart image source map",
+      "managerFilePatterns": [
+        "/deploy/chart/templates/_helpers\\.tpl$/"
+      ],
+      "matchStrings": [
+        "#\\s*renovate:\\s+datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)(?:\\s+versioning=(?<versioning>\\S+))?\\s*\\n\\s*trivy:\\s*(?<currentValue>\\S+)"
+      ]
+    },
+    {
+      "customType": "regex",
+      "description": "Keep the compose Trivy adapter tag default on the same release as versions.env",
+      "managerFilePatterns": [
+        "/^deploy/compose/docker-compose\\.yaml$/",
+        "/^deploy/compose/\\.env\\.example$/"
+      ],
+      "matchStrings": [
+        "TRIVY_ADAPTER_TAG(?::-|=)(?<currentValue>v[^}\\s]+)"
+      ],
+      "datasourceTemplate": "github-tags",
+      "depNameTemplate": "container-registry/harbor-scanner-trivy"
     }
   ]
 }

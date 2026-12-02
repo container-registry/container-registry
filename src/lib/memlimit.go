@@ -21,6 +21,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -28,9 +29,9 @@ import (
 )
 
 const (
-	cgroupRoot        = "/sys/fs/cgroup"
-	procSelfCgroup    = "/proc/self/cgroup"
-	cgroupV1MemoryMax = "/sys/fs/cgroup/memory/memory.limit_in_bytes"
+	cgroupRoot     = "/sys/fs/cgroup"
+	procSelfCgroup = "/proc/self/cgroup"
+	cgroupV1Memory = "/sys/fs/cgroup/memory"
 	// cgroup v1 reports "no limit" as a page-aligned value near MaxInt64.
 	cgroupV1Unlimited = int64(1) << 62
 	memLimitRatio     = 0.9
@@ -46,7 +47,7 @@ func SetMemoryLimitFromCgroup() {
 	}
 	limit, err := cgroupV2MemoryLimit(cgroupRoot, procSelfCgroup)
 	if err == nil && limit == 0 {
-		limit, err = cgroupMemoryLimit(cgroupV1MemoryMax)
+		limit, err = cgroupV1MemoryLimit(cgroupV1Memory, procSelfCgroup)
 	}
 	if err != nil {
 		log.Warningf("cannot read the cgroup memory limit, leaving GOMEMLIMIT unset: %v", err)
@@ -64,18 +65,38 @@ func SetMemoryLimitFromCgroup() {
 // cgroupV2MemoryLimit returns the lowest memory.max from the process's own
 // cgroup (per procCgroup) up to root, or 0 when none of them is limited.
 func cgroupV2MemoryLimit(root, procCgroup string) (int64, error) {
-	rel := "/"
-	if b, err := os.ReadFile(procCgroup); err == nil {
-		for _, line := range strings.Split(string(b), "\n") {
-			if p, ok := strings.CutPrefix(line, "0::"); ok {
-				rel = path.Clean("/" + p)
-				break
-			}
+	return lowestCgroupLimit(root, ownCgroup(procCgroup, ""), "memory.max")
+}
+
+// cgroupV1MemoryLimit is cgroupV2MemoryLimit for the v1 memory controller mounted at root.
+func cgroupV1MemoryLimit(root, procCgroup string) (int64, error) {
+	return lowestCgroupLimit(root, ownCgroup(procCgroup, "memory"), "memory.limit_in_bytes")
+}
+
+// ownCgroup returns the process's cgroup path in the hierarchy of controller
+// ("" for cgroup v2) from procCgroup, or "/" when it is not listed.
+func ownCgroup(procCgroup, controller string) string {
+	b, err := os.ReadFile(procCgroup)
+	if err != nil {
+		return "/"
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		f := strings.SplitN(line, ":", 3)
+		if len(f) != 3 {
+			continue
+		}
+		if (controller == "" && f[0] == "0" && f[1] == "") || (controller != "" && slices.Contains(strings.Split(f[1], ","), controller)) {
+			return path.Clean("/" + f[2])
 		}
 	}
+	return "/"
+}
+
+// lowestCgroupLimit returns the lowest limit in file from root/rel up to root, or 0 when none is limited.
+func lowestCgroupLimit(root, rel, file string) (int64, error) {
 	var lowest int64
 	for {
-		limit, err := cgroupMemoryLimit(filepath.Join(root, rel, "memory.max"))
+		limit, err := cgroupMemoryLimit(filepath.Join(root, rel, file))
 		if err != nil {
 			return 0, err
 		}
