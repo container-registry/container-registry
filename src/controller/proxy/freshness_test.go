@@ -497,3 +497,24 @@ func TestDigestPullOfCachedIndexSkipsUpstream(t *testing.T) {
 	require.NotNil(t, man)
 	require.Equal(t, 0, r.heads())
 }
+
+// A HEAD or GET that sees a newer upstream digest makes a still running fill for the older digest stale.
+func TestTagStillUpstream(t *testing.T) {
+	r := newFreshnessRig(t)
+	p := proxyProject(nil)
+	ctx := context.Background()
+	require.True(t, r.ctl.tagStillUpstream(ctx, p, testUpstream, tagArt.Repository, tagArt.Tag, digestA), "no record keeps the fill")
+
+	r.localDigest("")
+	r.upstreamDigest(digestA)
+	_, err := r.pull(p, tagArt)
+	require.NoError(t, err)
+	require.True(t, r.ctl.tagStillUpstream(ctx, p, testUpstream, tagArt.Repository, tagArt.Tag, digestA))
+
+	r.clock = r.clock.Add(25 * time.Hour)
+	r.upstreamDigest(digestB)
+	_, err = r.pull(p, tagArt)
+	require.NoError(t, err)
+	require.False(t, r.ctl.tagStillUpstream(ctx, p, testUpstream, tagArt.Repository, tagArt.Tag, digestA))
+	require.True(t, r.ctl.tagStillUpstream(ctx, p, testUpstream, tagArt.Repository, tagArt.Tag, digestB))
+}

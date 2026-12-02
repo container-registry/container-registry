@@ -277,7 +277,7 @@ func (p *proxyControllerTestSuite) TestProxyManifestParksDuplicateOnRunningFill(
 	p.Require().True(startFill(key, pullEvent{}))
 	defer endFill(key)
 
-	_, err := p.ctr.ProxyManifest(context.Background(), art, p.remote)
+	_, err := p.ctr.ProxyManifest(context.Background(), art, p.remote, nil, "")
 	p.Require().NoError(err)
 
 	parked, running := fillRunning(key)
@@ -293,7 +293,7 @@ func (p *proxyControllerTestSuite) TestProxyManifestReleasesFillWhenLimitReached
 	cacheFillSem <- struct{}{}
 
 	dig := "sha256:2222222222222222222222222222222222222222222222222222222222222222"
-	_, err := p.ctr.ProxyManifest(context.Background(), p.proxyManifestOf(dig), p.remote)
+	_, err := p.ctr.ProxyManifest(context.Background(), p.proxyManifestOf(dig), p.remote, nil, "")
 	p.Require().NoError(err)
 
 	_, running := fillRunning("manifest-fill:proxy/app:v1@" + dig)
@@ -304,7 +304,7 @@ func (p *proxyControllerTestSuite) TestProxyManifestReleasesFillOnPanic() {
 	dig := "sha256:3333333333333333333333333333333333333333333333333333333333333333"
 	key := "manifest-fill:proxy/app:v1@" + dig
 	// the fill panics before endFill: without a database the ORM copy in it fails
-	_, err := p.ctr.ProxyManifest(context.Background(), p.proxyManifestOf(dig), p.remote)
+	_, err := p.ctr.ProxyManifest(context.Background(), p.proxyManifestOf(dig), p.remote, nil, "")
 	p.Require().NoError(err)
 
 	p.Eventually(func() bool {
