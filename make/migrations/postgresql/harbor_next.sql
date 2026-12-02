@@ -407,28 +407,6 @@ CREATE TABLE IF NOT EXISTS package_repo_version (
 CREATE INDEX IF NOT EXISTS idx_package_repo_package_proj_fmt ON package_repo_package(project_id, format);
 CREATE INDEX IF NOT EXISTS idx_package_repo_version_pkg ON package_repo_version(package_id);
 
--- Project groups (2.16 multi-project, dev-build composite project) are removed;
--- Linked Projects replaces them. Drop their table, metadata and RBAC rows;
--- idempotent. linked-project belongs to Linked Projects and stays.
-DROP TABLE IF EXISTS multi_project_reference;
-
-DO $$
-BEGIN
-    IF to_regclass('project_metadata') IS NOT NULL THEN
-        DELETE FROM project_metadata
-         WHERE name IN ('is_project_group', 'multi_project', 'composite_project');
-    END IF;
-    IF to_regclass('permission_policy') IS NOT NULL THEN
-        IF to_regclass('role_permission') IS NOT NULL THEN
-            DELETE FROM role_permission rp
-            USING permission_policy p
-            WHERE p.id = rp.permission_policy_id
-              AND p.resource IN ('grouped-project', 'sub-project');
-        END IF;
-        DELETE FROM permission_policy WHERE resource IN ('grouped-project', 'sub-project');
-    END IF;
-END
-$$;
 
 -- 2.16 stored the Package Repositories switch as
 -- enable_commercial_multi_format_artifacts; move it to the new key. Idempotent.
@@ -630,6 +608,111 @@ BEGIN
   RETURN cardinality(reach);
 END
 $$;
+
+-- 2.16 project groups become Linked Projects before their table goes: each
+-- group links its projects in the same rank order, after any links it has.
+-- Links the API would refuse are skipped with a warning: deleted projects,
+-- proxy cache groups, opted-out projects, public groups linking private
+-- projects, and links past linked_projects_max_lookup/max_depth. A pair
+-- already linked is skipped, so a re-run adds nothing. If links were copied
+-- and enable_commercial_linked_projects was never set or overridden by the
+-- environment (harbor.linked_projects_gate_overridden, set by core), it is
+-- turned on so pulls through a former group keep working.
+DO $$
+DECLARE
+    max_lookup BIGINT := 25;
+    max_depth BIGINT := 3;
+    raw TEXT;
+    top BIGINT;
+    copied BIGINT := 0;
+    r RECORD;
+BEGIN
+    IF to_regclass('multi_project_reference') IS NULL THEN
+        RETURN;
+    END IF;
+    IF to_regclass('properties') IS NOT NULL THEN
+        SELECT trim(v) INTO raw FROM properties WHERE k = 'linked_projects_max_lookup';
+        IF raw ~ '^[0-9]{1,9}$' AND raw::BIGINT > 0 THEN
+            max_lookup := raw::BIGINT;
+        END IF;
+        SELECT trim(v) INTO raw FROM properties WHERE k = 'linked_projects_max_depth';
+        IF raw ~ '^[0-9]{1,9}$' AND raw::BIGINT > 0 THEN
+            max_depth := raw::BIGINT;
+        END IF;
+    END IF;
+    FOR r IN
+        SELECT m.multi_project_id AS gid, m.sub_project_id AS sid,
+               CASE
+                   WHEN g.project_id IS NULL OR g.deleted OR s.project_id IS NULL OR s.deleted
+                       THEN 'a project is deleted'
+                   WHEN COALESCE(g.registry_id, 0) > 0
+                       THEN 'the group is a proxy cache project'
+                   WHEN EXISTS (SELECT 1 FROM project_metadata pm
+                                 WHERE pm.project_id IN (g.project_id, s.project_id)
+                                   AND pm.name = 'linked_projects_opt_out' AND pm.value = 'true')
+                       THEN 'a project opted out of Linked Projects'
+                   WHEN EXISTS (SELECT 1 FROM project_metadata pm
+                                 WHERE pm.project_id = g.project_id AND pm.name = 'public' AND pm.value = 'true')
+                    AND NOT EXISTS (SELECT 1 FROM project_metadata pm
+                                     WHERE pm.project_id = s.project_id AND pm.name = 'public' AND pm.value = 'true')
+                       THEN 'a public group cannot link a private project'
+               END AS reason
+          FROM multi_project_reference m
+          LEFT JOIN project g ON g.project_id = m.multi_project_id
+          LEFT JOIN project s ON s.project_id = m.sub_project_id
+         ORDER BY m.multi_project_id, m.rank, m.id
+    LOOP
+        CONTINUE WHEN EXISTS (SELECT 1 FROM linked_project
+                               WHERE project_id = r.gid AND linked_project_id = r.sid);
+        IF r.reason IS NOT NULL THEN
+            RAISE WARNING 'project group % member % not linked: %', r.gid, r.sid, r.reason;
+            CONTINUE;
+        END IF;
+        SELECT COALESCE(max(rank), 0) INTO top FROM linked_project WHERE project_id = r.gid;
+        INSERT INTO linked_project (project_id, linked_project_id, rank) VALUES (r.gid, r.sid, top + 1);
+        IF linked_project_reach_count(r.gid, max_lookup + 1, max_depth) > max_lookup
+           OR linked_project_reach_count(r.gid, max_lookup + 1, max_depth + 1)
+              > linked_project_reach_count(r.gid, max_lookup + 1, max_depth) THEN
+            DELETE FROM linked_project WHERE project_id = r.gid AND linked_project_id = r.sid;
+            RAISE WARNING 'project group % member % not linked: past linked_projects_max_lookup (%) or max_depth (%)',
+                r.gid, r.sid, max_lookup, max_depth;
+            CONTINUE;
+        END IF;
+        copied := copied + 1;
+    END LOOP;
+    IF copied > 0 AND to_regclass('properties') IS NOT NULL
+       AND COALESCE(current_setting('harbor.linked_projects_gate_overridden', true), '') <> 'true'
+       AND NOT EXISTS (SELECT 1 FROM properties WHERE k = 'enable_commercial_linked_projects') THEN
+        INSERT INTO properties (k, v) VALUES ('enable_commercial_linked_projects', 'true');
+        PERFORM set_config('harbor.linked_projects_gate_note',
+            format('enabled Linked Projects because %s project group links were migrated', copied), true);
+    END IF;
+END
+$$;
+
+-- Project groups (2.16 multi-project, dev-build composite project) are removed;
+-- Linked Projects replaces them. Drop their table, metadata and RBAC rows;
+-- idempotent. linked-project belongs to Linked Projects and stays.
+DROP TABLE IF EXISTS multi_project_reference;
+
+DO $$
+BEGIN
+    IF to_regclass('project_metadata') IS NOT NULL THEN
+        DELETE FROM project_metadata
+         WHERE name IN ('is_project_group', 'multi_project', 'composite_project');
+    END IF;
+    IF to_regclass('permission_policy') IS NOT NULL THEN
+        IF to_regclass('role_permission') IS NOT NULL THEN
+            DELETE FROM role_permission rp
+            USING permission_policy p
+            WHERE p.id = rp.permission_policy_id
+              AND p.resource IN ('grouped-project', 'sub-project');
+        END IF;
+        DELETE FROM permission_policy WHERE resource IN ('grouped-project', 'sub-project');
+    END IF;
+END
+$$;
+
 
 -- Generated failed-task summary kept apart from the execution-origin status_message
 -- so a refresh can replace it when tasks recover.

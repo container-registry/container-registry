@@ -738,7 +738,7 @@ func TestProjectGroupCleanupKeepsLinkedProjects(t *testing.T) {
 	for _, statement := range []string{
 		"CREATE TABLE robot (id BIGSERIAL PRIMARY KEY)",
 		"CREATE TABLE audit_log_ext (id BIGSERIAL PRIMARY KEY)",
-		"CREATE TABLE project (project_id SERIAL PRIMARY KEY, owner_id INTEGER, name VARCHAR(255), deleted BOOLEAN NOT NULL DEFAULT false)",
+		"CREATE TABLE project (project_id SERIAL PRIMARY KEY, owner_id INTEGER, name VARCHAR(255), deleted BOOLEAN NOT NULL DEFAULT false, registry_id INTEGER)",
 		"CREATE TABLE properties (id SERIAL PRIMARY KEY, k VARCHAR(64) NOT NULL UNIQUE, v VARCHAR(128) NOT NULL)",
 		"CREATE TABLE execution (id SERIAL PRIMARY KEY, revision INTEGER)",
 		"CREATE TABLE project_metadata (id SERIAL PRIMARY KEY, project_id INT NOT NULL, name VARCHAR(255) NOT NULL, value VARCHAR(255), UNIQUE (project_id, name))",
@@ -748,7 +748,7 @@ func TestProjectGroupCleanupKeepsLinkedProjects(t *testing.T) {
 		`CREATE TABLE permission_policy (id BIGSERIAL PRIMARY KEY, scope VARCHAR(255) NOT NULL, resource VARCHAR(255),
 			action VARCHAR(255), effect VARCHAR(255), creation_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 			CONSTRAINT unique_rbac_policy UNIQUE (scope, resource, action, effect))`,
-		"CREATE TABLE multi_project_reference (id BIGSERIAL PRIMARY KEY, multi_project_id BIGINT, sub_project_id BIGINT)",
+		"CREATE TABLE multi_project_reference (id BIGSERIAL PRIMARY KEY, multi_project_id BIGINT, sub_project_id BIGINT, rank BIGINT NOT NULL DEFAULT 0)",
 		"INSERT INTO multi_project_reference (multi_project_id, sub_project_id) VALUES (1, 2)",
 		"INSERT INTO properties (k, v) VALUES ('enable_commercial_multi_format_artifacts', 'true')",
 		`INSERT INTO project_metadata (project_id, name, value) VALUES
