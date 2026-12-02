@@ -111,6 +111,206 @@ WHERE ip.audience = ''
 CREATE INDEX IF NOT EXISTS idx_identity_providers_jwks_cache
     ON identity_providers (id, jwks_expires_at, jwks_last_fetch_attempt);
 
+-- Federated token resolution (8gcr-ee #802). A token resolves to its trusted
+-- issuer by (issuer, audience) and to a robot by claim keys, each in one query.
+-- Hash, not btree: issuer is unbounded TEXT and a btree entry has a size limit.
+DROP INDEX IF EXISTS idx_identity_providers_issuer_audience;
+CREATE INDEX IF NOT EXISTS idx_identity_providers_issuer
+    ON identity_providers USING hash (issuer);
+CREATE INDEX IF NOT EXISTS idx_claim_rules_idp_robot
+    ON claim_rules (identity_provider_id, robot_id);
+
+-- One key per claim rule or flattened token value. The byte length prefix keeps
+-- keys unambiguous for any path. The trim set is Go's unicode.IsSpace, so keys
+-- equal the strings.TrimSpace comparison core did before.
+CREATE OR REPLACE FUNCTION claim_rule_key(path TEXT, val TEXT) RETURNS TEXT
+    LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
+    SELECT octet_length(path)::text || ':' || path || btrim(coalesce(val, ''),
+        chr(9) || chr(10) || chr(11) || chr(12) || chr(13) || chr(32) || chr(133) || chr(160)
+        || chr(5760) || chr(8192) || chr(8193) || chr(8194) || chr(8195) || chr(8196) || chr(8197)
+        || chr(8198) || chr(8199) || chr(8200) || chr(8201) || chr(8202) || chr(8232) || chr(8233)
+        || chr(8239) || chr(8287) || chr(12288))
+$$;
+
+-- Per robot and trusted issuer: its rule keys and its rarest key as anchor.
+-- A robot matches only when all its keys are in the token, so its anchor is
+-- too; probing the anchor index loses no match. A stale anchor only costs speed.
+CREATE TABLE IF NOT EXISTS claim_rule_match (
+    identity_provider_id INT NOT NULL REFERENCES identity_providers(id) ON DELETE CASCADE,
+    robot_id             BIGINT NOT NULL,
+    rule_count           INT NOT NULL,
+    match_keys           TEXT[] NOT NULL,
+    anchor_key           TEXT NOT NULL,
+    PRIMARY KEY (identity_provider_id, robot_id)
+);
+CREATE INDEX IF NOT EXISTS idx_claim_rule_match_anchor
+    ON claim_rule_match (identity_provider_id, anchor_key);
+
+-- Recomputes one robot's row. Callers lock robots in (identity provider, robot)
+-- order. The anchor is kept while it is still one of the robot's keys, so a
+-- rule write counts key frequencies only when the anchor itself went away.
+CREATE OR REPLACE FUNCTION claim_rule_match_refresh(p_idp INT, p_robot BIGINT) RETURNS VOID
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_count  INT;
+    v_keys   TEXT[];
+    v_anchor TEXT;
+BEGIN
+    -- Serializes writers of one robot's rules; each statement below then takes
+    -- a fresh READ COMMITTED snapshot that includes the other writer's rules.
+    PERFORM pg_advisory_xact_lock(hashtextextended('claim_rule_match:' || p_idp || ':' || p_robot, 0));
+    SELECT count(*)::int, coalesce(array_agg(claim_rule_key(cr.claim_path, cr.value)
+                                         ORDER BY claim_rule_key(cr.claim_path, cr.value)), '{}')
+      INTO v_count, v_keys
+      FROM claim_rules cr
+     WHERE cr.identity_provider_id = p_idp AND cr.robot_id = p_robot;
+    IF v_count = 0 THEN
+        DELETE FROM claim_rule_match m WHERE m.identity_provider_id = p_idp AND m.robot_id = p_robot;
+        RETURN;
+    END IF;
+    SELECT m.anchor_key INTO v_anchor
+      FROM claim_rule_match m
+     WHERE m.identity_provider_id = p_idp AND m.robot_id = p_robot;
+    IF v_anchor IS NULL OR NOT (v_anchor = ANY (v_keys)) THEN
+        SELECT claim_rule_key(a.claim_path, a.value) INTO v_anchor
+          FROM claim_rules a
+         WHERE a.identity_provider_id = p_idp AND a.robot_id = p_robot
+         ORDER BY (SELECT count(*) FROM claim_rules f
+                    WHERE f.identity_provider_id = p_idp AND f.robot_id > 0
+                      AND f.claim_path = a.claim_path AND f.value IS NOT DISTINCT FROM a.value),
+                  1
+         LIMIT 1;
+    END IF;
+    INSERT INTO claim_rule_match AS m (identity_provider_id, robot_id, rule_count, match_keys, anchor_key)
+    VALUES (p_idp, p_robot, v_count, v_keys, v_anchor)
+    ON CONFLICT (identity_provider_id, robot_id) DO UPDATE
+       SET rule_count = EXCLUDED.rule_count, match_keys = EXCLUDED.match_keys, anchor_key = EXCLUDED.anchor_key
+     WHERE (m.rule_count, m.match_keys, m.anchor_key)
+           IS DISTINCT FROM (EXCLUDED.rule_count, EXCLUDED.match_keys, EXCLUDED.anchor_key);
+END $$;
+
+-- Statement level, so a batch touching several robots locks them in sorted
+-- order and two batches cannot deadlock on each other.
+CREATE OR REPLACE FUNCTION claim_rules_sync_match() RETURNS TRIGGER
+LANGUAGE plpgsql AS $$
+DECLARE
+    r RECORD;
+BEGIN
+    IF TG_OP = 'TRUNCATE' THEN
+        DELETE FROM claim_rule_match;
+    ELSIF TG_OP = 'INSERT' THEN
+        FOR r IN SELECT DISTINCT n.identity_provider_id, n.robot_id FROM new_rules n
+                  WHERE n.robot_id > 0 ORDER BY 1, 2 LOOP
+            PERFORM claim_rule_match_refresh(r.identity_provider_id, r.robot_id);
+        END LOOP;
+    ELSIF TG_OP = 'DELETE' THEN
+        FOR r IN SELECT DISTINCT o.identity_provider_id, o.robot_id FROM old_rules o
+                  WHERE o.robot_id > 0 ORDER BY 1, 2 LOOP
+            PERFORM claim_rule_match_refresh(r.identity_provider_id, r.robot_id);
+        END LOOP;
+    ELSE
+        FOR r IN SELECT u.identity_provider_id, u.robot_id
+                   FROM (SELECT o.identity_provider_id, o.robot_id FROM old_rules o
+                         UNION
+                         SELECT n.identity_provider_id, n.robot_id FROM new_rules n) u
+                  WHERE u.robot_id > 0 ORDER BY 1, 2 LOOP
+            PERFORM claim_rule_match_refresh(r.identity_provider_id, r.robot_id);
+        END LOOP;
+    END IF;
+    RETURN NULL;
+END $$;
+
+-- DROP TRIGGER locks claim_rules ACCESS EXCLUSIVE and CREATE TRIGGER SHARE ROW
+-- EXCLUSIVE, both until the schema commits, so trigger DDL runs only when a
+-- trigger is missing. Change a trigger by renaming it.
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'claim_rules'::regclass AND tgname = 'claim_rules_sync_match') THEN
+        DROP TRIGGER claim_rules_sync_match ON claim_rules;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'claim_rules'::regclass AND tgname = 'claim_rules_sync_match_insert') THEN
+        CREATE TRIGGER claim_rules_sync_match_insert
+            AFTER INSERT ON claim_rules REFERENCING NEW TABLE AS new_rules
+            FOR EACH STATEMENT EXECUTE FUNCTION claim_rules_sync_match();
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'claim_rules'::regclass AND tgname = 'claim_rules_sync_match_update') THEN
+        CREATE TRIGGER claim_rules_sync_match_update
+            AFTER UPDATE ON claim_rules REFERENCING OLD TABLE AS old_rules NEW TABLE AS new_rules
+            FOR EACH STATEMENT EXECUTE FUNCTION claim_rules_sync_match();
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'claim_rules'::regclass AND tgname = 'claim_rules_sync_match_delete') THEN
+        CREATE TRIGGER claim_rules_sync_match_delete
+            AFTER DELETE ON claim_rules REFERENCING OLD TABLE AS old_rules
+            FOR EACH STATEMENT EXECUTE FUNCTION claim_rules_sync_match();
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'claim_rules'::regclass AND tgname = 'claim_rules_sync_match_truncate') THEN
+        CREATE TRIGGER claim_rules_sync_match_truncate
+            AFTER TRUNCATE ON claim_rules
+            FOR EACH STATEMENT EXECUTE FUNCTION claim_rules_sync_match();
+    END IF;
+END $$;
+
+-- Backfill and re-pick every anchor from current key frequencies, set-based.
+-- SHARE mode waits for in-flight rule writes and holds new ones until this
+-- transaction commits, so no per-robot locks are needed here. Unchanged rows
+-- are not rewritten. A DO block, so LOCK TABLE also works under autocommit.
+DO $$
+BEGIN
+    LOCK TABLE claim_rules IN SHARE MODE;
+    WITH r AS (
+        SELECT identity_provider_id AS idp, robot_id, claim_rule_key(claim_path, value) AS k
+          FROM claim_rules
+         WHERE robot_id > 0),
+    freq AS (
+        SELECT idp, k, count(*) AS n FROM r GROUP BY idp, k),
+    agg AS (
+        SELECT r.idp, r.robot_id, count(*)::int AS rule_count,
+               array_agg(r.k ORDER BY r.k) AS keys,
+               (array_agg(r.k ORDER BY f.n, r.k))[1] AS anchor
+          FROM r JOIN freq f ON f.idp = r.idp AND f.k = r.k
+         GROUP BY r.idp, r.robot_id)
+    INSERT INTO claim_rule_match AS m (identity_provider_id, robot_id, rule_count, match_keys, anchor_key)
+    SELECT idp, robot_id, rule_count, keys, anchor FROM agg
+    ON CONFLICT (identity_provider_id, robot_id) DO UPDATE
+       SET rule_count = EXCLUDED.rule_count, match_keys = EXCLUDED.match_keys, anchor_key = EXCLUDED.anchor_key
+     WHERE (m.rule_count, m.match_keys, m.anchor_key)
+           IS DISTINCT FROM (EXCLUDED.rule_count, EXCLUDED.match_keys, EXCLUDED.anchor_key);
+    DELETE FROM claim_rule_match m
+     WHERE NOT EXISTS (SELECT 1 FROM claim_rules cr
+                        WHERE cr.identity_provider_id = m.identity_provider_id AND cr.robot_id = m.robot_id);
+END $$;
+
+-- Resolves a verified token in one call: the first trusted issuer-level rule
+-- missing from p_issuer_keys (NULL when all are present) and the robot linked
+-- to the trusted issuer whose rules are all in p_robot_keys, most rules first,
+-- then lowest robot ID. Rules of a robot that is not linked never match.
+-- plpgsql keeps the plans cached per session under pgx's simple protocol.
+CREATE OR REPLACE FUNCTION claim_rule_match_robot(p_idp INT, p_issuer_keys TEXT[], p_robot_keys TEXT[])
+RETURNS TABLE (missing_claim_path TEXT, missing_claim_value TEXT, matched_robot_id BIGINT)
+LANGUAGE plpgsql STABLE AS $$
+BEGIN
+    RETURN QUERY
+    SELECT miss.claim_path, miss.claim_value, best.robot_id
+      FROM (SELECT 1) one
+      LEFT JOIN LATERAL (
+           SELECT cr.claim_path, coalesce(cr.value, '') AS claim_value
+             FROM claim_rules cr
+            WHERE cr.identity_provider_id = p_idp AND cr.robot_id = 0
+              AND (claim_rule_key(cr.claim_path, cr.value) = ANY (p_issuer_keys)) IS NOT TRUE
+            ORDER BY cr.id
+            LIMIT 1) miss ON TRUE
+      LEFT JOIN LATERAL (
+           SELECT m.robot_id
+             FROM claim_rule_match m
+            WHERE m.identity_provider_id = p_idp
+              AND m.anchor_key = ANY (p_robot_keys)
+              AND m.match_keys <@ p_robot_keys
+              AND EXISTS (SELECT 1 FROM robot_identity_providers rip
+                           WHERE rip.identity_provider_id = p_idp AND rip.robot_id = m.robot_id)
+            ORDER BY m.rule_count DESC, m.robot_id
+            LIMIT 1) best ON TRUE;
+END $$;
+
 -- execution.revision is declared int64 in the Go model (src/pkg/task/dao/model.go)
 -- while the column stayed integer. 0181 widened p2p_preheat_instance.setup_timestamp,
 -- task.status_revision and schedule.revision to bigint and left this one behind, so
