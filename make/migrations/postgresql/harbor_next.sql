@@ -196,7 +196,9 @@ LANGUAGE plpgsql AS $$
 DECLARE
     r RECORD;
 BEGIN
-    IF TG_OP = 'INSERT' THEN
+    IF TG_OP = 'TRUNCATE' THEN
+        DELETE FROM claim_rule_match;
+    ELSIF TG_OP = 'INSERT' THEN
         FOR r IN SELECT DISTINCT n.identity_provider_id, n.robot_id FROM new_rules n
                   WHERE n.robot_id > 0 ORDER BY 1, 2 LOOP
             PERFORM claim_rule_match_refresh(r.identity_provider_id, r.robot_id);
@@ -218,19 +220,34 @@ BEGIN
     RETURN NULL;
 END $$;
 
-DROP TRIGGER IF EXISTS claim_rules_sync_match ON claim_rules;
-DROP TRIGGER IF EXISTS claim_rules_sync_match_insert ON claim_rules;
-DROP TRIGGER IF EXISTS claim_rules_sync_match_update ON claim_rules;
-DROP TRIGGER IF EXISTS claim_rules_sync_match_delete ON claim_rules;
-CREATE TRIGGER claim_rules_sync_match_insert
-    AFTER INSERT ON claim_rules REFERENCING NEW TABLE AS new_rules
-    FOR EACH STATEMENT EXECUTE FUNCTION claim_rules_sync_match();
-CREATE TRIGGER claim_rules_sync_match_update
-    AFTER UPDATE ON claim_rules REFERENCING OLD TABLE AS old_rules NEW TABLE AS new_rules
-    FOR EACH STATEMENT EXECUTE FUNCTION claim_rules_sync_match();
-CREATE TRIGGER claim_rules_sync_match_delete
-    AFTER DELETE ON claim_rules REFERENCING OLD TABLE AS old_rules
-    FOR EACH STATEMENT EXECUTE FUNCTION claim_rules_sync_match();
+-- Trigger DDL locks claim_rules ACCESS EXCLUSIVE until the schema commits, so
+-- it runs only when a trigger is missing. Change a trigger by renaming it.
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'claim_rules'::regclass AND tgname = 'claim_rules_sync_match') THEN
+        DROP TRIGGER claim_rules_sync_match ON claim_rules;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'claim_rules'::regclass AND tgname = 'claim_rules_sync_match_insert') THEN
+        CREATE TRIGGER claim_rules_sync_match_insert
+            AFTER INSERT ON claim_rules REFERENCING NEW TABLE AS new_rules
+            FOR EACH STATEMENT EXECUTE FUNCTION claim_rules_sync_match();
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'claim_rules'::regclass AND tgname = 'claim_rules_sync_match_update') THEN
+        CREATE TRIGGER claim_rules_sync_match_update
+            AFTER UPDATE ON claim_rules REFERENCING OLD TABLE AS old_rules NEW TABLE AS new_rules
+            FOR EACH STATEMENT EXECUTE FUNCTION claim_rules_sync_match();
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'claim_rules'::regclass AND tgname = 'claim_rules_sync_match_delete') THEN
+        CREATE TRIGGER claim_rules_sync_match_delete
+            AFTER DELETE ON claim_rules REFERENCING OLD TABLE AS old_rules
+            FOR EACH STATEMENT EXECUTE FUNCTION claim_rules_sync_match();
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'claim_rules'::regclass AND tgname = 'claim_rules_sync_match_truncate') THEN
+        CREATE TRIGGER claim_rules_sync_match_truncate
+            AFTER TRUNCATE ON claim_rules
+            FOR EACH STATEMENT EXECUTE FUNCTION claim_rules_sync_match();
+    END IF;
+END $$;
 
 -- Backfill and re-pick every anchor from current key frequencies, set-based.
 -- SHARE mode waits for in-flight rule writes and holds new ones until this
@@ -278,7 +295,7 @@ BEGIN
            SELECT cr.claim_path, coalesce(cr.value, '') AS claim_value
              FROM claim_rules cr
             WHERE cr.identity_provider_id = p_idp AND cr.robot_id = 0
-              AND claim_rule_key(cr.claim_path, cr.value) <> ALL (p_issuer_keys)
+              AND (claim_rule_key(cr.claim_path, cr.value) = ANY (p_issuer_keys)) IS NOT TRUE
             ORDER BY cr.id
             LIMIT 1) miss ON TRUE
       LEFT JOIN LATERAL (
