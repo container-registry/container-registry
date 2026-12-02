@@ -750,6 +750,7 @@ func TestProjectGroupCleanupKeepsLinkedProjects(t *testing.T) {
 			CONSTRAINT unique_rbac_policy UNIQUE (scope, resource, action, effect))`,
 		"CREATE TABLE multi_project_reference (id BIGSERIAL PRIMARY KEY, multi_project_id BIGINT, sub_project_id BIGINT)",
 		"INSERT INTO multi_project_reference (multi_project_id, sub_project_id) VALUES (1, 2)",
+		"INSERT INTO properties (k, v) VALUES ('enable_commercial_multi_format_artifacts', 'true')",
 		`INSERT INTO project_metadata (project_id, name, value) VALUES
 			(1, 'multi_project', 'true'), (1, 'public', 'false'), (2, 'composite_project', 'true'),
 			(3, 'multi_project', 'true'), (3, 'composite_project', 'true'),
@@ -798,6 +799,18 @@ func TestProjectGroupCleanupKeepsLinkedProjects(t *testing.T) {
 		var publicValue string
 		if err := db.QueryRowContext(ctx, "SELECT value FROM project_metadata WHERE project_id = 1 AND name = 'public'").Scan(&publicValue); err != nil || publicValue != "false" {
 			t.Fatalf("pass %d: project 1 public = %q (%v), want false", pass, publicValue, err)
+		}
+
+		var switches string
+		if err := db.QueryRowContext(ctx, "SELECT string_agg(k || '=' || v, ',' ORDER BY k) FROM properties WHERE k LIKE 'enable_commercial_%'").Scan(&switches); err != nil {
+			t.Fatalf("pass %d: read switches: %v", pass, err)
+		}
+		if switches != "enable_commercial_package_repositories=true" {
+			t.Fatalf("pass %d: switches = %q, want enable_commercial_package_repositories=true", pass, switches)
+		}
+		// a stale legacy key must not overwrite the migrated one on the next pass
+		if _, err := db.ExecContext(ctx, "INSERT INTO properties (k, v) VALUES ('enable_commercial_multi_format_artifacts', 'false')"); err != nil {
+			t.Fatalf("pass %d: reinsert legacy switch: %v", pass, err)
 		}
 
 		rows, err := db.QueryContext(ctx, `SELECT rp.role_type || ':' || rp.role_id || ' ' || p.scope || ' ' || p.resource || ':' || p.action

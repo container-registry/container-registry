@@ -430,6 +430,19 @@ BEGIN
 END
 $$;
 
+-- 2.16 stored the Package Repositories switch as
+-- enable_commercial_multi_format_artifacts; move it to the new key. Idempotent.
+DO $$
+BEGIN
+    IF to_regclass('properties') IS NOT NULL THEN
+        UPDATE properties SET k = 'enable_commercial_package_repositories'
+         WHERE k = 'enable_commercial_multi_format_artifacts'
+           AND NOT EXISTS (SELECT 1 FROM properties WHERE k = 'enable_commercial_package_repositories');
+        DELETE FROM properties WHERE k = 'enable_commercial_multi_format_artifacts';
+    END IF;
+END
+$$;
+
 -- execution.revision is declared int64 in the Go model (src/pkg/task/dao/model.go)
 -- while the column stayed integer. 0181 widened p2p_preheat_instance.setup_timestamp,
 -- task.status_revision and schedule.revision to bigint and left this one behind, so
