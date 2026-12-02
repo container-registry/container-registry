@@ -407,37 +407,41 @@ CREATE TABLE IF NOT EXISTS package_repo_version (
 CREATE INDEX IF NOT EXISTS idx_package_repo_package_proj_fmt ON package_repo_package(project_id, format);
 CREATE INDEX IF NOT EXISTS idx_package_repo_version_pkg ON package_repo_version(package_id);
 
--- Multi-project (project of projects): ordered sub-project references of a
--- multi-project. A project is marked as a multi-project by the
--- project_metadata key "multi_project" = "true"; this table holds which
--- projects it aggregates and the ranked order used for pull resolution
--- (lower rank resolves first). Sub-projects must not themselves be
--- multi-projects (enforced at the API layer, not by schema).
-CREATE TABLE IF NOT EXISTS multi_project_reference (
-  id BIGSERIAL PRIMARY KEY,
-  multi_project_id BIGINT NOT NULL REFERENCES project(project_id),
-  sub_project_id BIGINT NOT NULL REFERENCES project(project_id),
-  rank BIGINT NOT NULL DEFAULT 0,
-  creation_time TIMESTAMP DEFAULT now(),
-  update_time TIMESTAMP DEFAULT now(),
-  UNIQUE (multi_project_id, sub_project_id),
-  CHECK (multi_project_id <> sub_project_id)
-);
+-- Project groups (2.16 multi-project, dev-build composite project) are removed;
+-- Linked Projects replaces them. Drop their table, metadata and RBAC rows;
+-- idempotent. linked-project belongs to Linked Projects and stays.
+DROP TABLE IF EXISTS multi_project_reference;
 
-CREATE INDEX IF NOT EXISTS idx_multi_project_reference_multi ON multi_project_reference(multi_project_id, rank);
-CREATE INDEX IF NOT EXISTS idx_multi_project_reference_sub ON multi_project_reference(sub_project_id);
+DO $$
+BEGIN
+    IF to_regclass('project_metadata') IS NOT NULL THEN
+        DELETE FROM project_metadata
+         WHERE name IN ('is_project_group', 'multi_project', 'composite_project');
+    END IF;
+    IF to_regclass('permission_policy') IS NOT NULL THEN
+        IF to_regclass('role_permission') IS NOT NULL THEN
+            DELETE FROM role_permission rp
+            USING permission_policy p
+            WHERE p.id = rp.permission_policy_id
+              AND p.resource IN ('grouped-project', 'sub-project');
+        END IF;
+        DELETE FROM permission_policy WHERE resource IN ('grouped-project', 'sub-project');
+    END IF;
+END
+$$;
 
--- Ranks are dense positions (1..N per multi-project), maintained by the
--- application on every insert/move/delete. Renormalize here so rows written
--- before that invariant existed (or drifted) are compacted; idempotent.
-WITH ranked AS (
-  SELECT id, ROW_NUMBER() OVER (PARTITION BY multi_project_id ORDER BY rank, id) AS rn
-  FROM multi_project_reference
-)
-UPDATE multi_project_reference m
-SET rank = ranked.rn
-FROM ranked
-WHERE m.id = ranked.id AND m.rank <> ranked.rn;
+-- 2.16 stored the Package Repositories switch as
+-- enable_commercial_multi_format_artifacts; move it to the new key. Idempotent.
+DO $$
+BEGIN
+    IF to_regclass('properties') IS NOT NULL THEN
+        UPDATE properties SET k = 'enable_commercial_package_repositories'
+         WHERE k = 'enable_commercial_multi_format_artifacts'
+           AND NOT EXISTS (SELECT 1 FROM properties WHERE k = 'enable_commercial_package_repositories');
+        DELETE FROM properties WHERE k = 'enable_commercial_multi_format_artifacts';
+    END IF;
+END
+$$;
 
 -- execution.revision is declared int64 in the Go model (src/pkg/task/dao/model.go)
 -- while the column stayed integer. 0181 widened p2p_preheat_instance.setup_timestamp,
