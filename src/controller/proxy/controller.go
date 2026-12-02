@@ -65,7 +65,7 @@ type Controller interface {
 	ProxyBlob(ctx context.Context, p *proModels.Project, art lib.ArtifactInfo) (int64, io.ReadCloser, error)
 	// ProxyManifest proxy the manifest request to the remote server, p is the proxy project,
 	// art is the ArtifactInfo which includes the tag or digest of the manifest
-	ProxyManifest(ctx context.Context, art lib.ArtifactInfo, remote RemoteInterface) (distribution.Manifest, error)
+	ProxyManifest(ctx context.Context, art lib.ArtifactInfo, remote RemoteInterface, p *proModels.Project, upstream string) (distribution.Manifest, error)
 	// HeadManifest send manifest head request to the remote server
 	HeadManifest(ctx context.Context, art lib.ArtifactInfo, remote RemoteInterface) (bool, *distribution.Descriptor, error)
 	// EnsureTag ensure tag for digest
@@ -261,7 +261,7 @@ func manifestListContentTypeKey(rep string, art lib.ArtifactInfo) string {
 	return manifestListKey(rep, art) + ":contenttype"
 }
 
-func (c *controller) ProxyManifest(ctx context.Context, art lib.ArtifactInfo, remote RemoteInterface) (distribution.Manifest, error) {
+func (c *controller) ProxyManifest(ctx context.Context, art lib.ArtifactInfo, remote RemoteInterface, p *proModels.Project, upstream string) (distribution.Manifest, error) {
 	var man distribution.Manifest
 	remoteRepo := GetRemoteRepo(art)
 	ref := getReference(art)
@@ -302,7 +302,10 @@ func (c *controller) ProxyManifest(ctx context.Context, art lib.ArtifactInfo, re
 			if len(artInfo.Digest) == 0 {
 				artInfo.Digest = dig
 			}
-			c.waitAndPushManifest(bCtx, remoteRepo, man, artInfo, ct, remote)
+			tagCurrent := func(ctx context.Context) bool {
+				return c.tagStillUpstream(ctx, p, upstream, art.Repository, art.Tag, dig)
+			}
+			c.waitAndPushManifest(bCtx, remoteRepo, man, artInfo, ct, remote, tagCurrent)
 		}
 
 		// Query artifact after push
@@ -401,7 +404,7 @@ func (c *controller) putBlobToLocal(remoteRepo string, localRepo string, desc di
 	return err
 }
 
-func (c *controller) waitAndPushManifest(ctx context.Context, remoteRepo string, man distribution.Manifest, art lib.ArtifactInfo, contType string, r RemoteInterface) {
+func (c *controller) waitAndPushManifest(ctx context.Context, remoteRepo string, man distribution.Manifest, art lib.ArtifactInfo, contType string, r RemoteInterface, tagCurrent func(context.Context) bool) {
 	h, ok := c.handlerRegistry[contType]
 	if !ok {
 		h, ok = c.handlerRegistry[defaultHandler]
@@ -409,7 +412,7 @@ func (c *controller) waitAndPushManifest(ctx context.Context, remoteRepo string,
 			return
 		}
 	}
-	h.CacheContent(ctx, remoteRepo, man, art, r, contType)
+	h.CacheContent(ctx, remoteRepo, man, art, r, contType, tagCurrent)
 }
 
 // GetRemoteRepo get the remote repository name, used in proxy cache
