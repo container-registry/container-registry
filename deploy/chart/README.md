@@ -1,6 +1,6 @@
 # harbor
 
-A modern, production-ready Helm chart for [Harbor distribution 8gcr](https://github.com/container-registry/8gcr) - the cloud-native container registry for Kubernetes.
+A modern, production-ready Helm chart for [Harbor distribution 8gcr](https://github.com/container-registry/container-registry) - the cloud-native container registry for Kubernetes.
 
 ## TL;DR
 
@@ -22,7 +22,7 @@ helm install my-harbor oci://8gears.container-registry.com/8gcr/charts/harbor \
 
 ## Why This Chart?
 
-This chart is a ground-up redesign of the Harbor Helm chart with modern Kubernetes best practices, built for [8gcr](https://github.com/container-registry/8gcr):
+This chart is a ground-up redesign of the Harbor Helm chart with modern Kubernetes best practices, built for [8gcr](https://github.com/container-registry/container-registry):
 
 | Feature | Legacy harbor-helm | This Chart |
 |---------|-------------------|------------|
@@ -752,7 +752,7 @@ Kubernetes: `>=1.28.0-0`
 | Repository | Name | Version |
 |------------|------|---------|
 | oci://ghcr.io/valkey-io/valkey-helm | valkey | 0.12.1 |
-| oci://registry-1.docker.io/cloudpirates | postgresql(postgres) | 0.21.2 |
+| oci://registry-1.docker.io/cloudpirates | postgresql(postgres) | 0.22.1 |
 
 ## Values
 
