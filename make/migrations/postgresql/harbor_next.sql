@@ -217,6 +217,152 @@ BEGIN
 END
 $$;
 
+-- Linked Projects: project_id links linked_project_id; lower rank is looked up
+-- first. Ranks are dense (1..N per project), kept so by the application.
+CREATE TABLE IF NOT EXISTS linked_project (
+  id BIGSERIAL PRIMARY KEY,
+  project_id BIGINT NOT NULL REFERENCES project(project_id),
+  linked_project_id BIGINT NOT NULL REFERENCES project(project_id),
+  rank BIGINT NOT NULL,
+  creation_time TIMESTAMP DEFAULT now(),
+  UNIQUE (project_id, linked_project_id),
+  CHECK (project_id <> linked_project_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_linked_project_project ON linked_project(project_id, rank);
+CREATE INDEX IF NOT EXISTS idx_linked_project_linked ON linked_project(linked_project_id);
+
+-- Lookup order of root: depth-first preorder by rank, each project once at its
+-- first position, root first. A visited set and an in-place stack keep dense
+-- graphs cheap; a recursive CTE walks every path and explodes on diamonds. A
+-- link back to root or to a project already visited is skipped, and so is a
+-- deleted project. max_lookup > 0 caps the rows returned. max_depth > 0 keeps
+-- only projects at most max_depth links from root by their shortest chain: a
+-- breadth-first pass finds them and caches their links, then the same
+-- depth-first walk runs over them, so link_path may be longer than the chain.
+-- Older signatures are dropped first so calls never hit an ambiguous overload.
+DROP FUNCTION IF EXISTS linked_project_lookup(BIGINT, INT);
+DROP FUNCTION IF EXISTS linked_project_lookup(BIGINT, BIGINT);
+CREATE OR REPLACE FUNCTION linked_project_lookup(root BIGINT, max_lookup BIGINT DEFAULT 0, max_depth BIGINT DEFAULT 0)
+RETURNS TABLE (lookup_position BIGINT, project_id BIGINT, link_path BIGINT[])
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+  -- visited[i] is the project at position i, reached from position parent_pos[i]
+  visited BIGINT[] := ARRAY[]::BIGINT[];
+  parent_pos INT[] := ARRAY[]::INT[];
+  -- stack entries above sp are stale; overwritten in place, never sliced
+  stack_ids BIGINT[] := ARRAY[root];
+  stack_parent INT[] := ARRAY[0];
+  sp INT := 1;
+  pos INT := 0;
+  cur BIGINT;
+  cur_parent INT;
+  child BIGINT;
+  kids BIGINT[];
+  p INT;
+  -- with max_depth: reach[i] is within max_depth links; its links, highest
+  -- rank first, are link_ids[link_from[i] .. link_from[i] + link_count[i] - 1]
+  reach BIGINT[] := ARRAY[root];
+  reach_depth INT[] := ARRAY[0];
+  link_ids BIGINT[] := ARRAY[]::BIGINT[];
+  link_from INT[] := ARRAY[]::INT[];
+  link_count INT[] := ARRAY[]::INT[];
+  q INT := 0;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM project pr WHERE pr.project_id = root AND NOT pr.deleted) THEN
+    RETURN;
+  END IF;
+  IF max_depth > 0 THEN
+    WHILE q < cardinality(reach) LOOP
+      q := q + 1;
+      SELECT COALESCE(array_agg(l.linked_project_id ORDER BY l.rank DESC, l.id DESC), ARRAY[]::BIGINT[]) INTO kids
+      FROM linked_project l
+      JOIN project pr ON pr.project_id = l.linked_project_id AND NOT pr.deleted
+      WHERE l.project_id = reach[q];
+      link_from[q] := cardinality(link_ids) + 1;
+      link_count[q] := cardinality(kids);
+      link_ids := link_ids || kids;
+      CONTINUE WHEN reach_depth[q] >= max_depth;
+      FOREACH child IN ARRAY kids LOOP
+        IF NOT child = ANY(reach) THEN
+          reach := reach || child;
+          reach_depth := reach_depth || (reach_depth[q] + 1);
+        END IF;
+      END LOOP;
+    END LOOP;
+  END IF;
+  WHILE sp > 0 LOOP
+    cur := stack_ids[sp];
+    cur_parent := stack_parent[sp];
+    sp := sp - 1;
+    CONTINUE WHEN cur = ANY(visited);
+    pos := pos + 1;
+    visited[pos] := cur;
+    parent_pos[pos] := cur_parent;
+    link_path := ARRAY[cur];
+    p := cur_parent;
+    WHILE p > 0 LOOP
+      link_path := visited[p] || link_path;
+      p := parent_pos[p];
+    END LOOP;
+    lookup_position := pos;
+    project_id := cur;
+    RETURN NEXT;
+    EXIT WHEN max_lookup > 0 AND pos >= max_lookup;
+    -- links come highest rank first, so the lowest rank pops first
+    IF max_depth > 0 THEN
+      q := array_position(reach, cur);
+      kids := link_ids[link_from[q] : link_from[q] + link_count[q] - 1];
+    ELSE
+      SELECT COALESCE(array_agg(l.linked_project_id ORDER BY l.rank DESC, l.id DESC), ARRAY[]::BIGINT[]) INTO kids
+      FROM linked_project l
+      JOIN project pr ON pr.project_id = l.linked_project_id AND NOT pr.deleted
+      WHERE l.project_id = cur;
+    END IF;
+    FOREACH child IN ARRAY kids LOOP
+      IF NOT child = ANY(visited) AND (max_depth <= 0 OR child = ANY(reach)) THEN
+        sp := sp + 1;
+        stack_ids[sp] := child;
+        stack_parent[sp] := pos;
+      END IF;
+    END LOOP;
+  END LOOP;
+END
+$$;
+
+-- Size of linked_project_lookup(root, 0, max_depth), counted breadth-first and
+-- stopped at max_count > 0; limit checks need the size, not the order.
+CREATE OR REPLACE FUNCTION linked_project_reach_count(root BIGINT, max_count BIGINT, max_depth BIGINT DEFAULT 0)
+RETURNS BIGINT
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+  reach BIGINT[] := ARRAY[root];
+  reach_depth INT[] := ARRAY[0];
+  q INT := 0;
+  child BIGINT;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM project pr WHERE pr.project_id = root AND NOT pr.deleted) THEN
+    RETURN 0;
+  END IF;
+  WHILE q < cardinality(reach) AND (max_count <= 0 OR cardinality(reach) < max_count) LOOP
+    q := q + 1;
+    CONTINUE WHEN max_depth > 0 AND reach_depth[q] >= max_depth;
+    FOR child IN
+      SELECT l.linked_project_id FROM linked_project l
+      JOIN project pr ON pr.project_id = l.linked_project_id AND NOT pr.deleted
+      WHERE l.project_id = reach[q]
+    LOOP
+      IF NOT child = ANY(reach) THEN
+        reach := reach || child;
+        reach_depth := reach_depth || (reach_depth[q] + 1);
+        EXIT WHEN max_count > 0 AND cardinality(reach) >= max_count;
+      END IF;
+    END LOOP;
+  END LOOP;
+  RETURN cardinality(reach);
+END
+$$;
+
 -- Generated failed-task summary kept apart from the execution-origin status_message
 -- so a refresh can replace it when tasks recover.
 DO $$
@@ -252,6 +398,38 @@ BEGIN
             ALTER TABLE audit_log_ext ADD COLUMN user_agent varchar(1024) DEFAULT '';
         END IF;
     END IF;
+END
+$$;
+
+-- Linked pull audit resources can pass 1024 characters; varchar to text needs no rewrite.
+-- Short lock_timeout + retries so a long audit purge cannot queue every audit query behind it.
+DO $$
+DECLARE
+    tries int := 0;
+    prev text := current_setting('lock_timeout');
+BEGIN
+    IF to_regclass('audit_log_ext') IS NULL OR NOT EXISTS (
+        SELECT 1 FROM pg_attribute
+        WHERE attrelid = to_regclass('audit_log_ext')
+          AND attname = 'resource' AND NOT attisdropped
+          AND atttypid <> 'text'::regtype
+    ) THEN
+        RETURN;
+    END IF;
+    PERFORM set_config('lock_timeout', '2s', true);
+    LOOP
+        BEGIN
+            ALTER TABLE audit_log_ext ALTER COLUMN resource TYPE text;
+            EXIT;
+        EXCEPTION WHEN lock_not_available THEN
+            tries := tries + 1;
+            IF tries >= 30 THEN
+                RAISE;
+            END IF;
+            PERFORM pg_sleep(1);
+        END;
+    END LOOP;
+    PERFORM set_config('lock_timeout', prev, true);
 END
 $$;
 
@@ -350,7 +528,8 @@ SELECT 'default_project_name', 'library'
 ON CONFLICT (k) DO NOTHING;
 
 -- Replication: tag each copy with its source revision (revision_tag) and
--- optionally rename the copied repository (dest_repository). Checked through
+-- optionally rename the copied repository (dest_repository); linked_projects_mode
+-- picks how a rule copies linked projects. Checked through
 -- pg_attribute so a repeat run takes no ACCESS EXCLUSIVE lock on replication_policy.
 DO $$
 BEGIN
@@ -369,6 +548,43 @@ BEGIN
         ) THEN
             ALTER TABLE replication_policy ADD COLUMN dest_repository VARCHAR(256) NOT NULL DEFAULT '';
         END IF;
+        IF NOT EXISTS (
+            SELECT 1 FROM pg_attribute
+            WHERE attrelid = to_regclass('replication_policy')
+              AND attname = 'linked_projects_mode' AND NOT attisdropped
+        ) THEN
+            ALTER TABLE replication_policy ADD COLUMN linked_projects_mode VARCHAR(16) NOT NULL DEFAULT 'plain';
+        END IF;
     END IF;
+END
+$$;
+
+-- Linked Projects: grant linked-project to the shipped projectAdmin role on
+-- databases already seeded. A fresh database gets it from the boot seed, and
+-- an operator-edited role keeps its edit.
+DO $$
+BEGIN
+    IF to_regclass('role') IS NULL OR to_regclass('permission_policy') IS NULL
+       OR NOT EXISTS (SELECT 1 FROM role_permission WHERE role_type = 'project-role' AND role_id = 1) THEN
+        RETURN;
+    END IF;
+    INSERT INTO permission_policy (scope, resource, action, effect)
+    SELECT '/project/*', 'linked-project', a.action, 'allow'
+      FROM unnest(ARRAY['create', 'read', 'update', 'delete', 'list']) AS a(action)
+     WHERE NOT EXISTS (
+           SELECT 1 FROM permission_policy pp
+            WHERE pp.scope = '/project/*' AND pp.resource = 'linked-project'
+              AND pp.action = a.action AND pp.effect = 'allow')
+    ON CONFLICT DO NOTHING;
+    IF NOT EXISTS (SELECT 1 FROM role WHERE role_id = 1 AND NOT modified) THEN
+        RETURN;
+    END IF;
+    INSERT INTO role_permission (role_type, role_id, permission_policy_id)
+    SELECT 'project-role', 1, pp.id
+      FROM permission_policy pp
+     WHERE pp.scope = '/project/*' AND pp.resource = 'linked-project' AND pp.effect = 'allow'
+       AND NOT EXISTS (
+           SELECT 1 FROM role_permission rp
+            WHERE rp.role_type = 'project-role' AND rp.role_id = 1 AND rp.permission_policy_id = pp.id);
 END
 $$;

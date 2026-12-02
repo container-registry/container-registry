@@ -108,6 +108,9 @@ func TestAuthoritativeSchemaAgainstPostgreSQL(t *testing.T) {
 		"idx_multi_project_reference_multi",
 		"idx_multi_project_reference_sub",
 		"policy_version",
+		"linked_project",
+		"idx_linked_project_project",
+		"idx_linked_project_linked",
 	}
 	for _, object := range objects {
 		var exists bool
@@ -117,6 +120,21 @@ func TestAuthoritativeSchemaAgainstPostgreSQL(t *testing.T) {
 		}
 		if !exists {
 			t.Errorf("authoritative schema object %q does not exist", object)
+		}
+	}
+	for signature, want := range map[string]bool{
+		"linked_project_lookup(bigint,bigint,bigint)":      true,
+		"linked_project_reach_count(bigint,bigint,bigint)": true,
+		"linked_project_lookup(bigint,bigint)":             false,
+		"linked_project_lookup(bigint,integer)":            false,
+	} {
+		var exists bool
+		if err := schemaPool.DB().QueryRowContext(ctx, "SELECT to_regprocedure($1) IS NOT NULL", signature).Scan(&exists); err != nil {
+			t.Errorf("look up %s: %v", signature, err)
+			continue
+		}
+		if exists != want {
+			t.Errorf("function %s exists = %v, want %v", signature, exists, want)
 		}
 	}
 
