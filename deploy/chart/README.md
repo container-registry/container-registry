@@ -564,7 +564,7 @@ externalRedis:
     existingCaSecretKey: ca.crt              # default, override if needed
 ```
 
-Because the mount affects the system trust pool, the **same Secret also covers private CAs used for S3 endpoints, OIDC providers, LDAP**, etc. — not just Redis. The plumbing is skipped automatically when `valkey.enabled=true` (in-cluster Redis uses cluster-internal trust, no custom CA involved).
+Because the mount affects the system trust pool, the **same Secret also covers private CAs used for S3 endpoints, OIDC providers, LDAP**, etc. — not just Redis. The mount applies with the bundled Valkey too, so `existingCaSecret` works for those endpoints without external Redis or `tlsOptions.enable`.
 
 ### PostgreSQL TLS / mTLS
 
@@ -772,9 +772,9 @@ Kubernetes: `>=1.28.0-0`
 
 | Repository | Name | Version |
 |------------|------|---------|
-| oci://8gears.container-registry.com/8gcr/charts | harbor-scanner-trivy | 1.0.1 |
+| oci://8gears.container-registry.com/8gcr/charts | harbor-scanner-trivy | 1.1.3 |
 | oci://ghcr.io/valkey-io/valkey-helm | valkey | 0.12.1 |
-| oci://registry-1.docker.io/cloudpirates | postgresql(postgres) | 0.21.2 |
+| oci://registry-1.docker.io/cloudpirates | postgresql(postgres) | 0.22.1 |
 
 ## Values
 
@@ -922,7 +922,7 @@ Kubernetes: `>=1.28.0-0`
 | externalRedis.password | string | `""` | External Redis password |
 | externalRedis.port | int | `6379` | External Redis port |
 | externalRedis.sentinelMasterSet | string | `""` | Sentinel master set name (for Redis Sentinel) |
-| externalRedis.tlsOptions | object | `{"enable":false,"existingCaSecret":"","existingCaSecretKey":"ca.crt"}` | TLS options for external Redis. For managed Redis with a private CA (self-hosted Redis, some on-prem managed offerings, custom certs via cert-manager), set `existingCaSecret` to a Secret holding the CA bundle. The chart mounts it on every Harbor component at `/etc/harbor/extra-ca` and sets `SSL_CERT_DIR` so Go's TLS adds it to the system trust pool — so the same Secret also covers private CAs used for S3 endpoints, OIDC, etc. Tracks upstream goharbor/harbor-helm#549. |
+| externalRedis.tlsOptions | object | `{"enable":false,"existingCaSecret":"","existingCaSecretKey":"ca.crt"}` | TLS options for external Redis. For managed Redis with a private CA (self-hosted Redis, some on-prem managed offerings, custom certs via cert-manager), set `existingCaSecret` to a Secret holding the CA bundle. The chart mounts it on every Harbor component at `/etc/harbor/ca` and sets `SSL_CERT_DIR` so Go's TLS adds it to the system trust pool — so the same Secret also covers private CAs used for S3 endpoints, OIDC, etc. Tracks upstream goharbor/harbor-helm#549. |
 | externalRedis.tlsOptions.enable | bool | `false` | Enable TLS for external Redis connection |
 | externalRedis.tlsOptions.existingCaSecret | string | `""` | Name of an existing Secret containing the CA bundle. Leave empty to use only the cluster's default trust store. |
 | externalRedis.tlsOptions.existingCaSecretKey | string | `"ca.crt"` | Key inside `existingCaSecret` that holds the PEM-encoded CA bundle. Default `ca.crt` is the convention cert-manager uses. |
