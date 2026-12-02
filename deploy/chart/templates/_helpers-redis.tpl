@@ -193,11 +193,12 @@ Harbor images already list in SSL_CERT_DIR.
 SSL_CERT_DIR env, the same value the Harbor images set themselves. It
 stays here for images that do not set it, such as the Trivy adapter or
 older Harbor tags. Go adds every certificate in these directories to the
-image CA bundle; setting SSL_CERT_DIR does not drop that bundle.
+image CA bundle. Setting SSL_CERT_DIR replaces Go's default directories, so
+the value lists them again.
 */}}
 {{- define "harbor.extraCA.env" -}}
 {{- if eq (include "harbor.redis.caBundleEnabled" .) "true" }}
 - name: SSL_CERT_DIR
-  value: "/etc/harbor/ca:/harbor_cust_cert"
+  value: "/etc/ssl/certs:/etc/pki/tls/certs:/etc/harbor/ca:/harbor_cust_cert"
 {{- end }}
 {{- end }}
