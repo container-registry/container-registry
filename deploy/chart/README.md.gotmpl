@@ -561,7 +561,7 @@ externalRedis:
     existingCaSecretKey: ca.crt              # default, override if needed
 ```
 
-Because the mount affects the system trust pool, the **same Secret also covers private CAs used for S3 endpoints, OIDC providers, LDAP**, etc. — not just Redis. The plumbing is skipped automatically when `valkey.enabled=true` (in-cluster Redis uses cluster-internal trust, no custom CA involved).
+Because the mount affects the system trust pool, the **same Secret also covers private CAs used for S3 endpoints, OIDC providers, LDAP**, etc. — not just Redis. The mount applies with the bundled Valkey too, so `existingCaSecret` works for those endpoints without external Redis or `tlsOptions.enable`.
 
 ### PostgreSQL TLS / mTLS
 
