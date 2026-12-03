@@ -82,6 +82,8 @@ func (s *sysInfoCtlTestSuite) TestGetInfo() {
 					RegistryStorageProviderName: "filesystem",
 					ReadOnly:                    false,
 					NotificationEnable:          false,
+					// optional features are always reported, enabled or not
+					Features: map[string]bool{"enable_model_sync": false},
 				},
 			},
 		},

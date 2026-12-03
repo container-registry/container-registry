@@ -29,6 +29,10 @@ import {
     USERSTATICPERMISSION,
 } from '../../../shared/services';
 import { ErrorHandler } from '../../../shared/units/error-handler';
+import {
+    BookmarkKind,
+    BookmarkTarget,
+} from '../../../shared/services/bookmark.service';
 import { debounceTime } from 'rxjs/operators';
 import { DOWN, SHOW_ELLIPSIS_WIDTH, UP } from './project-detail.const';
 import { ProjectService } from '../../../../../ng-swagger-gen/services/project.service';
@@ -44,7 +48,6 @@ import {
     getSizeNumber,
     getSizeUnit,
 } from '../../../shared/units/utils';
-import { isGuestOnlyMember } from '../../../shared/units/role-util';
 import {
     EventService,
     HarborEvent,
@@ -62,6 +65,7 @@ export class ProjectDetailComponent
 {
     hasSignedIn: boolean;
     currentProject: Project;
+    projectBookmark: BookmarkTarget;
 
     isMember: boolean;
     roleName: string;
@@ -80,15 +84,6 @@ export class ProjectDetailComponent
     hasScannerReadPermission: boolean;
     hasP2pProviderReadPermission: boolean;
     hasQuotaReadPermission: boolean = false;
-
-    // Check if current user role is Limited Guest or Guest
-    isLimitedGuestOrGuest(): boolean {
-        // Refreshed projects lack the resolver's SYS_ADMIN role_name, so ask the session.
-        return (
-            !this.sessionService.getCurrentUser()?.has_admin_role &&
-            isGuestOnlyMember(this.currentProject)
-        );
-    }
 
     tabLinkNavList = [
         {
@@ -120,8 +115,7 @@ export class ProjectDetailComponent
             linkName: 'scanner',
             tabLinkInOverflow: false,
             showTabName: 'SCANNER.SCANNER',
-            permissions: () =>
-                this.hasScannerReadPermission && !this.isLimitedGuestOrGuest(),
+            permissions: () => this.hasScannerReadPermission,
         },
         {
             linkName: 'p2p-provider',
@@ -160,9 +154,7 @@ export class ProjectDetailComponent
             tabLinkInOverflow: false,
             showTabName: 'PROJECT_DETAIL.CONFIG',
             permissions: () =>
-                this.isSessionValid &&
-                this.hasConfigurationListPermission &&
-                !this.isLimitedGuestOrGuest(),
+                this.isSessionValid && this.hasConfigurationListPermission,
         },
     ];
     previousWindowWidth: number;
@@ -187,6 +179,12 @@ export class ProjectDetailComponent
         this.hasSignedIn = this.sessionService.getCurrentUser() !== null;
         this.route.data.subscribe(data => {
             this.currentProject = <Project>data['projectResolver'];
+            this.projectBookmark = {
+                kind: BookmarkKind.PROJECT,
+                projectId: this.currentProject.project_id,
+                projectName: this.currentProject.name,
+                defaultLabel: this.currentProject.name,
+            };
             if (this.currentProject.registry_id) {
                 this.isProxyCacheProject = true;
             }

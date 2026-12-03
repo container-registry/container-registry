@@ -50,52 +50,73 @@ with step 3 above before the first `docker compose up` on the new version, then
 keep it. The mount is declared with `create_host_path: false`, so a missing
 file fails the start instead of being created as an empty directory.
 
-## PostgreSQL 18
+## PostgreSQL 19
 
-The bundled database runs `postgres:18-alpine`. The `postgres-data` volume is
-mounted at `/var/lib/postgresql` and the data lives in `18/docker` inside it,
-the layout the PostgreSQL 18 image expects. The version is fixed in the compose
-file and `POSTGRES_VERSION` is no longer read, because an older image on this
-mount would ignore the existing data and start an empty database.
+The bundled database runs `postgres:19-alpine`. The `postgres-data` volume is
+mounted at `/var/lib/postgresql` and the data lives in `19/docker` inside it,
+the layout the PostgreSQL 19 image expects. The version is fixed in the
+compose file and `POSTGRES_VERSION` is not read, because an older image on
+this mount would ignore the existing data and start an empty database.
 
-Swapping the image does not upgrade a data directory. On a volume created by an
-earlier compose file (PostgreSQL 16, or 15 if you pinned it), the PostgreSQL 18
-container refuses to start and logs that it found data from an older version.
-Move the data over with a dump and restore before you update the compose file:
+Before the database starts, the one-shot `postgresql-upgrade` service checks
+the volume with `deploy/chart/files/pg-upgrade.sh`, the script the Helm chart
+runs too. A volume from the previous compose file, with PostgreSQL 18 data in
+`18/docker`, is upgraded in place with `pg_upgrade --link` from the
+`tianon/postgres-upgrade:18-to-19` image. The new cluster keeps the old
+superuser, encoding, locale, data checksum setting and WAL segment size, and
+takes over `pg_hba.conf`, `pg_ident.conf` and `postgresql.auto.conf`. Changes
+made directly in the old `postgresql.conf` are not carried over: set them
+again with `ALTER SYSTEM`. `max_connections` is the exception. The compose
+file starts postgres with `-c max_connections=1024`, which overrides both
+config files, so change that value in the `command` of the `postgresql`
+service or in a compose override file.
+An empty volume or one already on 19 is left alone. Older data (a volume from
+PostgreSQL 16 or 15 at `/var/lib/postgresql/data`) makes the service fail with
+the directory it found; move it with a `pg_dump` from the old container and a
+`psql` restore into a fresh volume, as below.
+
+Dump the database before you update the compose file. After PostgreSQL 19
+starts on the linked files, the PostgreSQL 18 copy can no longer be started:
 
 ```bash
 cd deploy/compose
 
-# 1. With the OLD compose file: stop Harbor, keep only the database running
-docker compose down
-docker compose up -d --wait postgresql
-
-# 2. Dump the Harbor database as the configured user (DB_USER, DB_NAME)
+# 1. With the OLD compose file: stop Harbor's writers, dump the database
+docker compose stop core jobservice &&
 docker compose exec -T postgresql \
-  sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > harbor.sql
+  sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > harbor.sql &&
 grep -q -- '-- PostgreSQL database dump complete' harbor.sql && echo "dump OK"
 
-# 3. Remove the old volume, guarded so it only happens after a complete dump
-project=$(docker compose config | sed -n 's/^name: //p')
-docker compose down
-grep -q -- '-- PostgreSQL database dump complete' harbor.sql \
-  && docker volume rm "${project}_postgres-data"
-
-# 4. Update to the new compose file, then restore into the fresh PostgreSQL 18
-docker compose up -d --wait postgresql
-docker compose exec -T postgresql \
-  sh -c 'psql -v ON_ERROR_STOP=1 -q -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < harbor.sql > /dev/null \
-  && echo "restore OK"
-
-# 5. Start Harbor
+# 2. Only after "dump OK": switch to the new compose file, then restart.
+#    The upgrade runs before the database.
+grep -q -- '-- PostgreSQL database dump complete' harbor.sql &&
+docker compose down &&
 docker compose up -d
+docker compose logs postgresql-upgrade
 ```
 
-Remove the old volume only after step 2 printed `dump OK`. Without it, keep
-the old volume and the old compose file and look into the error first. If step
-4 does not print `restore OK`, run `docker compose down`, remove the new volume
-the same way as in step 3 and repeat step 4. Keep `harbor.sql` and
-`config/secret_key` together until the upgraded Harbor works.
+The last log line starts with `upgraded 18/docker to 19/docker`. When Harbor
+works, the old `18` directory on the volume can go:
+
+```bash
+docker compose exec postgresql rm -rf /var/lib/postgresql/18
+```
+
+Keep `harbor.sql` and `config/secret_key` together until the upgraded Harbor
+works. If the upgrade fails, fix the cause shown in its log and run
+`docker compose up -d` again: it retries from the start. Until the new cluster
+is renamed to `19/docker`, the old compose file can still start `18/docker`. Once PostgreSQL 19 has
+started, the dump is the only way back. Empty the database volume and restore
+it; Harbor starts only when the restore succeeded:
+
+```bash
+docker compose down &&
+docker compose run --rm --no-deps --entrypoint sh postgresql -c 'rm -rf /var/lib/postgresql/*' &&
+docker compose up -d --wait postgresql &&
+docker compose exec -T postgresql \
+  sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -q -v ON_ERROR_STOP=1' < harbor.sql &&
+docker compose up -d
+```
 
 ## TLS Certificates
 
@@ -135,6 +156,30 @@ PORT_HTTPS=8443
 TLS_CONF=./config/tls.conf
 ```
 
+## Private CA Certificates
+
+The core, jobservice, registryctl, registry and exporter images trust the public CA bundle plus every PEM file in `/etc/harbor/ca` and `/harbor_cust_cert`. To reach an OIDC provider, LDAP server, S3 endpoint or replication target signed by a private CA, put the CA certificate in `config/ca/` and mount it with a `docker-compose.override.yaml` next to `docker-compose.yaml`, which `docker compose` loads automatically:
+
+```yaml
+x-ca: &ca
+  volumes:
+    - ./config/ca:/etc/harbor/ca:ro
+services:
+  core: *ca
+  jobservice: *ca
+  registryctl: *ca
+  registry: *ca
+  exporter: *ca
+  trivy-adapter:
+    <<: *ca
+    environment:
+      SSL_CERT_DIR: /etc/ssl/certs:/etc/harbor/ca
+```
+
+The Trivy adapter image does not set `SSL_CERT_DIR`, so it ignores `/etc/harbor/ca` until the override sets it. It needs the CA when it downloads the vulnerability database from a mirror signed by a private CA.
+
+Certificate files must be world-readable (`chmod 644`), since the containers run as UID 10000. Restart the services after changing a certificate. See [`dockerfile/README.md`](../../dockerfile/README.md#trusted-ca-certificates) for details.
+
 ## Image Repository
 
 `.env.example` defaults to pulling from the remote registry (`8gears.container-registry.com/8gcr/`).
@@ -161,7 +206,7 @@ NO_PROXY=localhost,127.0.0.1,core,registry,registryctl
 
 ## Architecture
 
-Portal (nginx) serves the Angular UI and reverse-proxies `/v2/`, `/api/`, `/service/`, and `/c/` to Core.
+Portal (nginx) serves the Angular UI and reverse-proxies `/v2/`, `/api/`, `/pkg/`, `/service/`, and `/c/` to Core.
 
 <!--
 ```SVGBob
@@ -205,7 +250,7 @@ Portal (nginx) serves the Angular UI and reverse-proxies `/v2/`, `/api/`, `/serv
 -->
 ![Diagram](https://kroki.io/svgbob/svg/eNpTUMAFlKxMTIwVNDxCQgKCNRUU9BUUrCwMIHxNJS4FosCjKU3Eqpy2h4uQWT2PpjSQiCYQNLQJ7NeA_KKSxBwl4twM06SRl56ZV6GpRKSmKTjcuAa382cMs3BWUHLOL0pVUiAtnIHpzsKAeE1TcAcsLhFs4UxiOMxA8Sfu2CY6-IAxhSMCCccr6XE4gY660DwMCjMlr_yk4NSissxkUOqAhCKYVApKTc8sLimqVFJAFocLO5fkKKEnC0S6AQIlBRSNYHFTAwMDbOK40hmJsQlNDaTn-Bm0LyeI8cgaCm0hr2QirZSieYmF5gmlImiC001JLElUItFfkBSmpFGWn1Oam0pkjUF6xGHE10AUCVgyYkhRZlkleoZTcq0oANa6qUVKCtgzsJJjSmIBQh6pdMWVvKidTwd1wALbLMUl6UWpwYE-SuglWVBqSmaxkoICzpLR1MTYCFsJaGZsbqk0gAELAEZlQZE=)
 
-- **Portal (nginx)** — serves the static Angular UI and reverse-proxies `/v2/*`, `/api/*`, `/service/*`, and `/c/*` to Core.
+- **Portal (nginx)** — serves the static Angular UI and reverse-proxies `/v2/*`, `/api/*`, `/pkg/*`, `/service/*`, and `/c/*` to Core.
 - **Core** (`:8080`) — API gateway, authentication, and business logic.
 - **JobService** (`:8888`) — asynchronous jobs (scan, replication, GC, retention).
 - **Registry** (`:5000`) — `docker/distribution`; blob/manifest storage.

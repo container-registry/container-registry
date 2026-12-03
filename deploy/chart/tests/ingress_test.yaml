@@ -89,7 +89,7 @@ tests:
           count: 0
 
   # Pins the chart-computed ingress path-routing table: for a single
-  # ingress.hosts[0] entry the chart emits 6 paths, with /api/ routed
+  # ingress.hosts[0] entry the chart emits 7 paths, with /api/ and /pkg/ routed
   # to the core Service and / routed to the portal Service. Anyone
   # reordering or merging paths in ingress.yaml breaks this immediately.
   - it: should route API paths to core service
@@ -112,10 +112,16 @@ tests:
           path: spec.rules[0].http.paths[0].backend.service.name
           pattern: .*-core$
       - equal:
-          path: spec.rules[0].http.paths[5].path
+          path: spec.rules[0].http.paths[1].path
+          value: /pkg/
+      - matchRegex:
+          path: spec.rules[0].http.paths[1].backend.service.name
+          pattern: .*-core$
+      - equal:
+          path: spec.rules[0].http.paths[6].path
           value: /
       - matchRegex:
-          path: spec.rules[0].http.paths[5].backend.service.name
+          path: spec.rules[0].http.paths[6].backend.service.name
           pattern: .*-portal$
 
   # Portal optional: the `/` route falls back to core when portal is disabled,
@@ -130,10 +136,10 @@ tests:
       portal.enabled: false
     asserts:
       - equal:
-          path: spec.rules[0].http.paths[5].path
+          path: spec.rules[0].http.paths[6].path
           value: /
       - matchRegex:
-          path: spec.rules[0].http.paths[5].backend.service.name
+          path: spec.rules[0].http.paths[6].backend.service.name
           pattern: .*-core$
 
   # Regression guard for fdbd99f5b (Fix #7). With autoGenCert=true and
@@ -229,10 +235,10 @@ tests:
           path: spec.rules[0].http.paths[0].backend.service.port.number
           value: 8081
       - equal:
-          path: spec.rules[0].http.paths[4].backend.service.port.number
+          path: spec.rules[0].http.paths[5].backend.service.port.number
           value: 8081
       - equal:
-          path: spec.rules[0].http.paths[5].backend.service.port.number
+          path: spec.rules[0].http.paths[6].backend.service.port.number
           value: 80
 
   - it: should route ingress / to core.servicePort when the portal is disabled
@@ -245,7 +251,7 @@ tests:
       portal.enabled: false
     asserts:
       - equal:
-          path: spec.rules[0].http.paths[5].backend.service.port.number
+          path: spec.rules[0].http.paths[6].backend.service.port.number
           value: 8081
 
   - it: should route HTTPRoute core paths to core.servicePort
@@ -263,6 +269,53 @@ tests:
       - equal:
           path: spec.rules[0].backendRefs[0].port
           value: 8081
+      - contains:
+          path: spec.rules[0].matches
+          content:
+            path:
+              type: PathPrefix
+              value: /pkg/
       - equal:
           path: spec.rules[1].backendRefs[0].port
           value: 80
+
+  # Pins the default proxy-body-size so large pushes through
+  # ingress-nginx don't hit 413, and that users can override it.
+  - it: should default proxy-body-size to 0
+    template: templates/ingress.yaml
+    set:
+      externalURL: https://harbor.example.com
+      database.host: postgres.example.com
+      harborAdminPassword: Harbor12345
+      ingress.enabled: true
+    asserts:
+      - equal:
+          path: metadata.annotations["nginx.ingress.kubernetes.io/proxy-body-size"]
+          value: "0"
+
+  - it: should let users override proxy-body-size
+    template: templates/ingress.yaml
+    set:
+      externalURL: https://harbor.example.com
+      database.host: postgres.example.com
+      harborAdminPassword: Harbor12345
+      ingress.enabled: true
+      ingress.annotations:
+        nginx.ingress.kubernetes.io/proxy-body-size: 512m
+    asserts:
+      - equal:
+          path: metadata.annotations["nginx.ingress.kubernetes.io/proxy-body-size"]
+          value: 512m
+
+  - it: should drop proxy-body-size when set to null
+    template: templates/ingress.yaml
+    set:
+      externalURL: https://harbor.example.com
+      database.host: postgres.example.com
+      harborAdminPassword: Harbor12345
+      ingress.enabled: true
+      ingress.annotations:
+        nginx.ingress.kubernetes.io/proxy-body-size: null
+    asserts:
+      - notExists:
+          path: metadata.annotations["nginx.ingress.kubernetes.io/proxy-body-size"]

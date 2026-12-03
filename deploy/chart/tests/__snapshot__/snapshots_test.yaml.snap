@@ -11,13 +11,14 @@
       EXT_ENDPOINT: https://harbor.example.com
       GDPR_AUDIT_LOGS: "false"
       GDPR_DELETE_USER: "false"
-      HARBOR_ALLOW_PRIVATE_NETWORK_ACCESS: "false"
+      HARBOR_WEBHOOK_EGRESS_ALLOWLIST: ""
+      HARBOR_WEBHOOK_EGRESS_POLICY: block_restricted
       HTTP_PROXY: ""
       HTTPS_PROXY: ""
       JOBSERVICE_URL: http://harbor-jobservice
       LOG_LEVEL: info
       NO_PROXY: harbor-core,harbor-jobservice,harbor-database,harbor-registry,harbor-portal,harbor-trivy,harbor-exporter,127.0.0.1,localhost,.local,.internal
-      PERMITTED_REGISTRY_TYPES_FOR_PROXY_CACHE: docker-hub,harbor,azure-acr,ali-acr,aws-ecr,google-gcr,docker-registry,github-ghcr,jfrog-artifactory
+      PERMITTED_REGISTRY_TYPES_FOR_PROXY_CACHE: docker-hub,harbor,azure-acr,ali-acr,aws-ecr,google-gcr,docker-registry,github-ghcr,jfrog-artifactory,huggingface
       PORT: "8080"
       PORTAL_URL: http://harbor-portal
       POSTGRESQL_CONN_MAX_IDLE_TIME: 300s
@@ -34,7 +35,7 @@
       REGISTRY_CREDENTIAL_USERNAME: harbor_registry_user
       REGISTRY_STORAGE_PROVIDER_NAME: filesystem
       REGISTRY_URL: http://harbor-registry:5000
-      REPLICATION_ADAPTER_WHITELIST: ali-acr,aws-ecr,azure-acr,docker-hub,docker-registry,github-ghcr,google-gcr,harbor,huawei-SWR,jfrog-artifactory,tencent-tcr,volcengine-cr,sftp,harbor-satellite
+      REPLICATION_ADAPTER_WHITELIST: ali-acr,aws-ecr,azure-acr,docker-hub,docker-registry,github-ghcr,google-gcr,harbor,huawei-SWR,huggingface,jfrog-artifactory,tencent-tcr,volcengine-cr,sftp,harbor-satellite
       TOKEN_SERVICE_URL: http://harbor-core:80/service/token
       TRIVY_ADAPTER_URL: http://harbor-trivy:8080
       WITH_TRIVY: "false"
@@ -109,6 +110,8 @@
     apiVersion: networking.k8s.io/v1
     kind: Ingress
     metadata:
+      annotations:
+        nginx.ingress.kubernetes.io/proxy-body-size: "0"
       labels:
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
@@ -127,6 +130,13 @@
                     port:
                       number: 80
                 path: /api/
+                pathType: Prefix
+              - backend:
+                  service:
+                    name: harbor-core
+                    port:
+                      number: 80
+                path: /pkg/
                 pathType: Prefix
               - backend:
                   service:
@@ -168,7 +178,8 @@
     data:
       CACHE_ENABLED: "false"
       CORE_URL: http://harbor-core:80
-      HARBOR_ALLOW_PRIVATE_NETWORK_ACCESS: "false"
+      HARBOR_WEBHOOK_EGRESS_ALLOWLIST: ""
+      HARBOR_WEBHOOK_EGRESS_POLICY: block_restricted
       HTTP_PROXY: ""
       HTTPS_PROXY: ""
       LOG_LEVEL: info
@@ -287,6 +298,20 @@
                 }
                 location / {
                     try_files $uri $uri/ /index.html;
+                }
+                # Tab and home screen icons; core decides where they point. Relative
+                # redirects keep the client's host and port. Same as config/portal/nginx.conf.
+                location = /favicon.ico {
+                    absolute_redirect off;
+                    return 302 /api/v2.0/branding/favicon;
+                }
+                location = /favicon-dark.ico {
+                    absolute_redirect off;
+                    return 302 /api/v2.0/branding/favicon?theme=dark;
+                }
+                location = /apple-touch-icon.png {
+                    absolute_redirect off;
+                    return 302 /api/v2.0/branding/favicon;
                 }
                 # Deployment configuration and translations, unlike the hashed bundles
                 location ~ ^/([^/]+\.json$|i18n/) {
@@ -526,13 +551,14 @@
       EXT_ENDPOINT: https://harbor.example.com
       GDPR_AUDIT_LOGS: "false"
       GDPR_DELETE_USER: "false"
-      HARBOR_ALLOW_PRIVATE_NETWORK_ACCESS: "false"
+      HARBOR_WEBHOOK_EGRESS_ALLOWLIST: ""
+      HARBOR_WEBHOOK_EGRESS_POLICY: block_restricted
       HTTP_PROXY: ""
       HTTPS_PROXY: ""
       JOBSERVICE_URL: http://harbor-jobservice
       LOG_LEVEL: info
       NO_PROXY: harbor-core,harbor-jobservice,harbor-database,harbor-registry,harbor-portal,harbor-trivy,harbor-exporter,127.0.0.1,localhost,.local,.internal
-      PERMITTED_REGISTRY_TYPES_FOR_PROXY_CACHE: docker-hub,harbor,azure-acr,ali-acr,aws-ecr,google-gcr,docker-registry,github-ghcr,jfrog-artifactory
+      PERMITTED_REGISTRY_TYPES_FOR_PROXY_CACHE: docker-hub,harbor,azure-acr,ali-acr,aws-ecr,google-gcr,docker-registry,github-ghcr,jfrog-artifactory,huggingface
       PORT: "8080"
       PORTAL_URL: http://harbor-portal
       POSTGRESQL_CONN_MAX_IDLE_TIME: 300s
@@ -549,7 +575,7 @@
       REGISTRY_CREDENTIAL_USERNAME: harbor_registry_user
       REGISTRY_STORAGE_PROVIDER_NAME: filesystem
       REGISTRY_URL: http://harbor-registry:5000
-      REPLICATION_ADAPTER_WHITELIST: ali-acr,aws-ecr,azure-acr,docker-hub,docker-registry,github-ghcr,google-gcr,harbor,huawei-SWR,jfrog-artifactory,tencent-tcr,volcengine-cr,sftp,harbor-satellite
+      REPLICATION_ADAPTER_WHITELIST: ali-acr,aws-ecr,azure-acr,docker-hub,docker-registry,github-ghcr,google-gcr,harbor,huawei-SWR,huggingface,jfrog-artifactory,tencent-tcr,volcengine-cr,sftp,harbor-satellite
       TOKEN_SERVICE_URL: http://harbor-core:80/service/token
       TRIVY_ADAPTER_URL: http://harbor-trivy:8080
       WITH_TRIVY: "false"
@@ -624,6 +650,8 @@
     apiVersion: networking.k8s.io/v1
     kind: Ingress
     metadata:
+      annotations:
+        nginx.ingress.kubernetes.io/proxy-body-size: "0"
       labels:
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
@@ -642,6 +670,13 @@
                     port:
                       number: 80
                 path: /api/
+                pathType: Prefix
+              - backend:
+                  service:
+                    name: harbor-core
+                    port:
+                      number: 80
+                path: /pkg/
                 pathType: Prefix
               - backend:
                   service:
@@ -683,7 +718,8 @@
     data:
       CACHE_ENABLED: "false"
       CORE_URL: http://harbor-core:80
-      HARBOR_ALLOW_PRIVATE_NETWORK_ACCESS: "false"
+      HARBOR_WEBHOOK_EGRESS_ALLOWLIST: ""
+      HARBOR_WEBHOOK_EGRESS_POLICY: block_restricted
       HTTP_PROXY: ""
       HTTPS_PROXY: ""
       LOG_LEVEL: info
@@ -802,6 +838,20 @@
                 }
                 location / {
                     try_files $uri $uri/ /index.html;
+                }
+                # Tab and home screen icons; core decides where they point. Relative
+                # redirects keep the client's host and port. Same as config/portal/nginx.conf.
+                location = /favicon.ico {
+                    absolute_redirect off;
+                    return 302 /api/v2.0/branding/favicon;
+                }
+                location = /favicon-dark.ico {
+                    absolute_redirect off;
+                    return 302 /api/v2.0/branding/favicon?theme=dark;
+                }
+                location = /apple-touch-icon.png {
+                    absolute_redirect off;
+                    return 302 /api/v2.0/branding/favicon;
                 }
                 # Deployment configuration and translations, unlike the hashed bundles
                 location ~ ^/([^/]+\.json$|i18n/) {
@@ -1041,13 +1091,14 @@
       EXT_ENDPOINT: https://harbor.example.com
       GDPR_AUDIT_LOGS: "false"
       GDPR_DELETE_USER: "false"
-      HARBOR_ALLOW_PRIVATE_NETWORK_ACCESS: "false"
+      HARBOR_WEBHOOK_EGRESS_ALLOWLIST: ""
+      HARBOR_WEBHOOK_EGRESS_POLICY: block_restricted
       HTTP_PROXY: ""
       HTTPS_PROXY: ""
       JOBSERVICE_URL: http://harbor-jobservice
       LOG_LEVEL: info
       NO_PROXY: harbor-core,harbor-jobservice,harbor-database,harbor-registry,harbor-portal,harbor-trivy,harbor-exporter,127.0.0.1,localhost,.local,.internal
-      PERMITTED_REGISTRY_TYPES_FOR_PROXY_CACHE: docker-hub,harbor,azure-acr,ali-acr,aws-ecr,google-gcr,docker-registry,github-ghcr,jfrog-artifactory
+      PERMITTED_REGISTRY_TYPES_FOR_PROXY_CACHE: docker-hub,harbor,azure-acr,ali-acr,aws-ecr,google-gcr,docker-registry,github-ghcr,jfrog-artifactory,huggingface
       PORT: "8080"
       PORTAL_URL: http://harbor-portal
       POSTGRESQL_CONN_MAX_IDLE_TIME: 300s
@@ -1064,7 +1115,7 @@
       REGISTRY_CREDENTIAL_USERNAME: harbor_registry_user
       REGISTRY_STORAGE_PROVIDER_NAME: filesystem
       REGISTRY_URL: http://harbor-registry:5000
-      REPLICATION_ADAPTER_WHITELIST: ali-acr,aws-ecr,azure-acr,docker-hub,docker-registry,github-ghcr,google-gcr,harbor,huawei-SWR,jfrog-artifactory,tencent-tcr,volcengine-cr,sftp,harbor-satellite
+      REPLICATION_ADAPTER_WHITELIST: ali-acr,aws-ecr,azure-acr,docker-hub,docker-registry,github-ghcr,google-gcr,harbor,huawei-SWR,huggingface,jfrog-artifactory,tencent-tcr,volcengine-cr,sftp,harbor-satellite
       TOKEN_SERVICE_URL: http://harbor-core:80/service/token
       TRIVY_ADAPTER_URL: http://harbor-trivy:8080
       WITH_TRIVY: "false"
@@ -1139,6 +1190,8 @@
     apiVersion: networking.k8s.io/v1
     kind: Ingress
     metadata:
+      annotations:
+        nginx.ingress.kubernetes.io/proxy-body-size: "0"
       labels:
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
@@ -1157,6 +1210,13 @@
                     port:
                       number: 80
                 path: /api/
+                pathType: Prefix
+              - backend:
+                  service:
+                    name: harbor-core
+                    port:
+                      number: 80
+                path: /pkg/
                 pathType: Prefix
               - backend:
                   service:
@@ -1198,7 +1258,8 @@
     data:
       CACHE_ENABLED: "false"
       CORE_URL: http://harbor-core:80
-      HARBOR_ALLOW_PRIVATE_NETWORK_ACCESS: "false"
+      HARBOR_WEBHOOK_EGRESS_ALLOWLIST: ""
+      HARBOR_WEBHOOK_EGRESS_POLICY: block_restricted
       HTTP_PROXY: ""
       HTTPS_PROXY: ""
       LOG_LEVEL: info
@@ -1317,6 +1378,20 @@
                 }
                 location / {
                     try_files $uri $uri/ /index.html;
+                }
+                # Tab and home screen icons; core decides where they point. Relative
+                # redirects keep the client's host and port. Same as config/portal/nginx.conf.
+                location = /favicon.ico {
+                    absolute_redirect off;
+                    return 302 /api/v2.0/branding/favicon;
+                }
+                location = /favicon-dark.ico {
+                    absolute_redirect off;
+                    return 302 /api/v2.0/branding/favicon?theme=dark;
+                }
+                location = /apple-touch-icon.png {
+                    absolute_redirect off;
+                    return 302 /api/v2.0/branding/favicon;
                 }
                 # Deployment configuration and translations, unlike the hashed bundles
                 location ~ ^/([^/]+\.json$|i18n/) {
@@ -1557,13 +1632,14 @@
       EXT_ENDPOINT: https://harbor.example.com
       GDPR_AUDIT_LOGS: "false"
       GDPR_DELETE_USER: "false"
-      HARBOR_ALLOW_PRIVATE_NETWORK_ACCESS: "false"
+      HARBOR_WEBHOOK_EGRESS_ALLOWLIST: ""
+      HARBOR_WEBHOOK_EGRESS_POLICY: block_restricted
       HTTP_PROXY: ""
       HTTPS_PROXY: ""
       JOBSERVICE_URL: http://harbor-jobservice
       LOG_LEVEL: info
       NO_PROXY: harbor-core,harbor-jobservice,harbor-database,harbor-registry,harbor-portal,harbor-trivy,harbor-exporter,127.0.0.1,localhost,.local,.internal
-      PERMITTED_REGISTRY_TYPES_FOR_PROXY_CACHE: docker-hub,harbor,azure-acr,ali-acr,aws-ecr,google-gcr,docker-registry,github-ghcr,jfrog-artifactory
+      PERMITTED_REGISTRY_TYPES_FOR_PROXY_CACHE: docker-hub,harbor,azure-acr,ali-acr,aws-ecr,google-gcr,docker-registry,github-ghcr,jfrog-artifactory,huggingface
       PORT: "8080"
       PORTAL_URL: http://harbor-portal
       POSTGRESQL_CONN_MAX_IDLE_TIME: 300s
@@ -1580,7 +1656,7 @@
       REGISTRY_CREDENTIAL_USERNAME: harbor_registry_user
       REGISTRY_STORAGE_PROVIDER_NAME: filesystem
       REGISTRY_URL: http://harbor-registry:5000
-      REPLICATION_ADAPTER_WHITELIST: ali-acr,aws-ecr,azure-acr,docker-hub,docker-registry,github-ghcr,google-gcr,harbor,huawei-SWR,jfrog-artifactory,tencent-tcr,volcengine-cr,sftp,harbor-satellite
+      REPLICATION_ADAPTER_WHITELIST: ali-acr,aws-ecr,azure-acr,docker-hub,docker-registry,github-ghcr,google-gcr,harbor,huawei-SWR,huggingface,jfrog-artifactory,tencent-tcr,volcengine-cr,sftp,harbor-satellite
       TOKEN_SERVICE_URL: http://harbor-core:80/service/token
       TRIVY_ADAPTER_URL: http://harbor-trivy:8080
       WITH_TRIVY: "false"
@@ -1655,6 +1731,8 @@
     apiVersion: networking.k8s.io/v1
     kind: Ingress
     metadata:
+      annotations:
+        nginx.ingress.kubernetes.io/proxy-body-size: "0"
       labels:
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
@@ -1673,6 +1751,13 @@
                     port:
                       number: 80
                 path: /api/
+                pathType: Prefix
+              - backend:
+                  service:
+                    name: harbor-core
+                    port:
+                      number: 80
+                path: /pkg/
                 pathType: Prefix
               - backend:
                   service:
@@ -1714,7 +1799,8 @@
     data:
       CACHE_ENABLED: "false"
       CORE_URL: http://harbor-core:80
-      HARBOR_ALLOW_PRIVATE_NETWORK_ACCESS: "false"
+      HARBOR_WEBHOOK_EGRESS_ALLOWLIST: ""
+      HARBOR_WEBHOOK_EGRESS_POLICY: block_restricted
       HTTP_PROXY: ""
       HTTPS_PROXY: ""
       LOG_LEVEL: info
@@ -1833,6 +1919,20 @@
                 }
                 location / {
                     try_files $uri $uri/ /index.html;
+                }
+                # Tab and home screen icons; core decides where they point. Relative
+                # redirects keep the client's host and port. Same as config/portal/nginx.conf.
+                location = /favicon.ico {
+                    absolute_redirect off;
+                    return 302 /api/v2.0/branding/favicon;
+                }
+                location = /favicon-dark.ico {
+                    absolute_redirect off;
+                    return 302 /api/v2.0/branding/favicon?theme=dark;
+                }
+                location = /apple-touch-icon.png {
+                    absolute_redirect off;
+                    return 302 /api/v2.0/branding/favicon;
                 }
                 # Deployment configuration and translations, unlike the hashed bundles
                 location ~ ^/([^/]+\.json$|i18n/) {
@@ -2072,7 +2172,8 @@
       EXT_ENDPOINT: https://harbor.example.com
       GDPR_AUDIT_LOGS: "false"
       GDPR_DELETE_USER: "false"
-      HARBOR_ALLOW_PRIVATE_NETWORK_ACCESS: "false"
+      HARBOR_WEBHOOK_EGRESS_ALLOWLIST: ""
+      HARBOR_WEBHOOK_EGRESS_POLICY: block_restricted
       HTTP_PROXY: ""
       HTTPS_PROXY: ""
       JOBSERVICE_URL: http://harbor-jobservice
@@ -2083,7 +2184,7 @@
       METRIC_PORT: "8001"
       METRIC_SUBSYSTEM: core
       NO_PROXY: harbor-core,harbor-jobservice,harbor-database,harbor-registry,harbor-portal,harbor-trivy,harbor-exporter,127.0.0.1,localhost,.local,.internal
-      PERMITTED_REGISTRY_TYPES_FOR_PROXY_CACHE: docker-hub,harbor,azure-acr,ali-acr,aws-ecr,google-gcr,docker-registry,github-ghcr,jfrog-artifactory
+      PERMITTED_REGISTRY_TYPES_FOR_PROXY_CACHE: docker-hub,harbor,azure-acr,ali-acr,aws-ecr,google-gcr,docker-registry,github-ghcr,jfrog-artifactory,huggingface
       PORT: "8080"
       PORTAL_URL: http://harbor-portal
       POSTGRESQL_CONN_MAX_IDLE_TIME: 300s
@@ -2100,7 +2201,7 @@
       REGISTRY_CREDENTIAL_USERNAME: harbor_registry_user
       REGISTRY_STORAGE_PROVIDER_NAME: filesystem
       REGISTRY_URL: http://harbor-registry:5000
-      REPLICATION_ADAPTER_WHITELIST: ali-acr,aws-ecr,azure-acr,docker-hub,docker-registry,github-ghcr,google-gcr,harbor,huawei-SWR,jfrog-artifactory,tencent-tcr,volcengine-cr,sftp,harbor-satellite
+      REPLICATION_ADAPTER_WHITELIST: ali-acr,aws-ecr,azure-acr,docker-hub,docker-registry,github-ghcr,google-gcr,harbor,huawei-SWR,huggingface,jfrog-artifactory,tencent-tcr,volcengine-cr,sftp,harbor-satellite
       TOKEN_SERVICE_URL: http://harbor-core:80/service/token
       TRIVY_ADAPTER_URL: http://harbor-trivy:8080
       WITH_TRIVY: "false"
@@ -2175,6 +2276,8 @@
     apiVersion: networking.k8s.io/v1
     kind: Ingress
     metadata:
+      annotations:
+        nginx.ingress.kubernetes.io/proxy-body-size: "0"
       labels:
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
@@ -2193,6 +2296,13 @@
                     port:
                       number: 80
                 path: /api/
+                pathType: Prefix
+              - backend:
+                  service:
+                    name: harbor-core
+                    port:
+                      number: 80
+                path: /pkg/
                 pathType: Prefix
               - backend:
                   service:
@@ -2234,7 +2344,8 @@
     data:
       CACHE_ENABLED: "false"
       CORE_URL: http://harbor-core:80
-      HARBOR_ALLOW_PRIVATE_NETWORK_ACCESS: "false"
+      HARBOR_WEBHOOK_EGRESS_ALLOWLIST: ""
+      HARBOR_WEBHOOK_EGRESS_POLICY: block_restricted
       HTTP_PROXY: ""
       HTTPS_PROXY: ""
       LOG_LEVEL: info
@@ -2364,6 +2475,20 @@
                 }
                 location / {
                     try_files $uri $uri/ /index.html;
+                }
+                # Tab and home screen icons; core decides where they point. Relative
+                # redirects keep the client's host and port. Same as config/portal/nginx.conf.
+                location = /favicon.ico {
+                    absolute_redirect off;
+                    return 302 /api/v2.0/branding/favicon;
+                }
+                location = /favicon-dark.ico {
+                    absolute_redirect off;
+                    return 302 /api/v2.0/branding/favicon?theme=dark;
+                }
+                location = /apple-touch-icon.png {
+                    absolute_redirect off;
+                    return 302 /api/v2.0/branding/favicon;
                 }
                 # Deployment configuration and translations, unlike the hashed bundles
                 location ~ ^/([^/]+\.json$|i18n/) {
@@ -2645,13 +2770,14 @@
       EXT_ENDPOINT: https://harbor.example.com
       GDPR_AUDIT_LOGS: "false"
       GDPR_DELETE_USER: "false"
-      HARBOR_ALLOW_PRIVATE_NETWORK_ACCESS: "false"
+      HARBOR_WEBHOOK_EGRESS_ALLOWLIST: ""
+      HARBOR_WEBHOOK_EGRESS_POLICY: block_restricted
       HTTP_PROXY: ""
       HTTPS_PROXY: ""
       JOBSERVICE_URL: http://harbor-jobservice
       LOG_LEVEL: info
       NO_PROXY: harbor-core,harbor-jobservice,harbor-database,harbor-registry,harbor-portal,harbor-trivy,harbor-exporter,127.0.0.1,localhost,.local,.internal
-      PERMITTED_REGISTRY_TYPES_FOR_PROXY_CACHE: docker-hub,harbor,azure-acr,ali-acr,aws-ecr,google-gcr,docker-registry,github-ghcr,jfrog-artifactory
+      PERMITTED_REGISTRY_TYPES_FOR_PROXY_CACHE: docker-hub,harbor,azure-acr,ali-acr,aws-ecr,google-gcr,docker-registry,github-ghcr,jfrog-artifactory,huggingface
       PORT: "8080"
       PORTAL_URL: http://harbor-portal
       POSTGRESQL_CONN_MAX_IDLE_TIME: 300s
@@ -2668,7 +2794,7 @@
       REGISTRY_CREDENTIAL_USERNAME: harbor_registry_user
       REGISTRY_STORAGE_PROVIDER_NAME: filesystem
       REGISTRY_URL: http://harbor-registry:5000
-      REPLICATION_ADAPTER_WHITELIST: ali-acr,aws-ecr,azure-acr,docker-hub,docker-registry,github-ghcr,google-gcr,harbor,huawei-SWR,jfrog-artifactory,tencent-tcr,volcengine-cr,sftp,harbor-satellite
+      REPLICATION_ADAPTER_WHITELIST: ali-acr,aws-ecr,azure-acr,docker-hub,docker-registry,github-ghcr,google-gcr,harbor,huawei-SWR,huggingface,jfrog-artifactory,tencent-tcr,volcengine-cr,sftp,harbor-satellite
       TOKEN_SERVICE_URL: http://harbor-core:80/service/token
       TRIVY_ADAPTER_URL: http://harbor-trivy:8080
       WITH_TRIVY: "false"
@@ -2743,6 +2869,8 @@
     apiVersion: networking.k8s.io/v1
     kind: Ingress
     metadata:
+      annotations:
+        nginx.ingress.kubernetes.io/proxy-body-size: "0"
       labels:
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
@@ -2761,6 +2889,13 @@
                     port:
                       number: 80
                 path: /api/
+                pathType: Prefix
+              - backend:
+                  service:
+                    name: harbor-core
+                    port:
+                      number: 80
+                path: /pkg/
                 pathType: Prefix
               - backend:
                   service:
@@ -2812,6 +2947,13 @@
                     name: harbor-core
                     port:
                       number: 80
+                path: /pkg/
+                pathType: Prefix
+              - backend:
+                  service:
+                    name: harbor-core
+                    port:
+                      number: 80
                 path: /service/
                 pathType: Prefix
               - backend:
@@ -2857,6 +2999,13 @@
                     name: harbor-core
                     port:
                       number: 80
+                path: /pkg/
+                pathType: Prefix
+              - backend:
+                  service:
+                    name: harbor-core
+                    port:
+                      number: 80
                 path: /service/
                 pathType: Prefix
               - backend:
@@ -2892,7 +3041,8 @@
     data:
       CACHE_ENABLED: "false"
       CORE_URL: http://harbor-core:80
-      HARBOR_ALLOW_PRIVATE_NETWORK_ACCESS: "false"
+      HARBOR_WEBHOOK_EGRESS_ALLOWLIST: ""
+      HARBOR_WEBHOOK_EGRESS_POLICY: block_restricted
       HTTP_PROXY: ""
       HTTPS_PROXY: ""
       LOG_LEVEL: info
@@ -3011,6 +3161,20 @@
                 }
                 location / {
                     try_files $uri $uri/ /index.html;
+                }
+                # Tab and home screen icons; core decides where they point. Relative
+                # redirects keep the client's host and port. Same as config/portal/nginx.conf.
+                location = /favicon.ico {
+                    absolute_redirect off;
+                    return 302 /api/v2.0/branding/favicon;
+                }
+                location = /favicon-dark.ico {
+                    absolute_redirect off;
+                    return 302 /api/v2.0/branding/favicon?theme=dark;
+                }
+                location = /apple-touch-icon.png {
+                    absolute_redirect off;
+                    return 302 /api/v2.0/branding/favicon;
                 }
                 # Deployment configuration and translations, unlike the hashed bundles
                 location ~ ^/([^/]+\.json$|i18n/) {

@@ -70,6 +70,7 @@ import (
 	_ "github.com/goharbor/harbor/src/pkg/accessory/model/subject"
 	"github.com/goharbor/harbor/src/pkg/audit"
 	_ "github.com/goharbor/harbor/src/pkg/auditext/event/config"
+	_ "github.com/goharbor/harbor/src/pkg/auditext/event/feature"
 	_ "github.com/goharbor/harbor/src/pkg/auditext/event/login"
 	_ "github.com/goharbor/harbor/src/pkg/auditext/event/member"
 	_ "github.com/goharbor/harbor/src/pkg/auditext/event/project"
@@ -145,6 +146,7 @@ func gracefulShutdown(closing, done chan struct{}, shutdowns ...func()) {
 }
 
 func main() {
+	lib.SetMemoryLimitFromCgroup()
 	// Start pprof server
 	lib.StartPprof()
 
@@ -292,7 +294,7 @@ func main() {
 
 	closing := make(chan struct{})
 	done := make(chan struct{})
-	go gracefulShutdown(closing, done, shutdownTracerProvider, stopSettingsSync, dao.ClosePool)
+	go gracefulShutdown(closing, done, append(shutdownHooks, shutdownTracerProvider, stopSettingsSync, dao.ClosePool)...)
 	// Start health checker for registries
 	go registry.Ctl.StartRegularHealthCheck(orm.Context(), closing, done)
 	// Init audit log

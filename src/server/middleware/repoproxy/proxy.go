@@ -325,15 +325,13 @@ func handleManifest(w http.ResponseWriter, r *http.Request, next http.Handler) e
 	if p.IsProxy() && config.Metric().Enabled {
 		metric.TotalProxyReq.WithLabelValues(p.Name, r.Method).Inc()
 	}
-	if !canProxy(r.Context(), p) {
+	reg, ok := proxyRegistry(r.Context(), p)
+	if !ok {
 		next.ServeHTTP(w, r)
 		return nil
 	}
-	remote, err := proxy.NewRemoteHelper(r.Context(), p.RegistryID, proxy.WithSpeed(p.ProxyCacheSpeed()))
-	if err != nil {
-		return err
-	}
-	useLocal, man, err := proxyCtl.UseLocalManifest(ctx, art, remote, p)
+	remote := proxy.NewLazyRemoteHelper(r.Context(), p.RegistryID, proxy.WithSpeed(p.ProxyCacheSpeed()))
+	useLocal, man, err := proxyCtl.UseLocalManifest(ctx, art, remote, p, reg.URL)
 	if err != nil {
 		return err
 	}
@@ -377,7 +375,7 @@ func handleManifest(w http.ResponseWriter, r *http.Request, next http.Handler) e
 		err = proxyManifestHead(ctx, w, proxyCtl, p, art, remote)
 	} else if r.Method == http.MethodGet {
 		log.Warningf("Artifact: %v:%v, digest:%v is not found in proxy cache, fetch it from remote repo", art.Repository, art.Tag, art.Digest)
-		err = proxyManifestGet(ctx, w, proxyCtl, p, art, remote)
+		err = proxyManifestGet(ctx, w, proxyCtl, p, reg.URL, art, remote)
 	}
 	if err != nil {
 		if errors.IsNotFoundErr(err) || errors.IsRateLimitError(err) {
@@ -389,8 +387,8 @@ func handleManifest(w http.ResponseWriter, r *http.Request, next http.Handler) e
 	return nil
 }
 
-func proxyManifestGet(ctx context.Context, w http.ResponseWriter, ctl proxy.Controller, _ *proModels.Project, art lib.ArtifactInfo, remote proxy.RemoteInterface) error {
-	man, err := ctl.ProxyManifest(ctx, art, remote)
+func proxyManifestGet(ctx context.Context, w http.ResponseWriter, ctl proxy.Controller, p *proModels.Project, upstream string, art lib.ArtifactInfo, remote proxy.RemoteInterface) error {
+	man, err := ctl.ProxyManifest(ctx, art, remote, p, upstream)
 	if err != nil {
 		return err
 	}
@@ -406,18 +404,24 @@ func proxyManifestGet(ctx context.Context, w http.ResponseWriter, ctl proxy.Cont
 }
 
 func canProxy(ctx context.Context, p *proModels.Project) bool {
+	_, ok := proxyRegistry(ctx, p)
+	return ok
+}
+
+// proxyRegistry returns the project's upstream registry and whether it can be proxied to.
+func proxyRegistry(ctx context.Context, p *proModels.Project) (*model.Registry, bool) {
 	if p.RegistryID < 1 {
-		return false
+		return nil, false
 	}
 	reg, err := registry.Ctl.Get(ctx, p.RegistryID)
 	if err != nil {
 		log.Errorf("failed to get registry, error:%v", err)
-		return false
+		return nil, false
 	}
 	if reg.Status != model.Healthy {
 		log.Errorf("current registry is unhealthy, regID:%v, Name:%v, Status: %v", reg.ID, reg.Name, reg.Status)
 	}
-	return reg.Status == model.Healthy
+	return reg, reg.Status == model.Healthy
 }
 
 func setHeaders(w http.ResponseWriter, size int64, mediaType string, dig string) {
@@ -590,6 +594,10 @@ func ProxyReferrerMiddleware() func(http.Handler) http.Handler {
 		log.Debug("current project is a harbor proxy cache project, will proxy the referrer API to the upstream")
 		remote, err := proxy.NewRemoteHelper(r.Context(), p.RegistryID, proxy.WithSpeed(p.ProxyCacheSpeed()))
 		if err != nil {
+			// NewRemoteHelper refuses unhealthy registries, so this is where the cached index is served
+			if serveCachedReferrers(ctx, w, referrerCacheKey(r.URL.RequestURI())) == nil {
+				return
+			}
 			log.Errorf("failed to proxy the referrer API to upstream, error %v, fallback to local registry", err)
 			next.ServeHTTP(w, r)
 			return
@@ -755,7 +763,8 @@ func proxyReferrerGet(r *http.Request, w http.ResponseWriter, art lib.ArtifactIn
 	if err != nil {
 		return err
 	}
-	key := referrerCacheKey(r.RequestURI)
+	// URL carries the default-project rewrite; RequestURI is the raw client path
+	key := referrerCacheKey(r.URL.RequestURI())
 	// if registry is unhealthy, try to get from cache
 	if reg.Status != model.Healthy {
 		return serveCachedReferrers(ctx, w, key)

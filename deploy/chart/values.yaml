@@ -1,5 +1,5 @@
 # ============================================================================
-# HARBOR NEXT HELM CHART - VALUES
+# 8GCR HELM CHART - VALUES
 # ============================================================================
 # This chart uses the `toEnvVars` pattern for configuration.
 # Any Harbor config option can be set via component config/secret sections
@@ -42,7 +42,7 @@ imageCredentials: {}
 
 # -- Global image settings
 image:
-  # -- Image source preset: `8gcr` (Harbor Next builds, default) or `upstream`
+  # -- Image source preset: `8gcr` (8gcr builds, default) or `upstream`
   # (docker.io/goharbor/*). Selects the registry + per-component repository for
   # every component. Per-component `image.registry`/`image.repository` override
   # it; `global.imageRegistry` overrides the registry on top. See the
@@ -127,10 +127,14 @@ proxy:
 
 # -- Outbound network policy for webhook and Slack notification targets
 network:
-  # -- Allow webhook and Slack notification targets on private, loopback, link-local and
-  # cloud-metadata addresses. These are rejected by default; enable only to deliver
-  # webhooks to a trusted internal endpoint.
-  allowPrivateNetworkAccess: false
+  webhookEgress:
+    # -- Destinations webhook and Slack notifications may reach. allow_all: no checks.
+    # block_restricted: private networks allowed; loopback, link-local and cloud metadata blocked.
+    # public_only: public addresses only. Empty means block_restricted.
+    policy: ""
+    # -- Destinations always allowed, whatever the policy: IPs, CIDRs, hostnames and "*.domain"
+    # suffixes. Allowlisted hostnames are trusted wherever DNS points them.
+    allowlist: []
 
 # ============================================================================
 # 2. EXPOSE / INGRESS / GATEWAY
@@ -231,9 +235,9 @@ ingress:
   enabled: true
   # -- Ingress class name
   className: ""
-  # -- Ingress annotations
-  annotations: {}
-    # nginx.ingress.kubernetes.io/proxy-body-size: "0"
+  # -- Ingress annotations. proxy-body-size "0" lifts the ingress-nginx upload limit; set it to null to drop it
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "0"
     # nginx.ingress.kubernetes.io/ssl-redirect: "true"
   # -- Ingress labels
   labels: {}
@@ -424,7 +428,7 @@ core:
     # preStop:
     #   exec:
     #     command: ["/bin/sh", "-c", "sleep 15"]
-  # -- Deployment strategy (empty = K8s default RollingUpdate)
+  # -- Deployment strategy. Unset renders RollingUpdate with maxSurge/maxUnavailable 25%; unset rollingUpdate keys default to 25%. `type: Recreate` must not set `rollingUpdate`. Releases from older charts: see Troubleshooting before switching to Recreate.
   # @default -- {}
   deploymentStrategy: {}
   #   type: RollingUpdate
@@ -467,7 +471,9 @@ core:
     # metrics: []   # raw HPAv2 metric specs (external / object / pods)
     # behavior: {}  # scaleUp / scaleDown stabilization windows
 
-  # -- Core resource requests and limits
+  # -- Core resource requests and limits. Core sets its Go soft memory limit
+  # (GOMEMLIMIT) to 90% of limits.memory at startup; set GOMEMLIMIT in
+  # core.extraEnv to override it.
   resources:
     requests:
       cpu: 100m
@@ -743,7 +749,7 @@ registry:
     # preStop:
     #   exec:
     #     command: ["/bin/sh", "-c", "sleep 15"]
-  # -- Deployment strategy (empty = K8s default RollingUpdate)
+  # -- Deployment strategy. Unset renders RollingUpdate with maxSurge/maxUnavailable 25%; unset rollingUpdate keys default to 25%. `type: Recreate` must not set `rollingUpdate`. Releases from older charts: see Troubleshooting before switching to Recreate.
   # @default -- {}
   deploymentStrategy: {}
 
@@ -971,7 +977,7 @@ portal:
     # preStop:
     #   exec:
     #     command: ["/bin/sh", "-c", "sleep 15"]
-  # -- Deployment strategy (empty = K8s default RollingUpdate)
+  # -- Deployment strategy. Unset renders RollingUpdate with maxSurge/maxUnavailable 25%; unset rollingUpdate keys default to 25%. `type: Recreate` must not set `rollingUpdate`. Releases from older charts: see Troubleshooting before switching to Recreate.
   # @default -- {}
   deploymentStrategy: {}
 
@@ -1194,7 +1200,7 @@ jobservice:
     # preStop:
     #   exec:
     #     command: ["/bin/sh", "-c", "sleep 15"]
-  # -- Deployment strategy (empty = K8s default RollingUpdate)
+  # -- Deployment strategy. Unset renders RollingUpdate with maxSurge/maxUnavailable 25%; unset rollingUpdate keys default to 25%. `type: Recreate` must not set `rollingUpdate`. Releases from older charts: see Troubleshooting before switching to Recreate.
   # @default -- {}
   deploymentStrategy: {}
 
@@ -1250,7 +1256,9 @@ jobservice:
     # metrics: []
     # behavior: {}
 
-  # -- Jobservice resource requests and limits
+  # -- Jobservice resource requests and limits. Jobservice sets its Go soft
+  # memory limit (GOMEMLIMIT) to 90% of limits.memory at startup; set
+  # GOMEMLIMIT in jobservice.extraEnv to override it.
   resources:
     requests:
       cpu: 100m
@@ -1391,7 +1399,7 @@ exporter:
     # preStop:
     #   exec:
     #     command: ["/bin/sh", "-c", "sleep 15"]
-  # -- Deployment strategy (empty = K8s default RollingUpdate)
+  # -- Deployment strategy. Unset renders RollingUpdate with maxSurge/maxUnavailable 25%; unset rollingUpdate keys default to 25%. `type: Recreate` must not set `rollingUpdate`. Releases from older charts: see Troubleshooting before switching to Recreate.
   # @default -- {}
   deploymentStrategy: {}
 
@@ -1581,37 +1589,18 @@ postgresql:
   auth:
     # -- Database created at initialisation
     database: registry
-  # -- Runs pg_upgrade when the data is an older major, else exits at once.
-  # Keep its tag and PGDATA on the same major as `postgresql.image.tag`.
-  # @default -- pgautoupgrade 18, see values.yaml
+  image:
+    # -- PostgreSQL image tag. The data lives in `<major>/docker` on the volume.
+    tag: "19.0@sha256:bb6e70add742cd868fb62cb3b2f67d1dd2bdd2b65a521e778420748753687c60"
+  # -- Upgrades PostgreSQL 18 data in `18/docker` to 19 with pg_upgrade in link mode
+  # before PostgreSQL starts, and refuses older majors and layouts, which
+  # PostgreSQL 19 would otherwise skip and start empty. See docs/postgresql.md.
+  # @default -- pg_upgrade from 18, see values.yaml
   initContainers:
-    - name: pgautoupgrade
-      image: docker.io/pgautoupgrade/pgautoupgrade:18-trixie@sha256:45057d4974340c88a88c807e1a425f48e944cd78b1e01bd0951137153a3abf70
+    - name: pgdata-upgrade
+      image: docker.io/tianon/postgres-upgrade:18-to-19@sha256:39bd101fb28dd337c5760558b643089a82d508dc947836775662e2edf54461c3
       workingDir: /var/lib/postgresql
-      command: ["bash", "-c"]
-      # Moves a pre-18 layout (pgdata, or harbor-helm pgdata/pgNN) to PGDATA
-      # first, then rebuilds indexes once if the data came from another glibc
-      args:
-        - |
-          for d in pgdata pgdata/pg[0-9]*; do
-            if [ ! -e 18/docker ] && [ -s "$d/PG_VERSION" ]; then mkdir -p 18 && mv "$d" 18/docker || exit 1; fi
-          done
-          docker-entrypoint.sh postgres || exit 1
-          [ -s "$PGDATA/PG_VERSION" ] || exit 0
-          echo 'local all all trust' > /tmp/hba
-          pg_ctl -w -o "-c listen_addresses= -k /tmp -c hba_file=/tmp/hba" start || exit 1
-          q() { psql -h /tmp -U "${POSTGRES_USER:-postgres}" -d postgres -Atc "$1"; }
-          dbs=$(q "SELECT datname FROM pg_database WHERE datcollversion <> pg_database_collation_actual_version(oid)") || exit 1
-          if [ -n "$dbs" ]; then
-            reindexdb -h /tmp -U "${POSTGRES_USER:-postgres}" --all || exit 1
-            printf '%s\n' "$dbs" | while IFS= read -r d; do q "ALTER DATABASE \"${d//\"/\"\"}\" REFRESH COLLATION VERSION" || exit 1; done || exit 1
-          fi
-          pg_ctl -w -m fast stop
-      env:
-        - name: PGDATA
-          value: /var/lib/postgresql/18/docker
-        - name: PGAUTO_ONESHOT
-          value: "yes"
+      command: ["sh", "/scripts/pg-upgrade.sh"]
       securityContext:
         allowPrivilegeEscalation: false
         runAsNonRoot: true
@@ -1622,6 +1611,16 @@ postgresql:
       volumeMounts:
         - name: data
           mountPath: /var/lib/postgresql
+        - name: pg-upgrade
+          mountPath: /scripts
+  # -- Volumes added to the PostgreSQL pod. `pg-upgrade` holds the
+  # `pgdata-upgrade` script from the chart's files/pg-upgrade.sh; keep it when
+  # you add your own.
+  # @default -- the pg-upgrade script, see values.yaml
+  extraVolumes:
+    - name: pg-upgrade
+      configMap:
+        name: postgresql-upgrade
 
 # --- Valkey (Redis-compatible) ---
 valkey:
@@ -1634,9 +1633,14 @@ valkey:
     enabled: false
     password: ""
   fullnameOverride: "valkey"
-  # -- Valkey persistence configuration
-  dataStorage:
+  # -- Valkey persistence configuration. Redis data is disposable, so it
+  # lives on an emptyDir by default.
+  persistence:
     enabled: false
+  # -- Valkey Deployment update strategy. Valkey chart 1.x defaults to
+  # Recreate, which only matters with a ReadWriteOnce volume; without
+  # persistence RollingUpdate keeps upgrades free of downtime.
+  deploymentStrategy: RollingUpdate
 
   podSecurityContext:
     fsGroup: 1000
@@ -1689,7 +1693,7 @@ externalRedis:
   # CA (self-hosted Redis, some on-prem managed offerings, custom certs
   # via cert-manager), set `existingCaSecret` to a Secret holding the
   # CA bundle. The chart mounts it on every Harbor component at
-  # `/etc/harbor/extra-ca` and sets `SSL_CERT_DIR` so Go's TLS adds it
+  # `/etc/harbor/ca` and sets `SSL_CERT_DIR` so Go's TLS adds it
   # to the system trust pool — so the same Secret also covers private
   # CAs used for S3 endpoints, OIDC, etc. Tracks upstream
   # goharbor/harbor-helm#549.
@@ -1753,7 +1757,7 @@ trivy:
     registry: ""
     # -- Repository override (path WITHOUT registry host); empty uses `image.source`
     repository: ""
-    # -- Trivy adapter image tag (defaults to appVersion)
+    # -- Trivy adapter image tag (defaults to the `image.source` pin, else appVersion)
     tag: ""
     # -- Pin by digest (sha256:...); used instead of tag when set
     digest: ""
@@ -1892,6 +1896,21 @@ trivy:
     # -- Annotations for PVC
     annotations: {}
 
+# Opt-in harbor-scanner-trivy subchart, passed through verbatim; wins over `trivy.enabled`.
+harbor-scanner-trivy:
+  # -- Deploy the Trivy adapter via the harbor-scanner-trivy subchart instead of the built-in `trivy.*` templates
+  enabled: false
+  # -- Kept apart from the built-in `<fullname>-trivy` so switching modes replaces the StatefulSet instead of patching its immutable selector
+  nameOverride: scanner-trivy
+  # -- Cannot inherit `externalRedis` or Valkey auth; set it for those setups
+  redis:
+    url: redis://valkey:6379/5
+  persistence:
+    enabled: false
+  trivy:
+    dbRepository: mirror.gcr.io/aquasec/trivy-db,ghcr.io/aquasecurity/trivy-db
+    javaDBRepository: mirror.gcr.io/aquasec/trivy-java-db,ghcr.io/aquasecurity/trivy-java-db
+
 # ============================================================================
 # 5. TLS CONFIGURATION
 # ============================================================================
@@ -1953,6 +1972,12 @@ metrics:
       grafana_dashboard: "1"
     # -- Annotations, e.g. grafana_folder for the sidecar folder annotation
     annotations: {}
+    # -- Also ship the Harbor Security Hub dashboard (dashboards/harbor-security-hub.json)
+    # in a second ConfigMap with the same namespace, labels and annotations. It needs the
+    # Infinity datasource plugin and a robot account with Security Hub read access, not Prometheus.
+    securityHub:
+      # -- Create the Security Hub dashboard ConfigMap
+      enabled: false
 
 # ============================================================================
 # 7. ESCAPE HATCHES

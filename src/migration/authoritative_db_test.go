@@ -21,19 +21,18 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/goharbor/harbor/src/common/models"
 	"github.com/goharbor/harbor/src/lib/dbpool"
+	"github.com/goharbor/harbor/src/testing/dbenv"
 )
 
 func TestAuthoritativeSchemaAgainstPostgreSQL(t *testing.T) {
 	ctx := context.Background()
-	cfg := authoritativeTestDatabaseConfig()
+	cfg := dbenv.PostgreSQLConfig()
 	adminPool, err := dbpool.New(ctx, cfg)
 	if err != nil {
 		t.Fatalf("create admin database pool: %v", err)
@@ -101,14 +100,14 @@ func TestAuthoritativeSchemaAgainstPostgreSQL(t *testing.T) {
 		"claim_rules",
 		"idx_claim_rules_lookup",
 		"idx_identity_providers_jwks_cache",
-		"multi_format_package",
-		"multi_format_version",
-		"multi_project_reference",
-		"idx_multi_format_package_proj_fmt",
-		"idx_multi_format_version_pkg",
-		"idx_multi_project_reference_multi",
-		"idx_multi_project_reference_sub",
+		"package_repo_package",
+		"package_repo_version",
+		"idx_package_repo_package_proj_fmt",
+		"idx_package_repo_version_pkg",
 		"policy_version",
+		"linked_project",
+		"idx_linked_project_project",
+		"idx_linked_project_linked",
 	}
 	for _, object := range objects {
 		var exists bool
@@ -118,6 +117,21 @@ func TestAuthoritativeSchemaAgainstPostgreSQL(t *testing.T) {
 		}
 		if !exists {
 			t.Errorf("authoritative schema object %q does not exist", object)
+		}
+	}
+	for signature, want := range map[string]bool{
+		"linked_project_lookup(bigint,bigint,bigint)":      true,
+		"linked_project_reach_count(bigint,bigint,bigint)": true,
+		"linked_project_lookup(bigint,bigint)":             false,
+		"linked_project_lookup(bigint,integer)":            false,
+	} {
+		var exists bool
+		if err := schemaPool.DB().QueryRowContext(ctx, "SELECT to_regprocedure($1) IS NOT NULL", signature).Scan(&exists); err != nil {
+			t.Errorf("look up %s: %v", signature, err)
+			continue
+		}
+		if exists != want {
+			t.Errorf("function %s exists = %v, want %v", signature, exists, want)
 		}
 	}
 
@@ -185,7 +199,7 @@ func TestAuthoritativeSchemaAgainstPostgreSQL(t *testing.T) {
 			"id", "name", "description", "issuer", "audience", "openid_config_url",
 			"offline_validation", "supported_algorithms", "claims_supported",
 			"jwks_uri", "jwks_keys", "jwks_cached_at", "jwks_expires_at",
-			"jwks_last_fetch_attempt", "project_id", "creation_time", "update_time",
+			"jwks_last_fetch_attempt", "project_id", "creation_time", "update_time", "ca_bundle",
 		},
 		"robot_identity_providers": {
 			"id", "identity_provider_id", "robot_id", "creation_time",
@@ -233,13 +247,114 @@ func TestAuthoritativeSchemaAgainstPostgreSQL(t *testing.T) {
 	}
 }
 
+// claim_rule_match fails closed on NULL issuer keys, empties on TRUNCATE, and a
+// re-apply leaves the claim_rules triggers in place instead of recreating them.
+func TestClaimRuleMatchFailsClosedAndKeepsTriggers(t *testing.T) {
+	ctx := context.Background()
+	cfg := dbenv.PostgreSQLConfig()
+	adminPool, err := dbpool.New(ctx, cfg)
+	if err != nil {
+		t.Fatalf("create admin database pool: %v", err)
+	}
+	t.Cleanup(adminPool.Close)
+
+	schemaName := fmt.Sprintf("harbor_next_claim_match_%d", time.Now().UnixNano())
+	if _, err := adminPool.DB().ExecContext(ctx, "CREATE SCHEMA "+schemaName); err != nil {
+		t.Fatalf("create test schema: %v", err)
+	}
+	t.Cleanup(func() {
+		if _, err := adminPool.DB().ExecContext(ctx, "DROP SCHEMA "+schemaName+" CASCADE"); err != nil {
+			t.Errorf("drop test schema: %v", err)
+		}
+	})
+
+	cfg.MaxOpenConns = 4
+	schemaPool, err := dbpool.New(ctx, cfg, func(poolCfg *pgxpool.Config) {
+		poolCfg.ConnConfig.RuntimeParams["search_path"] = schemaName
+	})
+	if err != nil {
+		t.Fatalf("create schema database pool: %v", err)
+	}
+	t.Cleanup(schemaPool.Close)
+	db := schemaPool.DB()
+
+	for _, statement := range []string{
+		"CREATE TABLE robot (id BIGSERIAL PRIMARY KEY)",
+		"CREATE TABLE audit_log_ext (id BIGSERIAL PRIMARY KEY)",
+		"CREATE TABLE project (project_id SERIAL PRIMARY KEY, name VARCHAR(255), deleted BOOLEAN NOT NULL DEFAULT false)",
+		"CREATE TABLE properties (id SERIAL PRIMARY KEY, k VARCHAR(64) NOT NULL UNIQUE, v VARCHAR(128) NOT NULL)",
+		"CREATE TABLE execution (id SERIAL PRIMARY KEY, revision INTEGER)",
+		"CREATE TABLE role_permission (id BIGSERIAL PRIMARY KEY, role_type VARCHAR(255), role_id BIGINT, permission_policy_id BIGINT)",
+		"CREATE TABLE permission_policy (id BIGSERIAL PRIMARY KEY, scope VARCHAR(255), resource VARCHAR(255), action VARCHAR(255), effect VARCHAR(255))",
+	} {
+		if _, err := db.ExecContext(ctx, statement); err != nil {
+			t.Fatalf("create legacy dependency: %v", err)
+		}
+	}
+
+	path := authoritativeTestSchemaPath()
+	triggers := func() string {
+		var oids string
+		if err := db.QueryRowContext(ctx, `SELECT string_agg(tgname || '=' || oid, ',' ORDER BY tgname)
+			FROM pg_trigger WHERE tgrelid = 'claim_rules'::regclass AND NOT tgisinternal`).Scan(&oids); err != nil {
+			t.Fatalf("list claim_rules triggers: %v", err)
+		}
+		return oids
+	}
+	if err := applyAuthoritativeSchema(ctx, sqlSchemaDB{db: db}, path); err != nil {
+		t.Fatalf("first applyAuthoritativeSchema(): %v", err)
+	}
+	first := triggers()
+	if err := applyAuthoritativeSchema(ctx, sqlSchemaDB{db: db}, path); err != nil {
+		t.Fatalf("second applyAuthoritativeSchema(): %v", err)
+	}
+	if second := triggers(); second != first {
+		t.Errorf("re-apply recreated triggers: %s, then %s", first, second)
+	}
+
+	for _, statement := range []string{
+		"INSERT INTO robot (id) VALUES (7)",
+		"INSERT INTO identity_providers (name, issuer) VALUES ('ci', 'https://issuer.example')",
+		"INSERT INTO robot_identity_providers (identity_provider_id, robot_id) SELECT id, 7 FROM identity_providers",
+		"INSERT INTO claim_rules (identity_provider_id, claim_path, value) SELECT id, 'aud', 'harbor' FROM identity_providers",
+		"INSERT INTO claim_rules (identity_provider_id, robot_id, claim_path, value) SELECT id, 7, 'repo', 'a' FROM identity_providers",
+	} {
+		if _, err := db.ExecContext(ctx, statement); err != nil {
+			t.Fatalf("seed claim rules: %v", err)
+		}
+	}
+
+	match := func(issuerKeys string) (missing *string, robot *int64) {
+		if err := db.QueryRowContext(ctx, `SELECT missing_claim_path, matched_robot_id
+			FROM claim_rule_match_robot((SELECT id FROM identity_providers), `+issuerKeys+`, ARRAY[claim_rule_key('repo', 'a')])`).Scan(&missing, &robot); err != nil {
+			t.Fatalf("claim_rule_match_robot(%s): %v", issuerKeys, err)
+		}
+		return missing, robot
+	}
+	for _, keys := range []string{"NULL", "'{}'::text[]", "ARRAY[NULL]::text[]", "ARRAY['x', NULL]"} {
+		if missing, _ := match(keys); missing == nil || *missing != "aud" {
+			t.Errorf("issuer keys %s: missing claim = %v, want aud", keys, missing)
+		}
+	}
+	if missing, robot := match("ARRAY[claim_rule_key('aud', 'harbor')]"); missing != nil || robot == nil || *robot != 7 {
+		t.Errorf("all claims present: missing = %v, robot = %v, want nil, 7", missing, robot)
+	}
+
+	if _, err := db.ExecContext(ctx, "TRUNCATE claim_rules"); err != nil {
+		t.Fatalf("truncate claim_rules: %v", err)
+	}
+	if _, robot := match("ARRAY[claim_rule_key('aud', 'harbor')]"); robot != nil {
+		t.Errorf("after TRUNCATE robot %d still matches", *robot)
+	}
+}
+
 // The revision guard resolves the execution table through search_path rather
 // than current_schema(). This puts execution in a schema that is NOT first in
 // search_path, which is where the original guard read false and skipped the
 // widening in silence.
 func TestExecutionRevisionGuardResolvesThroughSearchPath(t *testing.T) {
 	ctx := context.Background()
-	cfg := authoritativeTestDatabaseConfig()
+	cfg := dbenv.PostgreSQLConfig()
 	adminPool, err := dbpool.New(ctx, cfg)
 	if err != nil {
 		t.Fatalf("create admin database pool: %v", err)
@@ -328,7 +443,7 @@ func TestExecutionRevisionGuardResolvesThroughSearchPath(t *testing.T) {
 // than sending ALTER TABLE at an index, which would abort the whole file.
 func TestExecutionRevisionGuardIgnoresNonTableRelations(t *testing.T) {
 	ctx := context.Background()
-	cfg := authoritativeTestDatabaseConfig()
+	cfg := dbenv.PostgreSQLConfig()
 	adminPool, err := dbpool.New(ctx, cfg)
 	if err != nil {
 		t.Fatalf("create admin database pool: %v", err)
@@ -382,7 +497,7 @@ func TestExecutionRevisionGuardIgnoresNonTableRelations(t *testing.T) {
 // constraint, and the repeat must leave both as they are.
 func TestIdentityProvidersAudienceReconcilesLegacyTable(t *testing.T) {
 	ctx := context.Background()
-	cfg := authoritativeTestDatabaseConfig()
+	cfg := dbenv.PostgreSQLConfig()
 	adminPool, err := dbpool.New(ctx, cfg)
 	if err != nil {
 		t.Fatalf("create admin database pool: %v", err)
@@ -487,18 +602,20 @@ func TestIdentityProvidersAudienceReconcilesLegacyTable(t *testing.T) {
 			t.Fatalf("applyAuthoritativeSchema() pass %d: %v", pass, err)
 		}
 
-		var dataType, isNullable, columnDefault string
-		if err := schemaPool.DB().QueryRowContext(ctx, `
-			SELECT data_type, is_nullable, COALESCE(column_default, '')
-			FROM information_schema.columns
-			WHERE table_schema = current_schema()
-			  AND table_name = 'identity_providers'
-			  AND column_name = 'audience'`).Scan(&dataType, &isNullable, &columnDefault); err != nil {
-			t.Fatalf("pass %d: look up identity_providers.audience: %v", pass, err)
-		}
-		if dataType != "text" || isNullable != "NO" || columnDefault != "''::text" {
-			t.Errorf("pass %d: identity_providers.audience is %s nullable=%s default=%s, want text NOT NULL DEFAULT ''",
-				pass, dataType, isNullable, columnDefault)
+		for _, column := range []string{"audience", "ca_bundle"} {
+			var dataType, isNullable, columnDefault string
+			if err := schemaPool.DB().QueryRowContext(ctx, `
+				SELECT data_type, is_nullable, COALESCE(column_default, '')
+				FROM information_schema.columns
+				WHERE table_schema = current_schema()
+				  AND table_name = 'identity_providers'
+				  AND column_name = $1`, column).Scan(&dataType, &isNullable, &columnDefault); err != nil {
+				t.Fatalf("pass %d: look up identity_providers.%s: %v", pass, column, err)
+			}
+			if dataType != "text" || isNullable != "NO" || columnDefault != "''::text" {
+				t.Errorf("pass %d: identity_providers.%s is %s nullable=%s default=%s, want text NOT NULL DEFAULT ''",
+					pass, column, dataType, isNullable, columnDefault)
+			}
 		}
 
 		var constraintExists bool
@@ -586,20 +703,141 @@ func TestIdentityProvidersAudienceReconcilesLegacyTable(t *testing.T) {
 	}
 }
 
-func authoritativeTestDatabaseConfig() *models.PostGreSQL {
-	port := 5432
-	if value := os.Getenv("POSTGRESQL_PORT"); value != "" {
-		if configuredPort, err := strconv.Atoi(value); err == nil {
-			port = configuredPort
+// The cleanup block drops every project group row and leaves the Linked
+// Projects (linked-project) grants alone.
+func TestProjectGroupCleanupKeepsLinkedProjects(t *testing.T) {
+	ctx := context.Background()
+	cfg := dbenv.PostgreSQLConfig()
+	adminPool, err := dbpool.New(ctx, cfg)
+	if err != nil {
+		t.Fatalf("create admin database pool: %v", err)
+	}
+	t.Cleanup(adminPool.Close)
+
+	schemaName := fmt.Sprintf("harbor_next_project_group_%d", time.Now().UnixNano())
+	if _, err := adminPool.DB().ExecContext(ctx, "CREATE SCHEMA "+schemaName); err != nil {
+		t.Fatalf("create test schema: %v", err)
+	}
+	t.Cleanup(func() {
+		if _, err := adminPool.DB().ExecContext(ctx, "DROP SCHEMA "+schemaName+" CASCADE"); err != nil {
+			t.Errorf("drop test schema: %v", err)
+		}
+	})
+
+	cfg.MaxOpenConns = 4
+	schemaPool, err := dbpool.New(ctx, cfg, func(poolCfg *pgxpool.Config) {
+		poolCfg.ConnConfig.RuntimeParams["search_path"] = schemaName
+	})
+	if err != nil {
+		t.Fatalf("create schema database pool: %v", err)
+	}
+	t.Cleanup(schemaPool.Close)
+	db := schemaPool.DB()
+
+	// permission tables with the constraints of 0050_2.2.0_schema.up.sql
+	for _, statement := range []string{
+		"CREATE TABLE robot (id BIGSERIAL PRIMARY KEY)",
+		"CREATE TABLE audit_log_ext (id BIGSERIAL PRIMARY KEY)",
+		"CREATE TABLE project (project_id SERIAL PRIMARY KEY, owner_id INTEGER, name VARCHAR(255), deleted BOOLEAN NOT NULL DEFAULT false)",
+		"CREATE TABLE properties (id SERIAL PRIMARY KEY, k VARCHAR(64) NOT NULL UNIQUE, v VARCHAR(128) NOT NULL)",
+		"CREATE TABLE execution (id SERIAL PRIMARY KEY, revision INTEGER)",
+		"CREATE TABLE project_metadata (id SERIAL PRIMARY KEY, project_id INT NOT NULL, name VARCHAR(255) NOT NULL, value VARCHAR(255), UNIQUE (project_id, name))",
+		`CREATE TABLE role_permission (id BIGSERIAL PRIMARY KEY, role_type VARCHAR(255) NOT NULL, role_id BIGINT NOT NULL,
+			permission_policy_id BIGINT NOT NULL, creation_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+			CONSTRAINT unique_role_permission UNIQUE (role_type, role_id, permission_policy_id))`,
+		`CREATE TABLE permission_policy (id BIGSERIAL PRIMARY KEY, scope VARCHAR(255) NOT NULL, resource VARCHAR(255),
+			action VARCHAR(255), effect VARCHAR(255), creation_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+			CONSTRAINT unique_rbac_policy UNIQUE (scope, resource, action, effect))`,
+		"CREATE TABLE multi_project_reference (id BIGSERIAL PRIMARY KEY, multi_project_id BIGINT, sub_project_id BIGINT)",
+		"INSERT INTO multi_project_reference (multi_project_id, sub_project_id) VALUES (1, 2)",
+		"INSERT INTO properties (k, v) VALUES ('enable_commercial_multi_format_artifacts', 'true')",
+		`INSERT INTO project_metadata (project_id, name, value) VALUES
+			(1, 'multi_project', 'true'), (1, 'public', 'false'), (2, 'composite_project', 'true'),
+			(3, 'multi_project', 'true'), (3, 'composite_project', 'true'),
+			(4, 'is_project_group', 'true'), (4, 'multi_project', 'true')`,
+		`INSERT INTO permission_policy (id, scope, resource, action, effect) VALUES
+			(1, '/project/*', 'sub-project', 'list', 'allow'),
+			(2, '/project/*', 'sub-project', 'create', 'allow'),
+			(3, '/project/*', 'linked-project', 'create', 'allow'),
+			(4, '/project/2', 'linked-project', 'read', ''),
+			(5, '/project/9', 'sub-project', 'list', NULL),
+			(6, '/project/9', 'sub-project', 'list', NULL),
+			(7, '/project/9', 'linked-project', 'list', NULL),
+			(8, '/project/9', 'grouped-project', 'list', NULL),
+			(9, '/project/1', 'repository', 'pull', 'allow')`,
+		`INSERT INTO role_permission (role_type, role_id, permission_policy_id) VALUES
+			('project-role', 1, 1), ('project-role', 1, 2), ('project-role', 1, 3),
+			('project-role', 6, 4), ('robotaccount', 10, 2), ('robotaccount', 10, 9),
+			('robotaccount', 30, 5), ('robotaccount', 30, 6), ('robotaccount', 30, 7), ('project-role', 31, 5)`,
+	} {
+		if _, err := db.ExecContext(ctx, statement); err != nil {
+			t.Fatalf("prepare old rows: %v", err)
 		}
 	}
-	return &models.PostGreSQL{
-		Host:     environmentOr("POSTGRESQL_HOST", "localhost"),
-		Port:     port,
-		Username: environmentOr("POSTGRESQL_USR", environmentOr("POSTGRESQL_USERNAME", "postgres")),
-		Password: environmentOr("POSTGRESQL_PWD", environmentOr("POSTGRESQL_PASSWORD", "root123")),
-		Database: environmentOr("POSTGRESQL_DATABASE", "registry"),
-		SSLMode:  "disable",
+
+	path := authoritativeTestSchemaPath()
+	for pass := 1; pass <= 2; pass++ {
+		if err := applyAuthoritativeSchema(ctx, sqlSchemaDB{db: db}, path); err != nil {
+			t.Fatalf("pass %d: applyAuthoritativeSchema(): %v", pass, err)
+		}
+
+		var table *string
+		var groupKeys, groupPolicies, orphans int
+		if err := db.QueryRowContext(ctx, `SELECT
+			to_regclass('multi_project_reference')::text,
+			(SELECT count(*) FROM project_metadata WHERE name IN ('is_project_group', 'multi_project', 'composite_project')),
+			(SELECT count(*) FROM permission_policy WHERE resource IN ('grouped-project', 'sub-project')),
+			(SELECT count(*) FROM role_permission rp LEFT JOIN permission_policy p ON p.id = rp.permission_policy_id WHERE p.id IS NULL)`,
+		).Scan(&table, &groupKeys, &groupPolicies, &orphans); err != nil {
+			t.Fatalf("pass %d: count group rows: %v", pass, err)
+		}
+		if table != nil || groupKeys != 0 || groupPolicies != 0 || orphans != 0 {
+			t.Fatalf("pass %d: table=%v group keys=%d group policies=%d orphan grants=%d, want nil, 0, 0, 0",
+				pass, table, groupKeys, groupPolicies, orphans)
+		}
+
+		var publicValue string
+		if err := db.QueryRowContext(ctx, "SELECT value FROM project_metadata WHERE project_id = 1 AND name = 'public'").Scan(&publicValue); err != nil || publicValue != "false" {
+			t.Fatalf("pass %d: project 1 public = %q (%v), want false", pass, publicValue, err)
+		}
+
+		var switches string
+		if err := db.QueryRowContext(ctx, "SELECT string_agg(k || '=' || v, ',' ORDER BY k) FROM properties WHERE k LIKE 'enable_commercial_%'").Scan(&switches); err != nil {
+			t.Fatalf("pass %d: read switches: %v", pass, err)
+		}
+		if switches != "enable_commercial_package_repositories=true" {
+			t.Fatalf("pass %d: switches = %q, want enable_commercial_package_repositories=true", pass, switches)
+		}
+		// a stale legacy key must not overwrite the migrated one on the next pass
+		if _, err := db.ExecContext(ctx, "INSERT INTO properties (k, v) VALUES ('enable_commercial_multi_format_artifacts', 'false')"); err != nil {
+			t.Fatalf("pass %d: reinsert legacy switch: %v", pass, err)
+		}
+
+		rows, err := db.QueryContext(ctx, `SELECT rp.role_type || ':' || rp.role_id || ' ' || p.scope || ' ' || p.resource || ':' || p.action
+			FROM role_permission rp JOIN permission_policy p ON p.id = rp.permission_policy_id ORDER BY 1`)
+		if err != nil {
+			t.Fatalf("pass %d: list grants: %v", pass, err)
+		}
+		var grants []string
+		for rows.Next() {
+			var grant string
+			if err := rows.Scan(&grant); err != nil {
+				t.Fatalf("pass %d: scan grant: %v", pass, err)
+			}
+			grants = append(grants, grant)
+		}
+		if err := rows.Close(); err != nil {
+			t.Fatalf("pass %d: close grants: %v", pass, err)
+		}
+		want := []string{
+			"project-role:1 /project/* linked-project:create",
+			"project-role:6 /project/2 linked-project:read",
+			"robotaccount:10 /project/1 repository:pull",
+			"robotaccount:30 /project/9 linked-project:list",
+		}
+		if fmt.Sprint(grants) != fmt.Sprint(want) {
+			t.Fatalf("pass %d: grants = %q, want %q", pass, grants, want)
+		}
 	}
 }
 
@@ -608,11 +846,4 @@ func authoritativeTestSchemaPath() string {
 		return filepath.Join(dir, authoritativeSchemaFile)
 	}
 	return filepath.Join("..", "..", "make", "migrations", "postgresql", authoritativeSchemaFile)
-}
-
-func environmentOr(key, fallback string) string {
-	if value := os.Getenv(key); value != "" {
-		return value
-	}
-	return fallback
 }

@@ -11,9 +11,9 @@ import { fileURLToPath } from 'node:url';
 // RELEASE_NOTES_PREVIEW_PR_NUMBER (rewrite a release PR's preview instead),
 // RELEASE_NOTES_COMPONENT, RELEASE_NOTES_DRY_RUN and RELEASE_NOTES_OUTPUT.
 
-const IMAGES = ['core', 'jobservice', 'registryctl', 'exporter', 'portal', 'registry', 'trivy-adapter'];
+const IMAGES = ['core', 'jobservice', 'registryctl', 'exporter', 'portal', 'registry'];
 const SERIES = 'taskfile/commercial-patches';
-const PATCHES_REMOTE = 'https://x-access-token@github.com/container-registry/8gcr';
+const PATCHES_REMOTE = 'https://x-access-token@github.com/container-registry/8gcr-ee';
 const FENCE = '```';
 const OIDC_ISSUER = '  --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \\';
 // The token stays in the environment: never in a URL, argument or Git config.
@@ -278,7 +278,7 @@ export function releaseEntries(changelog, tag) {
 }
 
 // Notes per commercial patch branch listed in the series. The Harbor branch
-// owns the ordered list; 8gcr only stores the branch commits. Nothing here
+// owns the ordered list; 8gcr-ee only stores the branch commits. Nothing here
 // reads a commit subject: under merge-sync every patch branch tip is a
 // "sync: merge ..." commit, never a feature name.
 function commercialNotes(tag, tmp, token) {
@@ -301,7 +301,8 @@ function commercialNotes(tag, tmp, token) {
     if (!succeeds('git', 'check-ref-format', '--branch', branch)) {
       throw new Failure(`Invalid commercial branch name in series: ${branch}`);
     }
-    run('git', ['-C', patches, 'fetch', '--depth=1', PATCHES_REMOTE, `${branch}:refs/remotes/origin/${branch}`], { extraEnv: gitEnv });
+    // Detached auto-maintenance rewrites the shallow file under the next fetch.
+    run('git', ['-C', patches, 'fetch', '--no-auto-maintenance', '--depth=1', PATCHES_REMOTE, `${branch}:refs/remotes/origin/${branch}`], { extraEnv: gitEnv });
     declared++;
     const changelog = tryOut('git', '-C', patches, 'cat-file', '-p', `refs/remotes/origin/${branch}:changelogs/${branch}.md`);
     let title = changelog ? (changelog.split('\n').find((entry) => entry.startsWith('# ')) ?? '').slice(2) : '';
@@ -320,8 +321,9 @@ function commercialNotes(tag, tmp, token) {
 function render(ctx) {
   const { tag, chartMode, registry, repo, branch } = ctx;
   const parts = [];
-  if (ctx.summary) {
-    parts.push(`${ctx.summary}\n`);
+  const appVersion = chartMode ? chartField(ctx.chartYaml, 'appVersion') : '';
+  if (appVersion) {
+    parts.push(lines(`Installs Harbor [${appVersion}](https://github.com/${repo}/releases/tag/${appVersion}) by default (chart \`appVersion\`).`, ''));
   }
   if (ctx.declared) {
     // The branch inventory once listed here carried commit subjects, which
@@ -352,13 +354,11 @@ function render(ctx) {
         '',
       ));
     }
-    parts.push(lines('---', ''));
+    if (!chartMode) {
+      parts.push(lines('---', ''));
+    }
   }
   if (chartMode) {
-    const appVersion = chartField(ctx.chartYaml, 'appVersion');
-    if (appVersion) {
-      parts.push(lines(`Default Harbor image tags follow the chart appVersion: \`${appVersion}\`.`));
-    }
     return parts.join('');
   }
   parts.push(lines(
@@ -370,7 +370,7 @@ function render(ctx) {
     '|-------|-----------|',
   ));
   for (const image of IMAGES) {
-    const name = image === 'trivy-adapter' ? image : `harbor-${image}`;
+    const name = `harbor-${image}`;
     parts.push(lines(`| \`${name}\` | \`${registry}/${name}:${tag}\` |`));
   }
   parts.push(lines(
@@ -417,7 +417,7 @@ async function main() {
     node('extract-changelog-release.mjs', file('CHANGELOG.md'), version, file('release-source.md'));
     writeFileSync(file('generated-notes.md'), await generatedNotes(tag, version, chartMode, previewPr, repo));
     node('format-release-notes.mjs', file('release-source.md'), file('generated-notes.md'), file('formatted-notes.md'), file('contributors.md'));
-    node('extract-pr-summary.mjs', file('formatted-notes.md'), repo, file('summary.md'));
+    node('release-notes.mjs', 'inline', file('formatted-notes.md'), repo, 'container-registry/harbor-next');
 
     const branch = await releaseBranch(tag, chartMode, previewPr, repo);
     if (!branch) {
@@ -434,10 +434,9 @@ async function main() {
       declared,
       commercial,
       chartYaml,
-      summary: optional('summary.md'),
       formatted: read(file('formatted-notes.md')),
       contributors: optional('contributors.md'),
-      chartName: chartField(chartYaml, 'name') || 'harbor-next',
+      chartName: chartField(chartYaml, 'name') || 'harbor',
       chartVersion: chartMode ? version : chartField(chartYaml, 'version'),
     });
     const notesPath = file('release-notes.md');

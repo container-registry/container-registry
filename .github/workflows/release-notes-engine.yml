@@ -32,7 +32,7 @@ on:
 
 # No permissions block, at either level, on purpose. This workflow's grant has
 # to differ per call site: the preview callers pass a release PR to rewrite and
-# grant pull-requests: write, the tag callers grant contents: write alone. One
+# grant pull-requests: write, the tag callers contents: write and pull-requests: read. One
 # fixed block here cannot serve both — it would ask the tag callers for a write
 # they deliberately withhold. A caller can only reduce what it hands a called
 # workflow, never raise it, so least privilege for this one is already settled
@@ -93,8 +93,8 @@ jobs:
           archive="gh_${version}_linux_${arch}.tar.gz"
           tool_dir="${RUNNER_TEMP}/gh-cli"
           mkdir -p "${tool_dir}/bin"
-          curl -fsSL "https://github.com/cli/cli/releases/download/v${version}/${archive}" -o "${tool_dir}/${archive}"
-          curl -fsSL "https://github.com/cli/cli/releases/download/v${version}/gh_${version}_checksums.txt" -o "${tool_dir}/gh_checksums.txt"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 "https://github.com/cli/cli/releases/download/v${version}/${archive}" -o "${tool_dir}/${archive}"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 "https://github.com/cli/cli/releases/download/v${version}/gh_${version}_checksums.txt" -o "${tool_dir}/gh_checksums.txt"
           (cd "${tool_dir}" && grep "  ${archive}$" gh_checksums.txt | sha256sum -c -)
           tar -xzf "${tool_dir}/${archive}" -C "${tool_dir}"
           install -m 0755 "${tool_dir}/gh_${version}_linux_${arch}/bin/gh" "${tool_dir}/bin/gh"
@@ -102,12 +102,12 @@ jobs:
 
       - name: Generate GitHub App token
         id: app-token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ vars.SYNC_APP_ID }}
           private-key: ${{ secrets.SYNC_APP_PRIVATE_KEY }}
           owner: container-registry
-          repositories: 8gcr
+          repositories: 8gcr-ee
           permission-contents: read
 
       - name: Recreate release notes
