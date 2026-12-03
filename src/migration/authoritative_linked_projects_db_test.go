@@ -20,6 +20,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -51,7 +52,16 @@ var projectGroupRows = []string{
 		(5, 6, 1), (5, 7, 2), (8, 2, 1)`,
 }
 
+// clearGateOverrides keeps an ambient Harbor environment out of the switch tests.
+func clearGateOverrides(t *testing.T) {
+	t.Helper()
+	t.Setenv("HARBOR_ENABLE_COMMERCIAL_LINKED_PROJECTS", "")
+	os.Unsetenv("HARBOR_ENABLE_COMMERCIAL_LINKED_PROJECTS")
+	t.Setenv("CONFIG_OVERWRITE_JSON", "")
+}
+
 func TestProjectGroupsCarryIntoLinkedProjects(t *testing.T) {
+	clearGateOverrides(t)
 	db := projectGroupSchema(t, "")
 	path := authoritativeTestSchemaPath()
 	want := []string{"1->3@1", "1->2@2", "5->2@1", "5->7@2"}
@@ -90,6 +100,7 @@ func TestProjectGroupsKeepTheLinkedProjectsSwitchAsSet(t *testing.T) {
 		{name: "config overwrite", env: "CONFIG_OVERWRITE_JSON", want: ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			clearGateOverrides(t)
 			if tt.env != "" {
 				t.Setenv(tt.env, "false")
 			}
@@ -102,6 +113,35 @@ func TestProjectGroupsKeepTheLinkedProjectsSwitchAsSet(t *testing.T) {
 			}
 			if got := gateValue(t, db); got != tt.want {
 				t.Fatalf("enable_commercial_linked_projects = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// A project that already links a group keeps its own lookup within the limits:
+// with 10 -> 1 and linked_projects_max_lookup = 3, group 1 may copy only one link.
+func TestProjectGroupsRespectLimitsOfProjectsReachingTheGroup(t *testing.T) {
+	for _, tt := range []struct {
+		name, setting string
+		want          []string
+	}{
+		{name: "lookup", setting: "linked_projects_max_lookup", want: []string{"1->3@1", "5->2@1", "5->7@2", "10->1@1"}},
+		// depth 1 from 10 holds only group 1, so group 1 copies nothing
+		{name: "depth", setting: "linked_projects_max_depth", want: []string{"5->2@1", "5->7@2", "10->1@1"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			clearGateOverrides(t)
+			db := projectGroupSchema(t, "")
+			if tt.setting == "linked_projects_max_depth" {
+				mustExec(t, db, "UPDATE properties SET v = '25' WHERE k = 'linked_projects_max_lookup'")
+				mustExec(t, db, "INSERT INTO properties (k, v) VALUES ('linked_projects_max_depth', '1')")
+			}
+			mustExec(t, db, "INSERT INTO linked_project (project_id, linked_project_id, rank) VALUES (10, 1, 1)")
+			if err := applyAuthoritativeSchema(context.Background(), sqlSchemaDB{db: db}, authoritativeTestSchemaPath()); err != nil {
+				t.Fatalf("applyAuthoritativeSchema(): %v", err)
+			}
+			if got := linkRows(t, db); !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("links = %v, want %v", got, tt.want)
 			}
 		})
 	}
