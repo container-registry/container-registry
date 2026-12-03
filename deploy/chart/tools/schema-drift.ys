@@ -32,9 +32,9 @@ applied =: atom({})
 stale-cands =: atom([])
 
 # values subtrees that are open by design but not marked so in the schema
-# (valkey is a subchart boundary — upstream accepts dozens of keys the
-# schema deliberately does not document)
-open-by-config =:: ['.valkey']
+# (valkey, postgresql and harbor-scanner-trivy are subchart boundaries — upstream accepts dozens
+# of keys the schema deliberately does not document)
+open-by-config =:: ['.valkey', '.postgresql', '.harbor-scanner-trivy']
 
 # stale-property origin PREFIXES that are intentional documentation of
 # optional / mutually-exclusive keys (commented out in values.yaml by
@@ -53,6 +53,8 @@ stale-exempt =::
    targetMemoryUtilizationPercentage"
 - '#/$defs/harborComponent/properties/autoscaling/properties/metrics'
 - '#/$defs/harborComponent/properties/autoscaling/properties/behavior'
+# removed value, kept so harbor.validateValues can fail with a migration hint
+- '#/properties/network/properties/allowPrivateNetworkAccess'
 
 defn main(values-file='values.yaml' schema-file='values.schema.json' mode=''):
   vals =: values-file:read:yaml/load

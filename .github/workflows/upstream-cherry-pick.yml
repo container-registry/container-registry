@@ -21,7 +21,7 @@ jobs:
   upstream-cherry-pick:
     name: Open upstream cherry-pick PRs
     # Forks may use the manual dry-run, but must not run the canonical schedule.
-    if: github.event_name != 'schedule' || github.repository == 'container-registry/harbor-next'
+    if: github.event_name != 'schedule' || github.repository == 'container-registry/container-registry'
     runs-on: ubuntu-26.04
     permissions:
       # pushes the cherry-pick branches
@@ -41,7 +41,7 @@ jobs:
       - name: Install dependencies
         run: |
           if ! command -v gh >/dev/null 2>&1; then
-            curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+            curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 https://cli.github.com/packages/githubcli-archive-keyring.gpg \
               | sudo dd of=/usr/share/keyrings/githubcli-archive-keyring.gpg
             sudo chmod go+r /usr/share/keyrings/githubcli-archive-keyring.gpg
             echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \

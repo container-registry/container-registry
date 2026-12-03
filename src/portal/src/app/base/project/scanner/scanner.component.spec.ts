@@ -17,9 +17,11 @@ import { TranslateService } from '@ngx-translate/core';
 import { MessageHandlerService } from '../../../shared/services/message-handler.service';
 import { ScannerComponent } from './scanner.component';
 import { SharedTestingModule } from '../../../shared/shared.module';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
+import { CommonRoutes } from '../../../shared/entities/shared.const';
 import { Scanner } from '../../left-side-nav/interrogation-services/scanner/scanner';
 import { ErrorHandler } from '../../../shared/units/error-handler';
+import { UserPermissionService } from '../../../shared/services';
 import { ProjectService } from '../../../../../ng-swagger-gen/services/project.service';
 import { HttpHeaders, HttpResponse } from '@angular/common/http';
 import { Registry } from '../../../../../ng-swagger-gen/models/registry';
@@ -79,7 +81,12 @@ describe('ScannerComponent', () => {
             },
         },
     };
+    let canReadScanner = true;
+    const fakedPermissionService = {
+        getPermission: () => of(canReadScanner),
+    };
     beforeEach(() => {
+        canReadScanner = true;
         TestBed.configureTestingModule({
             imports: [SharedTestingModule],
             declarations: [ScannerComponent],
@@ -89,6 +96,10 @@ describe('ScannerComponent', () => {
                 ErrorHandler,
                 { provide: ActivatedRoute, useValue: fakedRoute },
                 { provide: ProjectService, useValue: fakedProjectService },
+                {
+                    provide: UserPermissionService,
+                    useValue: fakedPermissionService,
+                },
             ],
         }).compileComponents();
     });
@@ -121,5 +132,31 @@ describe('ScannerComponent', () => {
         saveButton.click();
         fixture.detectChanges();
         expect(component.opened).toBeFalsy();
+    });
+    describe('permission-based redirect', () => {
+        let navigate: jasmine.Spy;
+        let init: jasmine.Spy;
+        beforeEach(() => {
+            navigate = spyOn(TestBed.inject(Router), 'navigate');
+            init = spyOn(component, 'init');
+            (component.getPermission as jasmine.Spy).calls.reset();
+        });
+
+        it('redirects members without scanner:read and skips loading', () => {
+            canReadScanner = false;
+            component.ngOnInit();
+            expect(navigate).toHaveBeenCalledWith([
+                CommonRoutes.HARBOR_DEFAULT,
+            ]);
+            expect(component.getPermission).not.toHaveBeenCalled();
+            expect(init).not.toHaveBeenCalled();
+        });
+
+        it('keeps members whose role grants scanner:read', () => {
+            component.ngOnInit();
+            expect(navigate).not.toHaveBeenCalled();
+            expect(component.getPermission).toHaveBeenCalled();
+            expect(init).toHaveBeenCalled();
+        });
     });
 });

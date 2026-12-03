@@ -18,6 +18,8 @@ import { SessionService } from '../../../shared/services/session.service';
 import { of } from 'rxjs';
 import { ProjectConfigComponent } from './project-config.component';
 import { SharedTestingModule } from '../../../shared/shared.module';
+import { CommonRoutes } from '../../../shared/entities/shared.const';
+import { UserPermissionService } from '../../../shared/services';
 
 describe('ProjectConfigComponent', () => {
     let component: ProjectConfigComponent;
@@ -28,8 +30,13 @@ describe('ProjectConfigComponent', () => {
         },
     };
     let fakeRouter = null;
+    let canReadConfiguration = true;
+    const fakePermissionService = {
+        getPermission: () => of(canReadConfiguration),
+    };
 
     beforeEach(() => {
+        canReadConfiguration = true;
         TestBed.configureTestingModule({
             declarations: [ProjectConfigComponent],
             schemas: [CUSTOM_ELEMENTS_SCHEMA],
@@ -59,6 +66,10 @@ describe('ProjectConfigComponent', () => {
                 },
                 { provide: Router, useValue: fakeRouter },
                 { provide: SessionService, useValue: fakeSessionService },
+                {
+                    provide: UserPermissionService,
+                    useValue: fakePermissionService,
+                },
             ],
         }).compileComponents();
     });
@@ -71,5 +82,26 @@ describe('ProjectConfigComponent', () => {
 
     it('should create', () => {
         expect(component).toBeTruthy();
+    });
+
+    describe('permission-based redirect', () => {
+        let navigate: jasmine.Spy;
+        beforeEach(() => {
+            navigate = jasmine.createSpy('navigate');
+            (component as any).router = { navigate };
+        });
+
+        it('redirects members without configuration:read', () => {
+            canReadConfiguration = false;
+            component.ngOnInit();
+            expect(navigate).toHaveBeenCalledWith([
+                CommonRoutes.HARBOR_DEFAULT,
+            ]);
+        });
+
+        it('keeps members whose role grants configuration:read', () => {
+            component.ngOnInit();
+            expect(navigate).not.toHaveBeenCalled();
+        });
     });
 });

@@ -16,7 +16,7 @@ Harbor has been installed!
 {{- end }}
 {{- else }}
    Harbor is not exposed externally. Use port-forwarding:
-   kubectl port-forward svc/{{ include "harbor.fullname" . }}-{{ if .Values.portal.enabled }}portal{{ else }}core{{ end }} 8080:80
+   kubectl port-forward svc/{{ include "harbor.fullname" . }}-{{ if .Values.portal.enabled }}portal 8080:80{{ else }}core 8080:{{ include "harbor.core.service.port" . }}{{ end }}
    Then access Harbor at: http://localhost:8080
 {{- end }}
 
@@ -52,10 +52,10 @@ Harbor has been installed!
 {{- if .Values.valkey.enabled }}
    - Valkey (Redis): {{ include "harbor.fullname" . }}-valkey-master
 {{- end }}
-{{- if .Values.trivy.enabled }}
-   - Trivy Scanner: {{ include "harbor.fullname" . }}-trivy
+{{- if eq (include "harbor.trivy.enabled" .) "true" }}
+   - Trivy Scanner: {{ include "harbor.trivy" . }}
 {{- end }}
 
 5. For more information:
    - Harbor documentation: https://goharbor.io/docs/
-   - Chart source: https://github.com/container-registry/harbor-next
+   - Chart source: https://github.com/container-registry/container-registry

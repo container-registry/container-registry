@@ -16,7 +16,7 @@
                 {{ 'PROJECT_CONFIG.PUBLIC_POLICY' | translate }}
             </clr-control-helper>
         </clr-checkbox-container>
-        <clr-checkbox-container *ngIf="hasChangeConfigRole" clrInline>
+        <clr-checkbox-container *ngIf="isSystemAdmin" clrInline>
             <label class="label-color-input">
                 {{ 'PROJECT.PROXY_CACHE' | translate }}
             </label>
@@ -24,7 +24,7 @@
                 <input
                     type="checkbox"
                     clrCheckbox
-                    [disabled]="!allowUpdateProxyCacheConfiguration"
+                    disabled
                     [(ngModel)]="projectPolicy.ProxyCacheEnabled"
                     name="project-proxy-cache-enabled" />
             </clr-checkbox-wrapper>
@@ -33,7 +33,7 @@
             </clr-control-helper>
         </clr-checkbox-container>
         <div
-            *ngIf="hasChangeConfigRole && projectPolicy.ProxyCacheEnabled"
+            *ngIf="isSystemAdmin && projectPolicy.ProxyCacheEnabled"
             class="clr-form-control mt-0 mb-2">
             <label class="clr-control-label"></label>
             <div class="clr-select-wrapper row-inline">
@@ -44,7 +44,7 @@
                     class="width-164 ml-1"
                     id="registry"
                     name="registry"
-                    [disabled]="!allowUpdateProxyCacheConfiguration"
+                    disabled
                     [(ngModel)]="projectPolicy.RegistryId">
                     <option class="display-none" value=""></option>
                     <option *ngFor="let r of registries" [value]="r.id">
@@ -122,7 +122,110 @@
                     </clr-control-error>
                 </div>
             </div>
+        </div>
+        <div
+            *ngIf="isSystemAdmin && projectPolicy.ProxyCacheEnabled"
+            class="clr-form-control mt-0 mb-2">
+            <label class="clr-control-label"></label>
+            <div class="row-inline" clrInline>
+                <label
+                    class="clr-control-label"
+                    for="proxy_cache_refresh_duration">
+                    {{ 'PROJECT.PROXY_CACHE_REFRESH_DURATION' | translate }}
+                    <clr-tooltip>
+                        <clr-icon
+                            clrTooltipTrigger
+                            shape="info-circle"
+                            size="24"></clr-icon>
+                        <clr-tooltip-content
+                            clrPosition="top-right"
+                            clrSize="lg"
+                            *clrIfOpen>
+                            <span>{{
+                                'PROJECT.PROXY_CACHE_REFRESH_DURATION_TOOLTIP'
+                                    | translate
+                            }}</span>
+                        </clr-tooltip-content>
+                    </clr-tooltip>
+                </label>
+                <div
+                    class="clr-control-container ml-1"
+                    [class.clr-error]="refreshDurationError">
+                    <input
+                        type="number"
+                        id="proxy_cache_refresh_duration"
+                        [(ngModel)]="projectPolicy.ProxyCacheRefreshDuration"
+                        name="proxy_cache_refresh_duration"
+                        [disabled]="!allowUpdateProxyCacheConfiguration"
+                        class="clr-input width-164 mr-10 clr-input-underline"
+                        autocomplete="off"
+                        (ngModelChange)="validateRefreshDuration()" />
+                    <clr-icon
+                        *ngIf="refreshDurationError"
+                        class="clr-validate-icon"
+                        shape="exclamation-circle"></clr-icon>
+                    <clr-control-error
+                        *ngIf="refreshDurationError"
+                        class="tooltip-content">
+                        {{
+                            'PROJECT.PROXY_CACHE_REFRESH_DURATION_TIP'
+                                | translate
+                        }}
+                    </clr-control-error>
+                </div>
+            </div>
             <div class="row-inline ml-2" clrInline>
+                <label
+                    class="clr-control-label"
+                    for="proxy_cache_miss_duration">
+                    {{ 'PROJECT.PROXY_CACHE_MISS_DURATION' | translate }}
+                    <clr-tooltip>
+                        <clr-icon
+                            clrTooltipTrigger
+                            shape="info-circle"
+                            size="24"></clr-icon>
+                        <clr-tooltip-content
+                            clrPosition="top-right"
+                            clrSize="lg"
+                            *clrIfOpen>
+                            <span>{{
+                                'PROJECT.PROXY_CACHE_MISS_DURATION_TOOLTIP'
+                                    | translate
+                            }}</span>
+                        </clr-tooltip-content>
+                    </clr-tooltip>
+                </label>
+                <div
+                    class="clr-control-container ml-1"
+                    [class.clr-error]="missDurationError">
+                    <input
+                        type="number"
+                        id="proxy_cache_miss_duration"
+                        [(ngModel)]="projectPolicy.ProxyCacheMissDuration"
+                        name="proxy_cache_miss_duration"
+                        [disabled]="!allowUpdateProxyCacheConfiguration"
+                        class="clr-input width-164 mr-10 clr-input-underline"
+                        autocomplete="off"
+                        (ngModelChange)="validateMissDuration()" />
+                    <clr-icon
+                        *ngIf="missDurationError"
+                        class="clr-validate-icon"
+                        shape="exclamation-circle"></clr-icon>
+                    <clr-control-error
+                        *ngIf="missDurationError"
+                        class="tooltip-content">
+                        {{
+                            'PROJECT.PROXY_CACHE_MISS_DURATION_TIP' | translate
+                        }}
+                    </clr-control-error>
+                </div>
+            </div>
+        </div>
+        <div
+            *ngIf="isSystemAdmin && projectPolicy.ProxyCacheEnabled"
+            class="clr-form-control mt-0 mb-2">
+            <label class="clr-control-label"></label>
+            <div class="row-inline" clrInline>
                 <label class="clr-control-label">
                     {{ 'PROJECT.REPOSITORY_FILTER' | translate }}
                     <clr-tooltip>
@@ -238,7 +341,7 @@
         </clr-checkbox-container>
         <div
             *ngIf="
-                !hasChangeConfigRole &&
+                !isSystemAdmin &&
                 isProxyCacheProject &&
                 projectPolicy.ProxyCacheFilterPattern
             "
@@ -330,7 +433,10 @@
                                     [(ngModel)]="
                                         projectPolicy.PreventVulImgSeverity
                                     "
-                                    [disabled]="!projectPolicy.PreventVulImg">
+                                    [disabled]="
+                                        !hasChangeConfigRole ||
+                                        !projectPolicy.PreventVulImg
+                                    ">
                                     <option
                                         *ngFor="let s of severityOptions"
                                         [ngValue]="s.severity">
@@ -551,6 +657,7 @@
                                     >{{ item.cve_id }}</a
                                 >
                                 <a
+                                    *ngIf="hasChangeConfigRole"
                                     class="float-lg-right"
                                     href="javascript:void(0)"
                                     (click)="deleteItem(i)">
@@ -639,8 +746,7 @@
             class="btn btn-outline"
             (click)="cancel()"
             [disabled]="
-                ((!isValid() || !hasChanges()) && !hasAllowlistChanged) ||
-                !hasChangeConfigRole
+                (!hasChanges() && !hasAllowlistChanged) || !hasChangeConfigRole
             ">
             {{ 'BUTTON.CANCEL' | translate }}
         </button>

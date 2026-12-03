@@ -6,10 +6,23 @@
   "baseBranchPatterns": [
     "main"
   ],
+  "ignorePaths": [
+    "**/node_modules/**",
+    "**/bower_components/**",
+    "**/vendor/**",
+    "**/examples/**",
+    "**/__tests__/**",
+    "**/test/**",
+    "**/tests/**",
+    "**/__fixtures__/**",
+    "**/testdata/**"
+  ],
   "timezone": "Etc/UTC",
   "minimumReleaseAge": "7 days",
-  "minimumReleaseAgeBehaviour": "timestamp-optional",
-  "dependencyDashboard": true,
+  "minimumReleaseAgeBehaviour": "timestamp-required",
+  "dependencyDashboard": {
+    "enabled": true
+  },
   "configMigration": true,
   "semanticCommits": "enabled",
   "semanticCommitType": "deps",
@@ -22,7 +35,8 @@
     "docker-compose",
     "dockerfile",
     "github-actions",
-    "gomod"
+    "gomod",
+    "helmv3"
   ],
   "vulnerabilityAlerts": {
     "labels": [
@@ -32,7 +46,18 @@
   },
   "packageRules": [
     {
-      "description": "Renovate's gomod artifact update runs `go get -t` before it tidies, and `./...` walks into src/server/v2.0/handler, which imports the swagger code that `task build:gen-apis` generates and .gitignore keeps out of the repo. That `go get` exits 1 and the update is abandoned, which is why gomod PRs used to arrive without a go.sum. Scope it to the trees that do not reach the generated packages, then let `go mod tidy -e` finish the job. Matches every update type, digests included.",
+      "description": "These OCI chart registries publish no release timestamps. Under timestamp-required a minimumReleaseAge would hold their updates forever, and timestamp-optional only lets them through with a dashboard warning on every run, so skip the age check for them. Every other dependency keeps the strict 7 days.",
+      "matchManagers": [
+        "helmv3"
+      ],
+      "matchPackageNames": [
+        "8gears.container-registry.com/8gcr/charts/harbor-scanner-trivy",
+        "ghcr.io/valkey-io/valkey-helm/valkey"
+      ],
+      "minimumReleaseAge": null
+    },
+    {
+      "description": "Renovate's gomod artifact update runs `go get -t` before it tidies, and any package that imports the swagger code `task build:gen-apis` generates (gitignored) makes that `go get` exit 1 and the update is abandoned without a go.sum. That rules out src/core, src/server, src/testing and src/pkg (pkg/auditext/event/config decodes into server/v2.0/models), so scope `go get` to the trees that stay clear of it and let `go mod tidy -e` get the branch through the artifact step. postUpgradeTasks then generates the swagger code and runs a plain `go mod tidy` over the whole module, so go.mod and go.sum end up exactly as the CI tidy check expects. The commands must match allowedCommands in .github/workflows/renovate.yml. Matches every update type, digests included.",
       "matchManagers": [
         "gomod"
       ],
@@ -46,9 +71,22 @@
         "./jobservice/...",
         "./lib/...",
         "./migration/...",
-        "./pkg/...",
         "./registryctl/..."
-      ]
+      ],
+      "postUpgradeTasks": {
+        "commands": [
+          "go run github.com/go-task/task/v3/cmd/task@v3.49.1 build:gen-apis",
+          "go -C src mod tidy"
+        ],
+        "fileFilters": [
+          "src/go.mod",
+          "src/go.sum"
+        ],
+        "executionMode": "branch",
+        "installTools": {
+          "golang": {}
+        }
+      }
     },
     {
       "description": "Update Go dependencies daily for non-major releases",
@@ -64,6 +102,34 @@
         "go",
         "security"
       ]
+    },
+    {
+      "description": "goharbor/work v0.5.1-patch is newer than v0.5.1 (the 2018 fork point) and carries the MAX_JOB_DURATION_SECONDS job status expiry, but semver sorts the -patch pre-release lower, so Renovate proposed v0.5.1 as an upgrade (#802). Never update it.",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchPackageNames": [
+        "github.com/goharbor/work"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "distribution v2.8.3, the last v2 release, forwards its deprecated reference package to github.com/distribution/reference and still calls SplitHostname, which v0.6.0 removed. src/go.mod replaces the module with v0.5.0; moving that replace to v0.6.0 breaks every package that imports docker/distribution (#1469). Drop this rule together with the replace once docker/distribution v2 is gone from the module graph.",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchPackageNames": [
+        "github.com/distribution/reference"
+      ],
+      "allowedVersions": "<0.6.0"
+    },
+    {
+      "description": "A Go module pinned to a -patch suffixed version is a fork carrying fixes on top of that release; semver ranks it below the plain tag, so any update Renovate proposes from it is a downgrade.",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchCurrentValue": "/-patch$/",
+      "enabled": false
     },
     {
       "description": "Update Go dependencies weekly for major releases, one PR per module: a Go major is usually a module-path rewrite plus an API migration, so grouping them produces a PR nobody can make green",
@@ -99,6 +165,20 @@
       "addLabels": [
         "versions"
       ]
+    },
+    {
+      "description": "Hold go-swagger below v0.34: newer releases drop the `comment` template func that tools/swagger/templates uses, so build:gen-apis fails",
+      "matchDepNames": [
+        "go-swagger/go-swagger"
+      ],
+      "allowedVersions": "<0.34.0"
+    },
+    {
+      "description": "Hold yamlscript below 0.3: 0.3.x no longer resolves yaml/load, which compose:check-env and helm:schema-check use",
+      "matchDepNames": [
+        "yaml/yamlscript"
+      ],
+      "allowedVersions": "<0.3.0"
     },
     {
       "description": "Update Taskfile version pins weekly for major releases",
@@ -163,8 +243,31 @@
         "/(^|/)versions\\.env$/"
       ],
       "matchStrings": [
-        "#\\s*renovate:\\s+datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)(?:\\s+versioning=(?<versioning>\\S+))?(?:\\s+extractVersion=(?<extractVersion>\\S+))?\\s*\\n[A-Z_]+=(?<currentValue>\\S+)"
+        "#\\s*renovate:\\s+datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)(?:\\s+versioning=(?<versioning>\\S+))?(?:\\s+extractVersion=(?<extractVersion>\\S+))?\\s*\\n[A-Z_]+=(?<currentValue>[^\\s@]+)(?:@(?<currentDigest>sha256:[a-f0-9]{64}))?"
       ]
+    },
+    {
+      "customType": "regex",
+      "description": "Update the built-in Trivy adapter image tag default in the chart image source map",
+      "managerFilePatterns": [
+        "/deploy/chart/templates/_helpers\\.tpl$/"
+      ],
+      "matchStrings": [
+        "#\\s*renovate:\\s+datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)(?:\\s+versioning=(?<versioning>\\S+))?\\s*\\n\\s*trivy:\\s*(?<currentValue>\\S+)"
+      ]
+    },
+    {
+      "customType": "regex",
+      "description": "Keep the compose Trivy adapter tag default on the same release as versions.env",
+      "managerFilePatterns": [
+        "/^deploy/compose/docker-compose\\.yaml$/",
+        "/^deploy/compose/\\.env\\.example$/"
+      ],
+      "matchStrings": [
+        "TRIVY_ADAPTER_TAG(?::-|=)(?<currentValue>v[^}\\s]+)"
+      ],
+      "datasourceTemplate": "github-tags",
+      "depNameTemplate": "container-registry/harbor-scanner-trivy"
     }
   ]
 }

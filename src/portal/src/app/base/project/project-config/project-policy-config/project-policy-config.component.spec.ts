@@ -14,7 +14,13 @@
 import { SystemInfoService } from '../../../../shared/services';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ConfirmationDialogComponent } from '../../../../shared/components/confirmation-dialog';
-import { ProjectPolicyConfigComponent } from './project-policy-config.component';
+import {
+    DEFAULT_PROXY_CACHE_MISS_MINUTES,
+    DEFAULT_PROXY_CACHE_REFRESH_MINUTES,
+    ProjectPolicy,
+    ProjectPolicyConfigComponent,
+    validProxyCacheDuration,
+} from './project-policy-config.component';
 import { ProjectService } from '../../../../shared/services';
 import { SystemCVEAllowlist, SystemInfo } from '../../../../shared/services';
 import { Project } from './project';
@@ -25,6 +31,8 @@ import { ErrorHandler } from '../../../../shared/units/error-handler';
 import { MessageHandlerService } from '../../../../shared/services/message-handler.service';
 import { SessionService } from '../../../../shared/services/session.service';
 import { Component, ViewChild } from '@angular/core';
+import { HttpHeaders, HttpResponse } from '@angular/common/http';
+import { RegistryService } from 'ng-swagger-gen/services';
 
 const mockSystemInfo: SystemInfo[] = [
     {
@@ -68,6 +76,7 @@ const mockProjectPolicies: Project[] | any[] = [
     },
     {
         project_id: 2,
+        registry_id: 3,
         owner_id: 1,
         name: 'test',
         creation_time: '2017-11-03T02:37:24Z',
@@ -93,9 +102,18 @@ const mockSystemAllowlist: SystemCVEAllowlist = {
     items: [],
     project_id: 0,
 };
+const mockRegistry = {
+    id: 3,
+    name: 'hub',
+    type: 'docker-hub',
+    url: 'https://hub.docker.com',
+};
 const projectService = {
     getProject() {
         return of(mockProjectPolicies[1]);
+    },
+    getProjectSummary(_projectId: number) {
+        return of({ registry: mockRegistry });
     },
 };
 
@@ -114,11 +132,21 @@ const userPermissionService = {
     },
 };
 
+let isSystemAdmin = false;
 const sessionService = {
     getCurrentUser() {
-        return of({
-            has_admin_role: true,
-        });
+        return { has_admin_role: isSystemAdmin };
+    },
+};
+
+const registryService = {
+    listRegistriesResponse() {
+        return of(
+            new HttpResponse({
+                headers: new HttpHeaders({ 'X-Total-Count': '1' }),
+                body: [mockRegistry],
+            })
+        );
     },
 };
 describe('ProjectPolicyConfigComponent', () => {
@@ -137,6 +165,7 @@ describe('ProjectPolicyConfigComponent', () => {
                 { provide: ProjectService, useValue: projectService },
                 { provide: SystemInfoService, useValue: systemInfoService },
                 { provide: SessionService, useValue: sessionService },
+                { provide: RegistryService, useValue: registryService },
                 {
                     provide: UserPermissionService,
                     useValue: userPermissionService,
@@ -145,6 +174,7 @@ describe('ProjectPolicyConfigComponent', () => {
         }).compileComponents();
     });
     beforeEach(() => {
+        isSystemAdmin = false;
         fixture = TestBed.createComponent(TestHostComponent);
         component = fixture.componentInstance;
         fixture.detectChanges();
@@ -209,6 +239,94 @@ describe('ProjectPolicyConfigComponent', () => {
         expect(component.projectPolicyConfigComponent.cveIds).toBeNull();
         expect(component.projectPolicyConfigComponent.showAddModal).toBeFalse();
     });
+    it('should hide proxy cache settings from a project admin', () => {
+        const list = spyOn(
+            registryService,
+            'listRegistriesResponse'
+        ).and.callThrough();
+        const summary = spyOn(
+            projectService,
+            'getProjectSummary'
+        ).and.callThrough();
+        fixture = TestBed.createComponent(TestHostComponent);
+        fixture.detectChanges();
+        const el: HTMLElement = fixture.nativeElement;
+
+        expect(list).not.toHaveBeenCalled();
+        expect(summary).not.toHaveBeenCalled();
+        expect(
+            el.querySelector('[name="project-proxy-cache-enabled"]')
+        ).toBeNull();
+        expect(el.querySelector('#registry')).toBeNull();
+        expect(el.querySelector('#bandwidth')).toBeNull();
+        expect(el.querySelector('#repositoryFilter')).toBeNull();
+    });
+    it('should show a read-only repository filter to a project admin', () => {
+        spyOn(projectService, 'getProject').and.returnValue(
+            of({
+                ...mockProjectPolicies[1],
+                metadata: {
+                    ...mockProjectPolicies[1].metadata,
+                    proxy_cache_filter_pattern: 'library/**',
+                },
+            })
+        );
+        fixture = TestBed.createComponent(TestHostComponent);
+        fixture.componentInstance.isProxyCacheProject = true;
+        fixture.detectChanges();
+        const filter: HTMLInputElement =
+            fixture.nativeElement.querySelector('input.width-492');
+
+        expect(filter.value).toBe('library/**');
+        expect(filter.disabled).toBeTrue();
+    });
+    it('should lock the proxy cache switch and endpoint for a system admin', async () => {
+        isSystemAdmin = true;
+        const list = spyOn(
+            registryService,
+            'listRegistriesResponse'
+        ).and.callThrough();
+        fixture = TestBed.createComponent(TestHostComponent);
+        fixture.detectChanges();
+        await fixture.whenStable();
+        fixture.detectChanges();
+        const el: HTMLElement = fixture.nativeElement;
+        const proxyCache: HTMLInputElement = el.querySelector(
+            '[name="project-proxy-cache-enabled"]'
+        );
+        const endpoint: HTMLSelectElement = el.querySelector('#registry');
+        const bandwidth: HTMLInputElement = el.querySelector('#bandwidth');
+
+        expect(list).toHaveBeenCalled();
+        expect(
+            fixture.componentInstance.projectPolicyConfigComponent.registries
+        ).toEqual([mockRegistry]);
+        expect(proxyCache.disabled).toBeTrue();
+        expect(endpoint.disabled).toBeTrue();
+        expect(bandwidth.disabled).toBeFalse();
+    });
+    it('should render read-only controls without configuration:update', async () => {
+        spyOn(userPermissionService, 'getPermission').and.returnValue(
+            of(false)
+        );
+        fixture = TestBed.createComponent(TestHostComponent);
+        fixture.detectChanges();
+        await fixture.whenStable();
+        const config = fixture.componentInstance.projectPolicyConfigComponent;
+        config.systemAllowlistOrProjectAllowlist = 'false';
+        config.projectAllowlist.items = [{ cve_id: 'CVE-2024-0001' }];
+        fixture.detectChanges();
+        await fixture.whenStable();
+        const el: HTMLElement = fixture.nativeElement;
+        const severity: HTMLSelectElement = el.querySelector('#severity');
+
+        expect(config.hasChangeConfigRole).toBeFalse();
+        expect(severity.disabled).toBeTrue();
+        expect(el.textContent).toContain('CVE-2024-0001');
+        expect(el.querySelector('clr-icon[shape="times-circle"]')).toBeNull();
+        config.deleteItem(0);
+        expect(config.projectAllowlist.items.length).toBe(1);
+    });
     it('should get hasChangeConfigRole', () => {
         expect(
             component.projectPolicyConfigComponent.hasChangeConfigRole
@@ -216,14 +334,54 @@ describe('ProjectPolicyConfigComponent', () => {
     });
 });
 
+describe('proxy cache durations', () => {
+    it('accepts -1 and positive minutes, rejects 0', () => {
+        expect(validProxyCacheDuration(-1, 1)).toBeTrue();
+        expect(validProxyCacheDuration(1440, 1, 525600)).toBeTrue();
+        expect(validProxyCacheDuration(525601, 1, 525600)).toBeFalse();
+        expect(validProxyCacheDuration(0, 1)).toBeFalse();
+        expect(validProxyCacheDuration(-2, 1)).toBeFalse();
+        expect(validProxyCacheDuration(1.5, 1)).toBeFalse();
+        expect(validProxyCacheDuration(null, 1)).toBeFalse();
+    });
+    it('bounds the miss duration to 5..30', () => {
+        expect(validProxyCacheDuration(-1, 5, 30)).toBeTrue();
+        expect(validProxyCacheDuration(5, 5, 30)).toBeTrue();
+        expect(validProxyCacheDuration(30, 5, 30)).toBeTrue();
+        expect(validProxyCacheDuration(4, 5, 30)).toBeFalse();
+        expect(validProxyCacheDuration(31, 5, 30)).toBeFalse();
+        expect(validProxyCacheDuration(0, 5, 30)).toBeFalse();
+    });
+    it('defaults unset durations and reads stored ones', () => {
+        const policy = new ProjectPolicy();
+        policy.initByProject({ metadata: {} } as Project);
+        expect(policy.ProxyCacheRefreshDuration).toBe(
+            DEFAULT_PROXY_CACHE_REFRESH_MINUTES
+        );
+        expect(policy.ProxyCacheMissDuration).toBe(
+            DEFAULT_PROXY_CACHE_MISS_MINUTES
+        );
+        policy.initByProject({
+            metadata: {
+                proxy_cache_refresh_duration: '-1',
+                proxy_cache_miss_duration: '30',
+            },
+        } as Project);
+        expect(policy.ProxyCacheRefreshDuration).toBe(-1);
+        expect(policy.ProxyCacheMissDuration).toBe(30);
+    });
+});
+
 // mock a TestHostComponent for ProjectPolicyConfigComponent
 @Component({
     template: ` <hbr-project-policy-config
         [projectName]="'testing'"
+        [isProxyCacheProject]="isProxyCacheProject"
         [projectId]="1">
     </hbr-project-policy-config>`,
 })
 class TestHostComponent {
+    isProxyCacheProject = false;
     @ViewChild(ProjectPolicyConfigComponent)
     projectPolicyConfigComponent: ProjectPolicyConfigComponent;
 }

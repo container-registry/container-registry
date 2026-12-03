@@ -44,7 +44,7 @@ jobs:
         uses: $/.github/actions/setup-task
 
       - name: Install Helm
-        uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           version: ${{ env.HELM_VERSION }}
 
@@ -63,7 +63,7 @@ jobs:
             *) echo "unsupported arch: ${arch}" >&2; exit 1 ;;
           esac
           mkdir -p "${RUNNER_TEMP}/bin"
-          curl -fsSL "https://github.com/norwoodj/helm-docs/releases/download/v${HELM_DOCS_VERSION}/helm-docs_${HELM_DOCS_VERSION}_Linux_${asset_arch}.tar.gz" \
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 "https://github.com/norwoodj/helm-docs/releases/download/v${HELM_DOCS_VERSION}/helm-docs_${HELM_DOCS_VERSION}_Linux_${asset_arch}.tar.gz" \
             | tar -xz -C "${RUNNER_TEMP}/bin" helm-docs
           echo "${RUNNER_TEMP}/bin" >> "$GITHUB_PATH"
 
@@ -76,7 +76,7 @@ jobs:
             *) echo "unsupported arch: ${arch}" >&2; exit 1 ;;
           esac
           mkdir -p "${RUNNER_TEMP}/ys"
-          curl -fsSL "https://github.com/yaml/yamlscript/releases/download/${YS_VERSION}/ys-${YS_VERSION}-linux-${asset_arch}.tar.xz" \
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 "https://github.com/yaml/yamlscript/releases/download/${YS_VERSION}/ys-${YS_VERSION}-linux-${asset_arch}.tar.xz" \
             -o "${RUNNER_TEMP}/ys.tar.xz"
           # Self-hosted runners may lack the xz binary; python stdlib lzma
           # decompresses without it.
@@ -87,7 +87,7 @@ jobs:
       - name: Install Node
         # For ajv-cli (schema strict compile) via npx — the taskfile
         # falls back to docker only when npx is absent.
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_IMAGE_VERSION }}
 
@@ -109,7 +109,7 @@ jobs:
 
           # chart-testing (+ its lint config and python deps)
           mkdir -p "${RUNNER_TEMP}/ct"
-          curl -fsSL "https://github.com/helm/chart-testing/releases/download/v${CT_VERSION}/chart-testing_${CT_VERSION}_linux_${goarch}.tar.gz" \
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 "https://github.com/helm/chart-testing/releases/download/v${CT_VERSION}/chart-testing_${CT_VERSION}_linux_${goarch}.tar.gz" \
             | tar -xz -C "${RUNNER_TEMP}/ct"
           mv "${RUNNER_TEMP}/ct/ct" "${bin}/ct"
           {
@@ -124,16 +124,16 @@ jobs:
           export PIP_BREAK_SYSTEM_PACKAGES=1
           python3 -m pip --version >/dev/null 2>&1 \
             || python3 -m ensurepip --user >/dev/null 2>&1 \
-            || { curl -fsSL https://bootstrap.pypa.io/get-pip.py | python3 - --user --quiet; }
+            || { curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 https://bootstrap.pypa.io/get-pip.py | python3 - --user --quiet; }
           python3 -m pip install --user --quiet yamale yamllint
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
           # Artifact Hub CLI
-          curl -fsSL "https://github.com/artifacthub/hub/releases/download/v${AH_VERSION}/ah_${AH_VERSION}_linux_${goarch}.tar.gz" \
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 "https://github.com/artifacthub/hub/releases/download/v${AH_VERSION}/ah_${AH_VERSION}_linux_${goarch}.tar.gz" \
             | tar -xz -C "${bin}" ah
 
           # trivy
-          curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-${trivy_arch}.tar.gz" \
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-${trivy_arch}.tar.gz" \
             | tar -xz -C "${bin}" trivy
 
           echo "${bin}" >> "$GITHUB_PATH"
@@ -198,3 +198,4 @@ jobs:
           helm dependency build "${work}/chart"
           helm package "${work}/chart" --version 0.0.0-ci --destination "${work}/dist"
           ls -l "${work}/dist"
+          test -f "${work}/dist/harbor-0.0.0-ci.tgz"

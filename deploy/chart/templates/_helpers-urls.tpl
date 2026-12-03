@@ -5,10 +5,11 @@ Internal URL helpers
 */}}
 
 {{/*
-Return the Core internal URL
+Return the Core internal URL. The port stays explicit: go-containerregistry
+reads a portless single-label host as a Docker Hub namespace (#790).
 */}}
 {{- define "harbor.core.url" -}}
-http://{{ include "harbor.fullname" . }}-core
+http://{{ include "harbor.fullname" . }}-core:{{ include "harbor.core.service.port" . }}
 {{- end }}
 
 {{/*
@@ -19,10 +20,10 @@ Container port
 {{- end }}
 
 {{/*
-Container port
+Core Service port (core.servicePort)
 */}}
 {{- define "harbor.core.service.port" -}}
-80
+{{- .Values.core.servicePort | default 80 -}}
 {{- end }}
 
 {{/* TOKEN_SERVICE_URL */}}
@@ -90,15 +91,25 @@ Registryctl container port
 8080
 {{- end }}
 
+{{/* The harbor-scanner-trivy subchart wins when both modes are enabled. TODO(2.17): drop built-in mode. */}}
+{{- define "harbor.trivy.builtin" -}}
+{{ and .Values.trivy.enabled (not (index .Values "harbor-scanner-trivy").enabled) }}
+{{- end }}
+
 {{/*
 Return the Trivy adapter URL (if enabled)
 */}}
 {{- define "harbor.trivy.url" -}}
-http://{{ include "harbor.fullname" . }}-trivy:8080
+{{- $sub := index .Values "harbor-scanner-trivy" -}}
+{{- if $sub.enabled -}}
+http://{{ include "harbor.trivy" . }}:{{ ($sub.service).port | default 8080 }}
+{{- else -}}
+http://{{ include "harbor.trivy" . }}:8080
+{{- end -}}
 {{- end }}
 
 {{- define "harbor.trivy.enabled" -}}
-{{ .Values.trivy.enabled }}
+{{ or .Values.trivy.enabled (index .Values "harbor-scanner-trivy").enabled }}
 {{- end }}
 
 {{/*
@@ -131,8 +142,17 @@ Component name helpers (used by noProxy and other cross-component references)
   {{- printf "%s-database" (include "harbor.fullname" .) -}}
 {{- end -}}
 
+{{/* Subchart mode mirrors harbor-scanner-trivy's fullname helper. */}}
 {{- define "harbor.trivy" -}}
-  {{- printf "%s-trivy" (include "harbor.fullname" .) -}}
+  {{- $sub := index .Values "harbor-scanner-trivy" -}}
+  {{- $name := default "harbor-scanner-trivy" $sub.nameOverride -}}
+  {{- if not $sub.enabled -}}
+    {{- printf "%s-trivy" (include "harbor.fullname" .) -}}
+  {{- else if $sub.fullnameOverride -}}
+    {{- $sub.fullnameOverride | trunc 63 | trimSuffix "-" -}}
+  {{- else -}}
+    {{- ternary .Release.Name (printf "%s-%s" .Release.Name $name) (contains $name .Release.Name) | trunc 63 | trimSuffix "-" -}}
+  {{- end -}}
 {{- end -}}
 
 {{- define "harbor.nginx" -}}

@@ -22,12 +22,12 @@ import (
 	"github.com/go-openapi/runtime/middleware"
 
 	"github.com/goharbor/harbor/src/common/rbac"
+	robotSec "github.com/goharbor/harbor/src/common/security/robot"
 	"github.com/goharbor/harbor/src/controller/member"
 	roleCtl "github.com/goharbor/harbor/src/controller/role"
 	"github.com/goharbor/harbor/src/lib"
 	"github.com/goharbor/harbor/src/lib/errors"
 	memberModels "github.com/goharbor/harbor/src/pkg/member/models"
-	"github.com/goharbor/harbor/src/pkg/permission/policy"
 	"github.com/goharbor/harbor/src/pkg/permission/types"
 	"github.com/goharbor/harbor/src/server/v2.0/models"
 	operation "github.com/goharbor/harbor/src/server/v2.0/restapi/operations/member"
@@ -185,15 +185,20 @@ func (m *memberAPI) UpdateProjectMember(ctx context.Context, params operation.Up
 	return operation.NewUpdateProjectMemberOK()
 }
 
-// checkNoEscalation rejects role assignments where the target role has permissions the caller lacks.
+// checkNoEscalation rejects human role assignments that exceed the caller's permissions.
+// Robots delegate roles through the member:create/update permission checked by the handler.
 func (m *memberAPI) checkNoEscalation(ctx context.Context, projectNameOrID any, roleID int64) error {
-	// Built-in roles stay grantable by anyone who may write members, project
-	// admin included: provisioning robots depend on it (#1137 and its revert
-	// #1227). The guard applies to custom roles, whose permission sets are
-	// arbitrary.
-	if policy.IsBuiltinRole(roleID) {
+	sc, err := m.GetSecurityContext(ctx)
+	if err != nil {
+		return err
+	}
+	if rc, ok := sc.(*robotSec.SecurityContext); ok && rc.IsAuthenticated() {
+		// Robot permissions cannot express all human role permissions. Requiring
+		// those permissions would break existing member-management robots. The
+		// member controller still validates the target role before persisting it.
 		return nil
 	}
+
 	r, err := m.roleCtl.Get(ctx, roleID, &roleCtl.Option{WithPermission: true})
 	if err != nil {
 		return err
@@ -202,6 +207,10 @@ func (m *memberAPI) checkNoEscalation(ctx context.Context, projectNameOrID any, 
 	for _, perm := range r.Permissions {
 		accesses = append(accesses, perm.Access...)
 	}
+	return m.checkGrant(ctx, projectNameOrID, accesses)
+}
+
+func (m *memberAPI) checkGrant(ctx context.Context, projectNameOrID any, accesses []*types.Policy) error {
 	for _, acc := range accesses {
 		// Deny entries restrict access rather than grant it, so the caller need
 		// not hold them; requiring them would wrongly block assigning a role that

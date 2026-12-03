@@ -70,9 +70,11 @@ import (
 	_ "github.com/goharbor/harbor/src/pkg/accessory/model/subject"
 	"github.com/goharbor/harbor/src/pkg/audit"
 	_ "github.com/goharbor/harbor/src/pkg/auditext/event/config"
+	_ "github.com/goharbor/harbor/src/pkg/auditext/event/feature"
 	_ "github.com/goharbor/harbor/src/pkg/auditext/event/login"
 	_ "github.com/goharbor/harbor/src/pkg/auditext/event/member"
 	_ "github.com/goharbor/harbor/src/pkg/auditext/event/project"
+	_ "github.com/goharbor/harbor/src/pkg/auditext/event/role"
 	_ "github.com/goharbor/harbor/src/pkg/auditext/event/user"
 	dbCfg "github.com/goharbor/harbor/src/pkg/config/db"
 	_ "github.com/goharbor/harbor/src/pkg/config/inmemory"
@@ -144,6 +146,7 @@ func gracefulShutdown(closing, done chan struct{}, shutdowns ...func()) {
 }
 
 func main() {
+	lib.SetMemoryLimitFromCgroup()
 	// Start pprof server
 	lib.StartPprof()
 
@@ -243,8 +246,18 @@ func main() {
 	if err := config.Load(ctx); err != nil {
 		log.Fatalf("failed to load config: %v", err)
 	}
+	defaultProject := newDefaultProjectInit()
+	if err := defaultProject.ensureForOverwrite(ctx); err != nil {
+		log.Fatalf("failed to create the default project named in CONFIG_OVERWRITE_JSON: %v", err)
+	}
 	if err := configCtl.Ctl.OverwriteConfig(ctx); err != nil {
 		log.Fatalf("failed to init config from CONFIG_OVERWRITE_JSON, error %v", err)
+	}
+	if err := defaultProject.applyEnv(ctx); err != nil {
+		log.Fatalf("failed to init default project from %s: %v", common.DefaultProjectNameEnv, err)
+	}
+	if err := defaultProject.reconcile(ctx); err != nil {
+		log.Fatalf("failed to reconcile the default project: %v", err)
 	}
 	password, err := config.InitialAdminPassword()
 	if err != nil {
@@ -281,7 +294,7 @@ func main() {
 
 	closing := make(chan struct{})
 	done := make(chan struct{})
-	go gracefulShutdown(closing, done, shutdownTracerProvider, stopSettingsSync, dao.ClosePool)
+	go gracefulShutdown(closing, done, append(shutdownHooks, shutdownTracerProvider, stopSettingsSync, dao.ClosePool)...)
 	// Start health checker for registries
 	go registry.Ctl.StartRegularHealthCheck(orm.Context(), closing, done)
 	// Init audit log

@@ -23,7 +23,7 @@ helm install my-harbor oci://8gears.container-registry.com/8gcr/charts/harbor \
 
 ## Why This Chart?
 
-This chart is a ground-up redesign of the Harbor Helm chart with modern Kubernetes best practices, built for [Harbor Next](https://github.com/container-registry/harbor-next):
+This chart is a ground-up redesign of the Harbor Helm chart with modern Kubernetes best practices, built for [8gcr](https://github.com/container-registry/container-registry):
 
 | Feature | Legacy harbor-helm | This Chart |
 |---------|-------------------|------------|
@@ -175,7 +175,7 @@ helm install my-harbor oci://8gears.container-registry.com/8gcr/charts/harbor \
 
 ### Image source and registry
 
-By default the chart pulls the 8gcr Harbor Next images. Switch every component to
+By default the chart pulls the 8gcr images. Switch every component to
 the upstream goharbor images (`docker.io/goharbor/*`) with a single value:
 
 ```yaml
@@ -236,6 +236,7 @@ The [`example/`](example/) directory contains one directory per scenario, each w
 | [`openshift/`](example/openshift/) | OpenShift deployment with edge-terminated routes |
 | [`aws-eks-irsa/`](example/aws-eks-irsa/) | AWS EKS with IRSA for S3 storage and RDS IAM Auth |
 | [`flux/`](example/flux/) | FluxCD GitOps: HelmRelease + drift detection + pinned secrets (`autoGenSecrets: false`), works for Argo CD too |
+| [`argocd/`](example/argocd/) | Argo CD Application: OCI chart + `$values` git source, pinned secrets (`autoGenSecrets: false` is mandatory under client-side rendering) |
 
 ```bash
 helm install harbor . -n harbor --create-namespace -f example/k3d-local/values.yaml
@@ -449,7 +450,7 @@ applied to the generated rules:
 
 - `gateway.timeouts` / `gateway.filters` apply to every rule.
 - `gateway.routeOverrides` targets a single route group: `core` (the `/api/`,
-  `/service/`, `/v2/`, `/chartrepo/`, `/c/` API and data paths) or `default`
+  `/pkg/`, `/service/`, `/v2/`, `/chartrepo/`, `/c/` API and data paths) or `default`
   (the portal / catch-all). Per-group `timeouts` merge over `gateway.timeouts`
   (group wins); per-group `filters` replace `gateway.filters` for that group.
 - `gateway.extraRules` appends raw HTTPRoute rules after the chart-managed ones.
@@ -502,6 +503,10 @@ tls:
     duration: 2160h    # 90 days
     renewBefore: 360h  # 15 days
 ```
+
+### Trivy Scanner Subchart Mode
+
+`harbor-scanner-trivy.enabled: true` deploys the Trivy adapter from the [harbor-scanner-trivy](https://github.com/container-registry/harbor-scanner-trivy/tree/main/deploy/chart) subchart instead of the built-in `trivy.*` templates; it wins when both are enabled. Its values follow that chart's shape, and its Redis URL defaults to the bundled Valkey, so set `harbor-scanner-trivy.redis.url` for external Redis or Valkey auth. Key map: [MIGRATION-REFERENCE](docs/MIGRATION-REFERENCE.md).
 
 ### HPA / Autoscaling
 
@@ -560,7 +565,7 @@ externalRedis:
     existingCaSecretKey: ca.crt              # default, override if needed
 ```
 
-Because the mount affects the system trust pool, the **same Secret also covers private CAs used for S3 endpoints, OIDC providers, LDAP**, etc. — not just Redis. The plumbing is skipped automatically when `valkey.enabled=true` (in-cluster Redis uses cluster-internal trust, no custom CA involved).
+Because the mount affects the system trust pool, the **same Secret also covers private CAs used for S3 endpoints, OIDC providers, LDAP**, etc. — not just Redis. The mount applies with the bundled Valkey too, so `existingCaSecret` works for those endpoints without external Redis or `tlsOptions.enable`.
 
 ### PostgreSQL TLS / mTLS
 
@@ -661,6 +666,23 @@ metrics:
       grafana_folder: Harbor  # Optional, sidecar folder annotation
 ```
 
+#### Security Hub dashboard
+
+`metrics.grafanaDashboard.securityHub.enabled: true` ships the vulnerability dashboard
+(`dashboards/harbor-security-hub.json`) in a second ConfigMap with the same
+namespace, labels and annotations. It queries the Harbor Security Hub API through the
+Infinity datasource plugin instead of Prometheus, so it needs neither `metrics.enabled`
+nor a ServiceMonitor. It does need the plugin installed in Grafana and an Infinity
+datasource that authenticates as a robot account with Security Hub read access; the chart
+creates neither. See the [Security Hub dashboard guide](../../contrib/grafana-dashboard/security-hub.md).
+
+```yaml
+metrics:
+  grafanaDashboard:
+    securityHub:
+      enabled: true
+```
+
 ### CloudNativePG via extraManifests
 
 ```yaml
@@ -720,6 +742,9 @@ ingress:
 
 Notes:
 
+- Chart-managed component Secrets that would end up empty (everything
+  externalized) are skipped entirely, together with their `envFrom`
+  references — a fully pinned install creates no empty Secrets.
 - A complete Flux setup (GitRepository + HelmRelease with drift detection
   + prerequisite Secret manifests with generation commands) lives at
   [`example/flux/`](example/flux/). The same values work unchanged in an
@@ -812,6 +837,18 @@ kubectl logs -n harbor deploy/my-harbor-registry
 Common issues:
 - Database connection failed — verify `database.host` and credentials
 - Redis connection failed — verify Valkey is running or `externalRedis` config
+
+### Switching to Recreate fails with `spec.strategy.rollingUpdate: Forbidden`
+
+The chart renders every Deployment strategy explicitly, so helm owns
+`rollingUpdate` and drops it when you set `deploymentStrategy.type: Recreate`.
+Releases installed with an older chart under server-side apply (the helm 4
+default) that left `maxSurge` or `maxUnavailable` to the API defaults never
+owned those fields, so the API keeps them. Upgrade to this chart once with the
+RollingUpdate strategy, then switch to Recreate in a second upgrade. If your
+values already set both keys, a single upgrade is enough. A single
+`helm upgrade --server-side=false` also works, but the release then stays on
+client-side apply.
 
 ### Permission Denied Errors
 

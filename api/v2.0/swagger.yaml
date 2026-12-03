@@ -266,6 +266,7 @@ paths:
       operationId: updateConfigurations
       description: |
         This endpoint is for modifying system configurations that only provides for admin user.
+        Feature toggles are not configurations here: a body naming a feature key returns 400, use PUT /features/{feature_key} instead.
       tags:
         - configure
       parameters:
@@ -280,11 +281,73 @@ paths:
         '200':
           description: Modify system configurations successfully.
         '400':
+          description: Bad request, including a body that names a feature key.
+          headers:
+            X-Request-Id:
+              description: The ID of the corresponding request for the response
+              type: string
+          schema:
+            $ref: '#/definitions/Errors'
+        '401':
+          $ref: '#/responses/401'
+        '403':
+          $ref: '#/responses/403'
+        '422':
+          $ref: '#/responses/422'
+        '500':
+          $ref: '#/responses/500'
+  /features:
+    get:
+      summary: List feature toggles.
+      operationId: listFeatures
+      description: |
+        Lists the registered feature toggles with their effective state, grouped into sections. Only for system administrators.
+      tags:
+        - configure
+      parameters:
+        - $ref: '#/parameters/requestId'
+      responses:
+        '200':
+          description: The feature toggles.
+          schema:
+            $ref: '#/definitions/FeatureList'
+        '401':
+          $ref: '#/responses/401'
+        '403':
+          $ref: '#/responses/403'
+        '500':
+          $ref: '#/responses/500'
+  /features/{feature_key}:
+    put:
+      summary: Switch a feature on or off.
+      operationId: updateFeature
+      description: |
+        Stores the state of a feature toggle. A feature controlled by its environment variable or by CONFIG_OVERWRITE_JSON cannot be changed.
+      tags:
+        - configure
+      parameters:
+        - $ref: '#/parameters/requestId'
+        - name: feature_key
+          in: path
+          required: true
+          type: string
+          description: The configuration key of the feature, for example enable_huggingface_model_import.
+        - name: feature
+          in: body
+          required: true
+          schema:
+            $ref: '#/definitions/FeatureUpdate'
+      responses:
+        '200':
+          description: The feature state was stored.
+        '400':
           $ref: '#/responses/400'
         '401':
           $ref: '#/responses/401'
         '403':
           $ref: '#/responses/403'
+        '404':
+          $ref: '#/responses/404'
         '422':
           $ref: '#/responses/422'
         '500':
@@ -4373,6 +4436,43 @@ paths:
           $ref: '#/responses/404'
         '500':
           $ref: '#/responses/500'
+  /registries/{id}/preview:
+    post:
+      summary: Preview a copy from the registry
+      description: Resolve what copying a repository reference from the registry with an optional file filter would produce (revision, tags, digest, files), without copying anything. Only registries whose info declares supported_preview support it; others answer 400.
+      tags:
+        - registry
+      operationId: previewRegistryArtifact
+      parameters:
+        - $ref: '#/parameters/requestId'
+        - name: id
+          in: path
+          type: integer
+          format: int64
+          required: true
+          description: Registry ID
+        - name: preview
+          in: body
+          required: true
+          schema:
+            $ref: '#/definitions/RegistryPreviewRequest'
+      responses:
+        '200':
+          description: Success
+          schema:
+            $ref: '#/definitions/RegistryPreview'
+        '400':
+          $ref: '#/responses/400'
+        '401':
+          $ref: '#/responses/401'
+        '403':
+          $ref: '#/responses/403'
+        '404':
+          $ref: '#/responses/404'
+        '409':
+          $ref: '#/responses/409'
+        '500':
+          $ref: '#/responses/500'
   /scans/all/metrics:
     get:
       summary: Get the metrics of the latest scan all process
@@ -5263,6 +5363,33 @@ paths:
           description: The API server is alive
           schema:
             type: string
+  /branding/favicon:
+    get:
+      operationId: getFavicon
+      summary: Redirect to the tab icon.
+      description: >-
+        Redirects to the browser tab icon for the light or dark color scheme.
+        Without a configured icon it redirects to the stock Harbor icon. This
+        path does not require any authentication.
+      tags:
+        - systeminfo
+      parameters:
+        - $ref: '#/parameters/requestId'
+        - name: theme
+          in: query
+          type: string
+          enum: [light, dark]
+          required: false
+          description: The color scheme of the icon; light when omitted.
+      responses:
+        '302':
+          description: Redirect to the icon.
+          headers:
+            Location:
+              type: string
+              description: The icon URL.
+        '404':
+          $ref: '#/responses/404'
   /retentions/metadatas:
     get:
       summary: Get Retention Metadatas
@@ -5336,6 +5463,8 @@ paths:
           $ref: '#/responses/401'
         '403':
           $ref: '#/responses/403'
+        '404':
+          $ref: '#/responses/404'
         '500':
           $ref: '#/responses/500'
     put:
@@ -5367,6 +5496,8 @@ paths:
           $ref: '#/responses/401'
         '403':
           $ref: '#/responses/403'
+        '404':
+          $ref: '#/responses/404'
         '500':
           $ref: '#/responses/500'
     delete:
@@ -5388,7 +5519,7 @@ paths:
           description: Retention ID.
       responses:
         '200':
-          description: Update Retention Policy successfully.
+          description: Delete Retention Policy successfully, or it does not exist.
         '401':
           $ref: '#/responses/401'
         '403':
@@ -5430,6 +5561,8 @@ paths:
           $ref: '#/responses/401'
         '403':
           $ref: '#/responses/403'
+        '404':
+          $ref: '#/responses/404'
         '500':
           $ref: '#/responses/500'
     get:
@@ -5477,6 +5610,8 @@ paths:
           $ref: '#/responses/401'
         '403':
           $ref: '#/responses/403'
+        '404':
+          $ref: '#/responses/404'
         '500':
           $ref: '#/responses/500'
 
@@ -5517,6 +5652,8 @@ paths:
           $ref: '#/responses/401'
         '403':
           $ref: '#/responses/403'
+        '404':
+          $ref: '#/responses/404'
         '500':
           $ref: '#/responses/500'
 
@@ -5572,6 +5709,8 @@ paths:
           $ref: '#/responses/401'
         '403':
           $ref: '#/responses/403'
+        '404':
+          $ref: '#/responses/404'
         '500':
           $ref: '#/responses/500'
 
@@ -5613,6 +5752,8 @@ paths:
           $ref: '#/responses/401'
         '403':
           $ref: '#/responses/403'
+        '404':
+          $ref: '#/responses/404'
         '500':
           $ref: '#/responses/500'
 
@@ -6535,7 +6676,7 @@ paths:
         - $ref: '#/parameters/pageSize'
         - name: tune_count
           in: query
-          description: Enable to ignore X-Total-Count when the total count > 1000, if the total count is less than 1000, the real total count is returned, else -1.
+          description: Enable to ignore X-Total-Count when the total count > 1000, if the total count is at most 1000, the real total count is returned, else -1.
           type: boolean
           required: false
           default: false
@@ -6571,7 +6712,7 @@ paths:
       summary: Get system or project level permissions info.
       operationId: getPermissions
       description: |
-        This endpoint is for retrieving resource and action info that only provides for admin user(system admin and project admin).
+        This endpoint is for retrieving resource and action info. Any authenticated user can read the project permissions; only a system admin gets the system and role permissions.
       tags:
         - permissions
       parameters:
@@ -6583,8 +6724,6 @@ paths:
             $ref: '#/definitions/Permissions'
         '401':
           $ref: '#/responses/401'
-        '403':
-          $ref: '#/responses/403'
         '404':
           $ref: '#/responses/404'
         '500':
@@ -7774,6 +7913,14 @@ definitions:
         type: string
         description: 'Whether the proxy cache project should proxy OCI 1.1 referrer API requests to the upstream registry. The valid values are "true", "false".'
         x-nullable: true
+      proxy_cache_refresh_duration:
+        type: string
+        description: 'Minutes a tag pull is served from the proxy cache without checking the upstream registry. After that the tag is checked with a HEAD request and pulled again only when its digest changed. -1 never re-checks, otherwise 1 to 525600 (one year), defaults to 1440. Only has value when the current project is a proxy cache project.'
+        x-nullable: true
+      proxy_cache_miss_duration:
+        type: string
+        description: 'Minutes an upstream "not found" answer is remembered, so repeated pulls of a missing image do not reach the upstream registry. -1 keeps the answer for 7 days, otherwise 5 to 30, defaults to 10. Only has value when the current project is a proxy cache project.'
+        x-nullable: true
       proxy_cache_filter_pattern:
         type: string
         description: 'Repository filter pattern for proxy cache project. Only repositories matching the pattern will be proxied. Empty means allow all. Only has value when the current project is a proxy cache project.'
@@ -7931,6 +8078,18 @@ definitions:
           Whether to skip execution until the previous active execution finishes,
           avoiding the execution of the same replication rules multiple times in parallel.
         x-isnullable: true # make this field optional to keep backward compatibility
+      revision_tag:
+        type: boolean
+        description: |-
+          Whether each copy also gets the immutable tag "sha-<first 12 hex of the source revision>"
+          next to its moving tags. Only sources whose registry info declares supported_revision_tag accept it.
+        x-isnullable: true
+      dest_repository:
+        type: string
+        description: |-
+          Optional name that replaces the last path component of the source repository before the
+          destination namespace is applied, e.g. "smollm2" copies "HuggingFaceTB/SmolLM2-135M" with
+          dest_namespace "models" to "models/smollm2". The policy must then match one source repository.
   ReplicationTrigger:
     type: object
     properties:
@@ -7952,7 +8111,7 @@ definitions:
         type: string
         description: 'The replication policy filter type.'
       value:
-        description: 'The value of replication policy filter. For name, tag, and resource filters, this should be a string. For label filters, this should be an array of strings.'
+        description: 'The value of replication policy filter. For name, tag, and resource filters, this should be a string. For label filters, this should be an array of strings. For file filters (only on sources that list the "file" filter in their registry info), this is either an object {"include": [patterns], "exclude": [patterns]} or a string of doublestar patterns separated by commas or whitespace, where a leading "!" excludes.'
       decoration:
         type: string
         description: 'matches or excludes the result'
@@ -8104,16 +8263,128 @@ definitions:
         description: The registry whether support copy by chunk.
         x-omitempty: true
         x-isnullable: true
+      supported_revision_tag:
+        type: boolean
+        description: Whether the registry as a replication source can add the immutable revision tag to copies.
+        x-omitempty: true
+        x-isnullable: true
+      source_only:
+        type: boolean
+        description: Whether the registry can only be a replication source, never a destination.
+        x-omitempty: true
+        x-isnullable: true
+      supported_preview:
+        type: boolean
+        description: Whether the registry can preview a copy without copying, see POST /registries/{id}/preview.
+        x-omitempty: true
+        x-isnullable: true
   RegistryProviderInfo:
     type: object
     description: The registry provider info contains the base info and capability declarations of the registry provider
     properties:
+      supported_preview:
+        type: boolean
+        description: Whether registries of this type can preview a copy, see POST /registries/{id}/preview.
+        x-omitempty: true
       endpoint_pattern:
         description: The endpoint pattern
         $ref: '#/definitions/RegistryProviderEndpointPattern'
       credential_pattern:
         description: The credential pattern
         $ref: '#/definitions/RegistryProviderCredentialPattern'
+  RegistryPreviewRequest:
+    type: object
+    required:
+      - repository
+    properties:
+      repository:
+        type: string
+        description: The repository at the source, e.g. a Hugging Face model ID "org/model".
+      reference:
+        type: string
+        description: The tag, branch or revision at the source. Empty means the source default.
+      file_filter:
+        $ref: '#/definitions/FileFilter'
+  FileFilter:
+    type: object
+    description: Doublestar path patterns; a pattern without "/" matches the base name at any depth.
+    properties:
+      include:
+        type: array
+        items:
+          type: string
+      exclude:
+        type: array
+        items:
+          type: string
+  RegistryPreview:
+    type: object
+    description: What a copy of the reference would produce.
+    properties:
+      repository:
+        type: string
+        description: The repository name at the source as used by replication, before destination namespace rewriting.
+      source_id:
+        type: string
+        description: The canonical identifier at the source.
+      reference:
+        type: string
+      revision:
+        type: string
+        description: The immutable source revision the reference resolves to.
+      revision_tag:
+        type: string
+        description: The tag a copy gets when the policy enables revision_tag.
+      source_url:
+        type: string
+      tags:
+        type: array
+        description: The moving tags of the source that point at the revision.
+        items:
+          type: string
+      digest:
+        type: string
+        description: The manifest digest a copy with this filter produces; empty when no file matches.
+      licenses:
+        type: array
+        items:
+          type: string
+      task:
+        type: string
+      last_modified:
+        type: string
+        format: date-time
+        x-nullable: true
+      total_files:
+        type: integer
+      total_size:
+        type: integer
+        format: int64
+      matched_files:
+        type: integer
+      matched_size:
+        type: integer
+        format: int64
+      files:
+        type: array
+        items:
+          $ref: '#/definitions/RegistryPreviewFile'
+  RegistryPreviewFile:
+    type: object
+    properties:
+      path:
+        type: string
+      size:
+        type: integer
+        format: int64
+      class:
+        type: string
+        description: weight, config, code or doc
+      sha256:
+        type: string
+      matched:
+        type: boolean
+        description: Whether the file filter selects the file.
   RegistryProviderEndpointPattern:
     type: object
     description: The registry endpoint pattern
@@ -8412,7 +8683,7 @@ definitions:
           $ref: '#/definitions/RolePermission'
       is_builtin:
         type: boolean
-        description: Whether this is a built-in role that cannot be modified or deleted
+        description: Whether this is a role Harbor ships. Project admin (role 1) can be neither modified nor deleted. The other built-in roles can be edited like custom roles and deleted while no project member holds them.
       description:
         type: string
         description: Human-readable description of the role
@@ -8528,9 +8799,78 @@ definitions:
         type: integer
         format: int64
         description: Free volume size.
+  FeatureList:
+    type: object
+    properties:
+      sections:
+        type: array
+        items:
+          $ref: '#/definitions/FeatureSection'
+      features:
+        type: array
+        items:
+          $ref: '#/definitions/Feature'
+  FeatureSection:
+    type: object
+    properties:
+      id:
+        type: string
+      title:
+        type: string
+        description: Display title, an i18n key or plain text.
+      description:
+        type: string
+        description: Display description, an i18n key or plain text.
+      link_text:
+        type: string
+      link:
+        type: string
+        description: Link resolved for the current state, for example a prefilled mailto URL.
+  Feature:
+    type: object
+    properties:
+      key:
+        type: string
+        description: The configuration key, also used as the flag key.
+      section:
+        type: string
+      name:
+        type: string
+        description: Display name, an i18n key or plain text.
+      description:
+        type: string
+        description: Display description, an i18n key or plain text.
+      beta:
+        type: boolean
+        x-omitempty: false
+      enabled:
+        type: boolean
+        x-omitempty: false
+        description: The effective state.
+      editable:
+        type: boolean
+        x-omitempty: false
+      locked_by:
+        type: string
+        description: The environment variable or CONFIG_OVERWRITE_JSON when the feature cannot be changed in Harbor.
+  FeatureUpdate:
+    type: object
+    required:
+      - enabled
+    properties:
+      enabled:
+        type: boolean
+        x-nullable: true
   GeneralInfo:
     type: object
     properties:
+      features:
+        type: object
+        x-nullable: true
+        x-omitempty: true
+        description: The effective state of every registered feature toggle, keyed by configuration key.
+        additionalProperties:
+          type: boolean
       banner_message:
         type: string
         x-nullable: true
@@ -9721,6 +10061,9 @@ definitions:
       disabled_audit_log_event_types:
         $ref: '#/definitions/StringConfigItem'
         description: The audit log event types to skip to log in database
+      default_project_name:
+        $ref: '#/definitions/StringConfigItem'
+        description: The project that catches repositories pushed or pulled without a project segment. Empty disables the fallback.
   Configurations:
     type: object
     properties:
@@ -10017,6 +10360,11 @@ definitions:
       disabled_audit_log_event_types:
         type: string
         description: the list to disable log audit event types.
+        x-omitempty: true
+        x-isnullable: true
+      default_project_name:
+        type: string
+        description: The project that catches repositories pushed or pulled without a project segment. Empty disables the fallback.
         x-omitempty: true
         x-isnullable: true
   StringConfigItem:

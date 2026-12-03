@@ -26,8 +26,11 @@ import (
 	"github.com/goharbor/harbor/src/lib/config/models"
 	"github.com/goharbor/harbor/src/lib/errors"
 	"github.com/goharbor/harbor/src/lib/log"
+	"github.com/goharbor/harbor/src/lib/orm"
 	"github.com/goharbor/harbor/src/lib/q"
 	"github.com/goharbor/harbor/src/pkg/audit"
+	"github.com/goharbor/harbor/src/pkg/feature"
+	"github.com/goharbor/harbor/src/pkg/project"
 	"github.com/goharbor/harbor/src/pkg/user"
 )
 
@@ -56,12 +59,13 @@ type Controller interface {
 }
 
 type controller struct {
-	userManager user.Manager
+	userManager   user.Manager
+	projectExists func(context.Context, string) (bool, error)
 }
 
 // NewController ...
 func NewController() Controller {
-	return &controller{userManager: user.Mgr}
+	return &controller{userManager: user.Mgr, projectExists: project.ExistsLocked}
 }
 
 func (c *controller) UserConfigs(ctx context.Context) (map[string]*models.Value, error) {
@@ -80,34 +84,54 @@ func (c *controller) UpdateUserConfigs(ctx context.Context, conf map[string]any)
 	if readOnlyForAll {
 		return errors.ForbiddenError(nil).WithMessage("current config is init by env variable: CONFIG_OVERWRITE_JSON, it cannot be updated")
 	}
+	if _, ok := conf[common.DefaultProjectName]; ok && defaultProjectPinned() {
+		return errors.ForbiddenError(nil).WithMessagef("%s is set by env variable %s, it cannot be updated", common.DefaultProjectName, common.DefaultProjectNameEnv)
+	}
 	mgr := config.GetCfgManager(ctx)
 	err := mgr.Load(ctx)
 	if err != nil {
 		return err
 	}
-	err = c.validateCfg(ctx, conf)
+	apply := func(ctx context.Context) error {
+		if err := c.validateCfg(ctx, conf); err != nil {
+			return err
+		}
+		warnOIDCScope(ctx, mgr, conf)
+		if err := mgr.UpdateConfig(ctx, conf); err != nil {
+			log.Errorf("failed to upload configurations: %v", err)
+			return fmt.Errorf("failed to validate configuration")
+		}
+		return nil
+	}
+	if _, ok := conf[common.DefaultProjectName]; ok {
+		// the existence check share-locks the project row until the write commits
+		err = orm.WithTransaction(apply)(ctx)
+	} else {
+		err = apply(ctx)
+	}
 	if err != nil {
 		return err
 	}
-	if err := mgr.UpdateConfig(ctx, conf); err != nil {
-		log.Errorf("failed to upload configurations: %v", err)
-		return fmt.Errorf("failed to validate configuration")
-	}
+	orm.AfterCommit(ctx, func() { feature.NotifyChanged(conf) })
 	// update the audit logger to point to the new endpoint
 	return c.updateLogEndpoint(ctx, conf)
 }
 
 func (c *controller) updateLogEndpoint(ctx context.Context, cfgs map[string]any) error {
-	// check if the audit log forward endpoint updated
-	if _, ok := cfgs[common.AuditLogForwardEndpoint]; ok {
-		auditEP := config.AuditLogForwardEndpoint(ctx)
-		if len(auditEP) == 0 {
-			return nil
-		}
-		if !audit.CheckEndpointActive(auditEP) {
-			return errors.BadRequestError(fmt.Errorf("could not connect to the audit endpoint: %v", auditEP))
-		}
-		audit.LogMgr.Init(ctx, auditEP)
+	// point the audit logger at the new endpoint; the config store only
+	// reflects it after commit, so read it from the request
+	if auditEP, _ := cfgs[common.AuditLogForwardEndpoint].(string); len(auditEP) > 0 {
+		orm.AfterCommit(ctx, func() { audit.LogMgr.Init(ctx, auditEP) })
+	}
+	return nil
+}
+
+// verifyAuditLogEndpointCfg rejects an audit log forward endpoint that cannot
+// be reached, before it is saved.
+func verifyAuditLogEndpointCfg(cfgs map[string]any) error {
+	auditEP, _ := cfgs[common.AuditLogForwardEndpoint].(string)
+	if len(auditEP) > 0 && !audit.CheckEndpointActive(auditEP) {
+		return errors.BadRequestError(fmt.Errorf("could not connect to the audit endpoint: %v", auditEP))
 	}
 	return nil
 }
@@ -115,6 +139,14 @@ func (c *controller) updateLogEndpoint(ctx context.Context, cfgs map[string]any)
 func (c *controller) validateCfg(ctx context.Context, cfgs map[string]any) error {
 	mgr := config.GetCfgManager(ctx)
 
+	if err := feature.ValidateConfigUpdate(ctx, cfgs); err != nil {
+		// a disable guard's error already carries its own code and message;
+		// flatten it so the response reports that code, not UNKNOWN
+		if code := errors.ErrCode(err); code != errors.GeneralCode {
+			return errors.New(nil).WithCode(code).WithMessage(err.Error())
+		}
+		return errors.BadRequestError(err)
+	}
 	// check if auth can be modified
 	if nv, ok := cfgs[common.AUTHMode]; ok {
 		if nv.(string) != mgr.Get(ctx, common.AUTHMode).GetString() {
@@ -138,11 +170,51 @@ func (c *controller) validateCfg(ctx context.Context, cfgs map[string]any) error
 	if err = verifySkipAuditLogCfg(ctx, cfgs, mgr); err != nil {
 		return err
 	}
+	if err = verifyAuditLogEndpointCfg(cfgs); err != nil {
+		return err
+	}
 	// verify the value length related cfgs
 	if err = verifyValueLengthCfg(ctx, cfgs); err != nil {
 		return err
 	}
 
+	// verify the default project name cfg
+	if err = c.verifyDefaultProjectNameCfg(ctx, cfgs); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func defaultProjectPinned() bool {
+	_, ok := os.LookupEnv(common.DefaultProjectNameEnv)
+	return ok
+}
+
+// verifyDefaultProjectNameCfg rejects a default_project_name that is not an
+// existing project; empty disables the fallback.
+func (c *controller) verifyDefaultProjectNameCfg(ctx context.Context, cfgs map[string]any) error {
+	v, exist := cfgs[common.DefaultProjectName]
+	if !exist {
+		return nil
+	}
+	name, ok := v.(string)
+	if !ok {
+		return errors.BadRequestError(nil).WithMessagef("the %s value must be a string", common.DefaultProjectName)
+	}
+	if name == "" {
+		return nil
+	}
+	if !project.IsValidName(name) {
+		return errors.BadRequestError(nil).WithMessagef("the %s value %q is not a valid project name", common.DefaultProjectName, name)
+	}
+	exists, err := c.projectExists(ctx, name)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return errors.BadRequestError(nil).WithMessagef("the %s value %q is not an existing project", common.DefaultProjectName, name)
+	}
 	return nil
 }
 
@@ -248,9 +320,14 @@ func (c *controller) ConvertForGet(ctx context.Context, cfg map[string]any, inte
 			}
 			val = string(valByte)
 		}
+		editable := !readOnlyForAll
+		if enabled, overridden := feature.ConfigOverride(item.Name); overridden {
+			val = enabled
+			editable = false
+		}
 		result[item.Name] = &models.Value{
 			Val:      val,
-			Editable: !readOnlyForAll,
+			Editable: editable,
 		}
 	}
 
@@ -265,6 +342,9 @@ func (c *controller) ConvertForGet(ctx context.Context, cfg map[string]any, inte
 		return nil, err
 	}
 	result[common.AUTHMode].Editable = canBeModified && !readOnlyForAll
+	if v, ok := result[common.DefaultProjectName]; ok && defaultProjectPinned() {
+		v.Editable = false
+	}
 
 	return result, nil
 }
@@ -276,6 +356,26 @@ func (c *controller) OverwriteConfig(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		if _, ok := cfgMap[common.DefaultProjectName]; ok && defaultProjectPinned() {
+			log.Infof("ignoring %s in %s, %s takes precedence", common.DefaultProjectName, configOverwriteJSON, common.DefaultProjectNameEnv)
+			delete(cfgMap, common.DefaultProjectName)
+		}
+		for key, value := range cfgMap {
+			if envKey, overridden := feature.EnvironmentKey(key); overridden {
+				log.Infof("ignoring %s in %s, %s takes precedence", key, configOverwriteJSON, envKey)
+				delete(cfgMap, key)
+				continue
+			}
+			// a feature that cannot be switched off yet must not stop core from starting
+			if enabled, ok := value.(bool); ok && !enabled {
+				if _, _, known := feature.Resolve(ctx, key); known {
+					if err := feature.ValidateConfigUpdate(ctx, map[string]any{key: false}); err != nil {
+						log.Warningf("ignoring %s=false in %s: %v", key, configOverwriteJSON, err)
+						delete(cfgMap, key)
+					}
+				}
+			}
+		}
 		err = c.UpdateUserConfigs(ctx, cfgMap)
 		if err != nil {
 			return err
@@ -283,6 +383,11 @@ func (c *controller) OverwriteConfig(ctx context.Context) error {
 		readOnlyForAll = true
 	}
 	return nil
+}
+
+// OverwrittenByEnv reports whether CONFIG_OVERWRITE_JSON made every setting read-only.
+func OverwrittenByEnv() bool {
+	return readOnlyForAll
 }
 
 func (c *controller) authModeCanBeModified(ctx context.Context) (bool, error) {

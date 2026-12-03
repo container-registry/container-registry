@@ -1,4 +1,4 @@
-# Harbor Next
+# 8gcr
 
 Enhanced fork of [goharbor/harbor](https://github.com/goharbor/harbor). Go backend in `src/`, Angular frontend in `src/portal/`, build automation via Taskfile.
 
@@ -28,11 +28,11 @@ builds both `linux/amd64` and `linux/arm64`.
 - DCO sign-off required: `git commit -s`.
 - **Squash and merge only** — other merge types break release-please.
 - No `Co-Authored-By` / AI attribution trailers.
-- **New features (`feat:`) must add a `## Release Notes` section to the PR description.** Its content is extracted and rendered under `## Summary` on the GitHub Release. See CONTRIBUTING.md → "Adding Release Notes to Your PR".
+- **`feat:` and `fix:` PRs end the description with a `## Release Notes` section**: notes when users are affected, otherwise `N/A`; a breaking (`!`) PR always needs notes. At most 550 rendered characters, no headings, no alert boxes. It is shown under the PR's entry on the GitHub Release; criteria in CONTRIBUTING.md → "Adding Release Notes to Your PR".
 
 ## Release-please
 
-`main` uses `always-bump-minor`; `VERSION` on `main` tracks the next development release while `.release-please-manifest.json` tracks the published release. `release-X.Y` branches use patch-only versioning. `ci:`, `build:`, `chore:`, `test:` are hidden from release notes.
+`main` uses `always-bump-minor`; `VERSION` on `main` tracks the next development release while `.release-please-manifest.json` tracks the published release. `release-X.Y` branches use patch-only versioning. The Helm chart is released only from `release-X.Y` branches (`always-bump-patch`); app release commits stamp its `appVersion`. See `deploy/chart/CONTRIBUTING.md`. `ci:`, `build:`, `chore:`, `test:` are hidden from release notes.
 
 **exclude-paths:** changes touching only `.github/`, `docs/`, `tests/`, or `taskfile/` don't bump version — use `ci:` for CI-only changes.
 

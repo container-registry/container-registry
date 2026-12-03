@@ -1,7 +1,7 @@
 # Threat model
 
 ## What this project does and where untrusted input enters
-Harbor Next is an independently maintained, downstream distribution of Harbor (goharbor/harbor), a cloud native OCI registry. It stores and distributes container images, Helm charts and other OCI artifacts, and adds projects, RBAC, robot accounts, replication, proxy cache, vulnerability scanning, signing/SBOM accessories, webhooks, quotas, retention and immutability on top of the embedded distribution registry.
+8gcr is an independently maintained, downstream distribution of Harbor (goharbor/harbor), a cloud native OCI registry. It stores and distributes container images, Helm charts and other OCI artifacts, and adds projects, RBAC, robot accounts, replication, proxy cache, vulnerability scanning, signing/SBOM accessories, webhooks, quotas, retention and immutability on top of the embedded distribution registry.
 
 Go services (all under `src/`):
 - `core` (`src/core/`): REST API v2.0 (`src/server/v2.0/handler/`, generated from `api/v2.0/swagger.yaml`), the OCI Distribution API front (`src/server/registry/`) and the middleware chain in front of the registry (`src/server/middleware/`), the token service (`src/core/service/token/`), and authentication.
@@ -41,7 +41,7 @@ Least / out of scope:
 - Binaries are built: `harbor-core`, `harbor-jobservice`, `harbor-registryctl`, `harbor-exporter`, `harbor-db-migrator` in `/usr/local/bin`. A full running Harbor stack is not provisioned in this image.
 - Generated API server code is present in `src/server/v2.0`; `swagger` is installed.
 - Pure unit tests: `cd /src/src && go test ./pkg/permission/...` (no services needed). Many other packages, including `server/middleware/v2auth`, `server/middleware/security` and `server/middleware/csrf`, connect to PostgreSQL in `TestMain` and need `harbor-test-services` first.
-- DB/Redis tests: run `harbor-test-services` first (starts PostgreSQL 16 on localhost:5432 and Redis on localhost:6379; env vars are preset), then e.g. `cd /src/src && go test -tags db -p 1 ./pkg/robot/... ./controller/...`. Packages needing LDAP, SMTP or a full stack (`core/api`, `core/controllers`, `*/ldap`, `common/utils/email`) will fail and are not a signal.
+- DB/Redis tests: run `harbor-test-services` first (starts PostgreSQL 19 on localhost:5432 and Redis on localhost:6379; env vars are preset), then e.g. `cd /src/src && go test -tags db -p 1 ./pkg/robot/... ./controller/...`. Packages needing LDAP, SMTP or a full stack (`core/api`, `core/controllers`, `*/ldap`, `common/utils/email`) will fail and are not a signal.
 - Portal: `cd /src/src/portal`, dependencies installed with `bun install` and a production build in `dist/`. Karma unit tests run headless with the installed Chromium: `node node_modules/@angular/cli/bin/ng test --watch=false`.
 - `task` is installed; `task test:unit:pure` and `task test:unit:db` (after `harbor-test-services`) run the same lanes as CI. DB-dependent tests carry the `db` build tag: `go test -tags db -p 1 ./...`.
 

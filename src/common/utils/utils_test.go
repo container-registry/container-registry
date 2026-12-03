@@ -37,6 +37,10 @@ func TestParseEndpoint(t *testing.T) {
 		{"ftp://example.com", true, ""},
 		{"http://example.com", false, "http://example.com"},
 		{"https://example.com", false, "https://example.com"},
+		{"http://EXAMPLE.COM", false, "http://example.com"},
+		{"https://EXAMPLE.COM:8080/Path", false, "https://example.com:8080/Path"},
+		{" MIXED.case.com/path/ ", false, "http://mixed.case.com/path"},
+		{"http://[FE80::1%25En0]:8080/", false, "http://[fe80::1%25En0]:8080"},
 		{"http://example!@#!?//#", true, ""},
 	}
 
@@ -49,6 +53,40 @@ func TestParseEndpoint(t *testing.T) {
 		require.Nil(t, err)
 		assert.Equal(t, c.expected, u.String())
 	}
+}
+
+func TestEqualURL(t *testing.T) {
+	cases := []struct {
+		url1     string
+		url2     string
+		expected bool
+	}{
+		{"http://example.com:8080/v2", "http://example.com:8080/v2", true},
+		{"http://EXAMPLE.COM:8080/v2", "http://example.com:8080/v2", true},
+		{"http://example.com:8080/V2", "http://example.com:8080/v2", false},
+		{"https://core:8080", "https://CORE:8080", true},
+		{"http://example.com", "https://example.com", false},
+		{"http://example.com:8080", "http://example.com:8081", false},
+		{"http://example.com/foo", "http://example.com/bar", false},
+		{"://invalid-url-1", "http://example.com", false},
+		{"http://example.com", "://invalid-url-2", false},
+		{"http://example.com/A%", "http://example.com/a%", false},
+		{"http://[FE80::1%25eth0]:8080", "http://[fe80::1%25eth0]:8080", true},
+		{"http://[fe80::1%25ETH0]:8080", "http://[fe80::1%25eth0]:8080", false},
+	}
+
+	for _, c := range cases {
+		t.Run(c.url1+"_vs_"+c.url2, func(t *testing.T) {
+			assert.Equal(t, c.expected, EqualURL(c.url1, c.url2))
+		})
+	}
+}
+
+func TestEqualHost(t *testing.T) {
+	assert.True(t, EqualHost("SYSLOG.example.com:514", "syslog.EXAMPLE.com:514"))
+	assert.True(t, EqualHost("[FE80::1%eth0]:514", "[fe80::1%eth0]:514"))
+	assert.False(t, EqualHost("[fe80::1%ETH0]:514", "[fe80::1%eth0]:514"))
+	assert.False(t, EqualHost("syslog:514", "syslog:515"))
 }
 
 func TestParseRepository(t *testing.T) {
@@ -88,6 +126,16 @@ func TestParseRepository(t *testing.T) {
 
 	if rest != "" {
 		t.Errorf("unexpected rest: [%s] != [%s]", rest, "")
+	}
+}
+
+// OIDC, LDAP and UAA users have no local password, so their version is
+// empty; 2.15.3 hashed with a nil function here and panicked (harbor-next#571).
+func TestEncryptEmptyVersionUsesStrongScheme(t *testing.T) {
+	// PBKDF2-HMAC-SHA256, 600000 iterations, empty salt, computed outside Go.
+	got := Encrypt("cli-secret", "", "")
+	if want := "522eeccd464573339b3bad9e67492a5f"; got != want {
+		t.Errorf("expected: %v, got: %v", want, got)
 	}
 }
 

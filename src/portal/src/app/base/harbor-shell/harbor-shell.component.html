@@ -37,6 +37,15 @@
                     {{ 'SIDE_NAV.LOGS' | translate }}
                 </a>
                 <clr-vertical-nav-group
+                    *ngIf="hasBookmarks"
+                    class="sidebar-bookmarks">
+                    <clr-icon shape="star" clrVerticalNavIcon></clr-icon>
+                    {{ 'BOOKMARKS.TITLE' | translate }}
+                    <clr-vertical-nav-group-children *clrIfExpanded="true">
+                        <sidebar-bookmarks></sidebar-bookmarks>
+                    </clr-vertical-nav-group-children>
+                </clr-vertical-nav-group>
+                <clr-vertical-nav-group
                     *ngIf="isSystemAdmin"
                     routerLinkActive="active">
                     <clr-icon
@@ -53,6 +62,15 @@
                                 shape="users"
                                 clrVerticalNavIcon></clr-icon>
                             {{ 'SIDE_NAV.SYSTEM_MGMT.USER' | translate }}
+                        </a>
+                        <a
+                            clrVerticalNavLink
+                            routerLink="/harbor/roles"
+                            routerLinkActive="active">
+                            <clr-icon
+                                shape="employee-group"
+                                clrVerticalNavIcon></clr-icon>
+                            {{ 'ROLE.SIDE_NAV' | translate }}
                         </a>
                         <a
                             clrVerticalNavLink
@@ -90,6 +108,16 @@
                                 shape="cloud-traffic"
                                 clrVerticalNavIcon></clr-icon>
                             {{ 'SIDE_NAV.SYSTEM_MGMT.REPLICATION' | translate }}
+                        </a>
+                        <a
+                            *ngIf="modelSyncEnabled"
+                            clrVerticalNavLink
+                            routerLink="/harbor/model-sync"
+                            routerLinkActive="active">
+                            <clr-icon
+                                shape="download-cloud"
+                                clrVerticalNavIcon></clr-icon>
+                            {{ 'SIDE_NAV.SYSTEM_MGMT.MODEL_SYNC' | translate }}
                         </a>
                         <a
                             clrVerticalNavLink

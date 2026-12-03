@@ -13,7 +13,7 @@ services:
       core:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "/lprobe", "-port", "8081", "-endpoint", "/healthz"]
+      test: ["CMD", "/healthprobe", "-port", "8081", "-endpoint", "/healthz"]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -63,13 +63,15 @@ services:
       # Trivy
       TRIVY_ADAPTER_URL: http://trivy-adapter:8080
       WITH_TRIVY: ${WITH_TRIVY:-true}
-      PERMITTED_REGISTRY_TYPES_FOR_PROXY_CACHE: docker-hub,harbor,azure-acr,ali-acr,aws-ecr,google-gcr,docker-registry,github-ghcr,jfrog-artifactory
-      REPLICATION_ADAPTER_WHITELIST: ali-acr,aws-ecr,azure-acr,docker-hub,docker-registry,github-ghcr,google-gcr,harbor,huawei-SWR,jfrog-artifactory,tencent-tcr,volcengine-cr
+      PERMITTED_REGISTRY_TYPES_FOR_PROXY_CACHE: docker-hub,harbor,azure-acr,ali-acr,aws-ecr,google-gcr,docker-registry,github-ghcr,jfrog-artifactory,huggingface
+      REPLICATION_ADAPTER_WHITELIST: ali-acr,aws-ecr,azure-acr,docker-hub,docker-registry,github-ghcr,google-gcr,harbor,huawei-SWR,huggingface,jfrog-artifactory,tencent-tcr,volcengine-cr
       # On by default so cosign/notation can pull the unsigned image they are about to sign;
       # the User-Agent it keys on is spoofable. Set to false to enforce content trust on every pull
       CONTENT_TRUST_LEGACY_SIGNER_PULL_ENABLED: ${CONTENT_TRUST_LEGACY_SIGNER_PULL_ENABLED:-true}
-      # Webhook targets on private, loopback or link-local addresses are rejected unless true
-      HARBOR_ALLOW_PRIVATE_NETWORK_ACCESS: ${HARBOR_ALLOW_PRIVATE_NETWORK_ACCESS:-false}
+      # Webhook egress: allow_all, block_restricted or public_only. public_only keeps the
+      # default of the removed HARBOR_ALLOW_PRIVATE_NETWORK_ACCESS=false
+      HARBOR_WEBHOOK_EGRESS_POLICY: ${HARBOR_WEBHOOK_EGRESS_POLICY:-public_only}
+      HARBOR_WEBHOOK_EGRESS_ALLOWLIST: ${HARBOR_WEBHOOK_EGRESS_ALLOWLIST:-}
     depends_on:
       postgresql:
         condition: service_healthy
@@ -78,7 +80,7 @@ services:
       registry:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "/lprobe", "-port", "8080", "-endpoint", "/api/v2.0/ping"]
+      test: ["CMD", "/healthprobe", "-port", "8080", "-endpoint", "/api/v2.0/ping"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -99,6 +101,9 @@ services:
       POSTGRESQL_DATABASE: ${DB_NAME:-registry}
       POSTGRESQL_SSLMODE: ${DB_SSLMODE:-disable}
       REDIS_URL: redis://${REDIS_HOST:-redis}:${REDIS_PORT:-6379}
+      # Same cache layer as core, so jobs that delete artifacts (GC) evict core's cached copies
+      CACHE_ENABLED: ${CACHE_ENABLED:-true}
+      _REDIS_URL_CORE: redis://${REDIS_HOST:-redis}:${REDIS_PORT:-6379}/0
       CORE_URL: http://core:8080
       CORE_SECRET: ${CORE_SECRET}
       JOBSERVICE_SECRET: ${JOBSERVICE_SECRET}
@@ -108,12 +113,13 @@ services:
       REGISTRY_CREDENTIAL_PASSWORD: ${REGISTRY_CREDENTIAL_PASSWORD:-}
       TOKEN_SERVICE_URL: http://core:8080/service/token
       LOG_LEVEL: ${LOG_LEVEL:-info}
-      HARBOR_ALLOW_PRIVATE_NETWORK_ACCESS: ${HARBOR_ALLOW_PRIVATE_NETWORK_ACCESS:-false}
+      HARBOR_WEBHOOK_EGRESS_POLICY: ${HARBOR_WEBHOOK_EGRESS_POLICY:-public_only}
+      HARBOR_WEBHOOK_EGRESS_ALLOWLIST: ${HARBOR_WEBHOOK_EGRESS_ALLOWLIST:-}
     depends_on:
       core:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "/lprobe", "-port", "8888", "-endpoint", "/api/v1/stats"]
+      test: ["CMD", "/healthprobe", "-port", "8888", "-endpoint", "/api/v1/stats"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -137,7 +143,7 @@ services:
       registry:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "/lprobe", "-port", "8080", "-endpoint", "/api/health"]
+      test: ["CMD", "/healthprobe", "-port", "8080", "-endpoint", "/api/health"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -154,14 +160,14 @@ services:
       HTTPS_PROXY: ${HTTPS_PROXY:-}
       NO_PROXY: ${NO_PROXY:-}
     healthcheck:
-      test: ["CMD", "/lprobe", "-port", "5001", "-endpoint", "/debug/health"]
+      test: ["CMD", "/healthprobe", "-port", "5001", "-endpoint", "/debug/health"]
       interval: 5s
       timeout: 3s
       retries: 5
     restart: unless-stopped
 
   trivy-adapter:
-    image: ${IMAGE_REPO:-}trivy-adapter:${HARBOR_TAG}
+    image: ${TRIVY_ADAPTER_IMAGE:-8gears.container-registry.com/8gcr/harbor-scanner-trivy}:${TRIVY_ADAPTER_TAG:-v0.43.0}
     environment:
       SCANNER_LOG_LEVEL: ${LOG_LEVEL:-info}
       SCANNER_REDIS_URL: redis://${REDIS_HOST:-redis}:${REDIS_PORT:-6379}/5
@@ -180,7 +186,7 @@ services:
       redis:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "/lprobe", "-port", "8080", "-endpoint", "/probe/ready"]
+      test: ["CMD", "/healthprobe", "-port", "8080", "-endpoint", "/probe/ready"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -209,20 +215,36 @@ services:
       core:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "/lprobe", "-port", "8080", "-endpoint", "/metrics"]
+      test: ["CMD", "/healthprobe", "-port", "8080", "-endpoint", "/metrics"]
       interval: 10s
       timeout: 5s
       retries: 5
     restart: unless-stopped
 
+  postgresql-upgrade:
+    # Upgrades PostgreSQL 18 data to 19 before the database starts. See README.
+    image: docker.io/tianon/postgres-upgrade:18-to-19@sha256:39bd101fb28dd337c5760558b643089a82d508dc947836775662e2edf54461c3
+    entrypoint: ["sh", "/upgrade.sh"]
+    working_dir: /var/lib/postgresql
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ../chart/files/pg-upgrade.sh:/upgrade.sh:ro
+    restart: "no"
+
   postgresql:
-    image: docker.io/library/postgres:${POSTGRES_VERSION:-16}-alpine
+    # Pinned: an older image on this mount starts an empty database. See README.
+    image: docker.io/library/postgres:19-alpine
+    # Stock 100 fits a single 100-conn core pool and nothing else; 1024 matches upstream harbor-db
+    command: ["postgres", "-c", "max_connections=1024"]
+    depends_on:
+      postgresql-upgrade:
+        condition: service_completed_successfully
     environment:
       POSTGRES_USER: ${DB_USER:-postgres}
       POSTGRES_PASSWORD: ${DB_PASSWORD}
       POSTGRES_DB: ${DB_NAME:-registry}
     volumes:
-      - postgres-data:/var/lib/postgresql/data
+      - postgres-data:/var/lib/postgresql
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "${DB_USER:-postgres}"]
       interval: 5s

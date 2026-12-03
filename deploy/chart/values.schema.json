@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/container-registry/harbor-next/deploy/chart/values.schema.json",
-  "title": "Harbor Next Helm Chart Values",
-  "description": "Schema for Harbor Next Helm chart values.yaml validation",
+  "$id": "https://github.com/container-registry/container-registry/deploy/chart/values.schema.json",
+  "title": "8gcr Helm Chart Values",
+  "description": "Schema for 8gcr Helm chart values.yaml validation",
   "type": "object",
   "additionalProperties": false,
   "required": ["externalURL"],
@@ -39,7 +39,7 @@
           "type": "string",
           "enum": ["8gcr", "upstream"],
           "default": "8gcr",
-          "description": "Image source preset: 8gcr (Harbor Next builds) or upstream (docker.io/goharbor/*). Selects the registry + per-component repository."
+          "description": "Image source preset: 8gcr (8gcr builds) or upstream (docker.io/goharbor/*). Selects the registry + per-component repository."
         },
         "pullPolicy": {
           "type": "string",
@@ -215,7 +215,28 @@
       "additionalProperties": false,
       "properties": {
         "allowPrivateNetworkAccess": {
-          "type": "boolean"
+          "description": "Removed, use network.webhookEgress.policy. Kept in the schema so the chart can fail with a migration message instead of a generic schema error."
+        },
+        "webhookEgress": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "policy": {
+              "type": "string",
+              "enum": [
+                "",
+                "allow_all",
+                "block_restricted",
+                "public_only"
+              ]
+            },
+            "allowlist": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
         }
       }
     },
@@ -442,6 +463,12 @@
           "type": "string",
           "description": "Initial user settings JSON applied on first boot (CONFIG_OVERWRITE_JSON)."
         },
+        "defaultProjectName": {
+          "type": ["string", "null"],
+          "pattern": "^([a-z0-9]+(?:[._-][a-z0-9]+)*)?$",
+          "maxLength": 255,
+          "description": "Project for pushes and pulls without a project in the path (DEFAULT_PROJECT_NAME). Empty disables the fallback; null leaves it to the UI."
+        },
         "quotaUpdateProvider": {
           "type": "string",
           "enum": ["db", "redis"],
@@ -469,6 +496,12 @@
           "type": "object",
           "additionalProperties": { "type": "string" },
           "description": "Annotations for the core Service."
+        },
+        "servicePort": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "Port the core Service listens on; CORE_URL, ingress, gateway, and exporter follow it."
         }
       }
     },
@@ -627,13 +660,11 @@
     },
     "database": {
       "type": "object",
-      "description": "External database configuration (required)",
-      "required": ["host"],
+      "description": "External database configuration (required unless postgresql.enabled)",
       "properties": {
         "host": {
           "type": "string",
-          "description": "Database host",
-          "minLength": 1
+          "description": "Database host"
         },
         "port": {
           "type": "integer",
@@ -688,6 +719,13 @@
         "connMaxLifetime": {
           "type": "string"
         }
+      }
+    },
+    "postgresql": {
+      "type": "object",
+      "description": "PostgreSQL subchart (cloudpirates/postgres), passed through",
+      "properties": {
+        "enabled": { "type": "boolean", "default": false }
       }
     },
     "valkey": {
@@ -759,7 +797,7 @@
             },
             "existingCaSecret": {
               "type": "string",
-              "description": "Secret holding a CA bundle that all Harbor components should trust (Redis, S3, OIDC, etc.). Mounted at /etc/harbor/extra-ca."
+              "description": "Secret holding a CA bundle that all Harbor components should trust (Redis, S3, OIDC, etc.). Mounted at /etc/harbor/ca."
             },
             "existingCaSecretKey": {
               "type": "string",
@@ -837,6 +875,16 @@
           "type": "array",
           "items": { "type": "string" },
           "description": "OCI repositories for the Trivy Java DB, in priority order."
+        }
+      }
+    },
+    "harbor-scanner-trivy": {
+      "type": "object",
+      "description": "harbor-scanner-trivy subchart values, validated by the subchart's own schema",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
         }
       }
     },
@@ -929,7 +977,15 @@
             "enabled": {"type": "boolean", "default": false},
             "namespace": {"type": "string"},
             "labels": {"type": "object", "additionalProperties": {"type": "string"}},
-            "annotations": {"type": "object", "additionalProperties": {"type": "string"}}
+            "annotations": {"type": "object", "additionalProperties": {"type": "string"}},
+            "securityHub": {
+              "type": "object",
+              "description": "Ship the Harbor Security Hub dashboard (Infinity datasource) as a second ConfigMap",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {"type": "boolean", "default": false}
+              }
+            }
           }
         }
       }

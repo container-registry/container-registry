@@ -28,6 +28,8 @@ import {
 export enum RouteConfigId {
     REPLICATION_PAGE = 'TotalReplicationPageComponent',
     REPLICATION_TASKS_PAGE = 'ReplicationTasksComponent',
+    MODEL_SYNC_PAGE = 'ModelSyncPageComponent',
+    MODEL_SYNC_TASKS_PAGE = 'ModelSyncExecutionTasksComponent',
     P2P_POLICIES_PAGE = 'PolicyComponent',
     P2P_TASKS_PAGE = 'P2pTaskListComponent',
     WEBHOOK_POLICIES_PAGE = 'WebhookComponent',
@@ -48,6 +50,10 @@ function testRoute(url: string) {
         }
     });
     return flag;
+}
+
+function pathOf(url: string): string {
+    return (url || '').split(/[?#]/)[0];
 }
 
 export class HarborRouteReuseStrategy implements RouteReuseStrategy {
@@ -82,6 +88,14 @@ export class HarborRouteReuseStrategy implements RouteReuseStrategy {
             ) {
                 this.shouldDeleteCache = false;
             }
+            if (
+                curr.routeConfig.data.routeConfigId ===
+                    RouteConfigId.MODEL_SYNC_TASKS_PAGE &&
+                future.routeConfig.data.routeConfigId ===
+                    RouteConfigId.MODEL_SYNC_PAGE
+            ) {
+                this.shouldDeleteCache = false;
+            }
             // action 2: from preheat tasks list page to PolicyComponent page
             if (
                 curr.routeConfig.data.routeConfigId ===
@@ -113,9 +127,18 @@ export class HarborRouteReuseStrategy implements RouteReuseStrategy {
         curr: ActivatedRouteSnapshot
     ): boolean {
         this.shouldKeepCache(future, curr);
+        const currUrl: string = curr['_routerState']?.url;
+        const futureUrl: string = future['_routerState']?.url;
+        if (testRoute(currUrl) && testRoute(futureUrl)) {
+            return false;
+        }
+        // A list is reused only when the filter query alone changes.
+        const currPath = pathOf(currUrl);
+        const futurePath = pathOf(futureUrl);
         if (
-            testRoute(curr['_routerState']?.url) &&
-            testRoute(future['_routerState']?.url)
+            testRoute(currPath) &&
+            testRoute(futurePath) &&
+            (currPath !== futurePath || currUrl === futureUrl)
         ) {
             return false;
         }

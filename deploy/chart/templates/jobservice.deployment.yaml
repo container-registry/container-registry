@@ -13,10 +13,7 @@ spec:
   replicas: {{ .Values.jobservice.replicas }}
   {{- end }}
   revisionHistoryLimit: {{ .Values.jobservice.revisionHistoryLimit | default .Values.global.revisionHistoryLimit }}
-  {{- with .Values.jobservice.deploymentStrategy }}
-  strategy:
-    {{- toYaml . | nindent 4 }}
-  {{- end }}
+  {{- include "harbor.deploymentStrategy" .Values.jobservice.deploymentStrategy | nindent 2 }}
   selector:
     matchLabels:
       {{- include "harbor.componentSelectorLabels" (dict "root" . "component" "jobservice") | nindent 6 }}
@@ -63,8 +60,10 @@ spec:
           envFrom:
             - configMapRef:
                 name: {{ template "harbor.jobservice" . }}-env
+            {{- if include "harbor.jobservice.secretHasData" . }}
             - secretRef:
                 name: {{ include "harbor.fullname" . }}-jobservice
+            {{- end }}
           env:
             - name: CORE_SECRET
               valueFrom:
@@ -110,7 +109,7 @@ spec:
               valueFrom:
                 secretKeyRef:
                   name: {{ include "harbor.database.secretName" . }}
-                  key: {{ .Values.database.existingSecretKey | default "POSTGRESQL_PASSWORD" }}
+                  key: {{ include "harbor.database.secretKey" . }}
             {{- include "harbor.database.tlsEnv" . | nindent 12 }}
             {{- end }}
             {{- include "harbor.extraCA.env" . | nindent 12 }}
