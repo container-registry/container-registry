@@ -613,9 +613,10 @@ $$;
 -- group links its projects in the same rank order, after any links it has.
 -- Links the API would refuse are skipped with a warning: deleted projects,
 -- proxy cache groups, opted-out projects, public groups linking private
--- projects, and links past linked_projects_max_lookup/max_depth. A pair
--- already linked is skipped, so a re-run adds nothing. If links were copied
--- and enable_commercial_linked_projects was never set or overridden by the
+-- projects, and links that push the group or any project reaching it past
+-- linked_projects_max_lookup/max_depth. A pair already linked is skipped, so
+-- a re-run adds nothing. If links were copied and
+-- enable_commercial_linked_projects was never set or overridden by the
 -- environment (harbor.linked_projects_gate_overridden, set by core), it is
 -- turned on so pulls through a former group keep working.
 DO $$
@@ -670,9 +671,18 @@ BEGIN
         END IF;
         SELECT COALESCE(max(rank), 0) INTO top FROM linked_project WHERE project_id = r.gid;
         INSERT INTO linked_project (project_id, linked_project_id, rank) VALUES (r.gid, r.sid, top + 1);
-        IF linked_project_reach_count(r.gid, max_lookup + 1, max_depth) > max_lookup
-           OR linked_project_reach_count(r.gid, max_lookup + 1, max_depth + 1)
-              > linked_project_reach_count(r.gid, max_lookup + 1, max_depth) THEN
+        -- like the API, check the group and every project whose lookup reaches it
+        IF EXISTS (
+            WITH RECURSIVE root(pid) AS (
+                SELECT r.gid
+                UNION
+                SELECT l.project_id FROM linked_project l JOIN root ON l.linked_project_id = root.pid
+            )
+            SELECT 1 FROM root
+             WHERE linked_project_reach_count(pid, max_lookup + 1, max_depth) > max_lookup
+                OR linked_project_reach_count(pid, max_lookup + 1, max_depth + 1)
+                   > linked_project_reach_count(pid, max_lookup + 1, max_depth)
+        ) THEN
             DELETE FROM linked_project WHERE project_id = r.gid AND linked_project_id = r.sid;
             RAISE WARNING 'project group % member % not linked: past linked_projects_max_lookup (%) or max_depth (%)',
                 r.gid, r.sid, max_lookup, max_depth;
