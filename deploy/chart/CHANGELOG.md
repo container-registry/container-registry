@@ -1,5 +1,28 @@
 # Changelog
 
+## [2.2.2](https://github.com/container-registry/container-registry/compare/chart-v2.2.1...chart-v2.2.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* Answer The Tab Icon Paths Through The API (backport [#1658](https://github.com/container-registry/container-registry/issues/1658)) ([#1659](https://github.com/container-registry/container-registry/issues/1659)) ([1c88e39](https://github.com/container-registry/container-registry/commit/1c88e393fa3fdb2b294522052bf598096116a4aa))
+* **chart:** Mount The Extra CA Bundle With The Valkey Subchart (backport [#1666](https://github.com/container-registry/container-registry/issues/1666)) ([#1681](https://github.com/container-registry/container-registry/issues/1681)) ([23beb31](https://github.com/container-registry/container-registry/commit/23beb316383ad6754c3959842ae7a92f8f15d087))
+* **chart:** Update The Postgres Subchart To 0.22.1 (release-2.16) ([#1649](https://github.com/container-registry/container-registry/issues/1649)) ([640d9fe](https://github.com/container-registry/container-registry/commit/640d9fe8bfa08166e670fbd2a27b66eb9a4990e4))
+* Keep Go Default CA Directories In SSL_CERT_DIR (backport [#1665](https://github.com/container-registry/container-registry/issues/1665)) ([#1680](https://github.com/container-registry/container-registry/issues/1680)) ([9c56edc](https://github.com/container-registry/container-registry/commit/9c56edcd65dcda902fd760003b7e0a62874318ff))
+* Set The Go Memory Limit From The Container Memory Limit (backport [#1587](https://github.com/container-registry/container-registry/issues/1587)) ([#1605](https://github.com/container-registry/container-registry/issues/1605)) ([2f22c65](https://github.com/container-registry/container-registry/commit/2f22c658d7a4c302505cc824c7900b2246bf0434))
+* Trust Mounted CA Certificates In Scratch Images (backport [#1626](https://github.com/container-registry/container-registry/issues/1626)) ([#1679](https://github.com/container-registry/container-registry/issues/1679)) ([e3a1a37](https://github.com/container-registry/container-registry/commit/e3a1a37908105d2ff8f9f3193820b0ed0ea89ef4))
+
+
+### Documentation
+
+* **chart:** Drop The Valkey Skip From The Extra CA Notes (backport [#1672](https://github.com/container-registry/container-registry/issues/1672)) ([#1682](https://github.com/container-registry/container-registry/issues/1682)) ([6daccf2](https://github.com/container-registry/container-registry/commit/6daccf2e93a32d08d4ade1c9c0ef1ef4b523737f))
+
+
+### Harbor Releases
+
+* release 2.16.1 ([#1497](https://github.com/container-registry/container-registry/issues/1497)) ([2e72cc1](https://github.com/container-registry/container-registry/commit/2e72cc114470692897dc64d7a285cd6c970b76a7))
+* Rename Repository To container-registry/container-registry (release-2.16) ([#1624](https://github.com/container-registry/container-registry/issues/1624)) ([974fa42](https://github.com/container-registry/container-registry/commit/974fa42c59502b11add35581c7b34e493226a04b))
+
 ## [2.2.1](https://github.com/container-registry/8gcr/compare/chart-v2.2.0...chart-v2.2.1) (2026-11-21)
 
 
