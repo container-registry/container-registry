@@ -63,7 +63,7 @@ jobs:
           CHART_INPUTS: |
             ^deploy/chart/
             ^\.github/workflows/pr-chart\.yml$
-            ^\.github/scripts/chart-annotate-images\.sh$
+            ^\.github/scripts/chart-annotate-images\.py$
         run: |
           echo "event=${EVENT_ACTION} stack=${STACK_NUMBER:-none}"
           base="${STACK_BASE_SHA:-${PR_BASE_SHA}}"
@@ -155,7 +155,7 @@ jobs:
         # registry credentials. The annotation names the images the chart
         # defaults to, the released appVersion in the release project.
         run: |
-          .github/scripts/chart-annotate-images.sh \
+          .github/scripts/chart-annotate-images.py \
             deploy/chart "${REGISTRY_ADDRESS}" "${RELEASE_PROJECT}"
 
       - name: Build chart dependencies
