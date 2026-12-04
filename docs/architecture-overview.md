@@ -86,7 +86,7 @@ Harbor is conventionally described in three layers:
 
 - **JobService** (`src/jobservice/main.go`) — executes asynchronous jobs (scan, replication, GC, retention, audit-log purge, etc.). Jobs run on Redis-backed queues via Harbor's fork of `gocraft/work` (`github.com/goharbor/work`). It communicates with Core over HTTP and reports job state. Job types are Generic (immediate), Scheduled (delayed), and Periodic (cron).
 
-- **Distribution registry** — `distribution/distribution` v3 built with the patches in `patches/distribution`, storing blobs and manifests in the configured backend. Patch 0003 adds the GC delete API (`DELETE /api/registry/blob/{digest}`, `DELETE /api/registry/{repo}/manifests/{digest}`, wrapping `storage.Vacuum`) that garbage collection calls, since the V2 API has no way to remove blob data. The chart's `image.source: upstream` mode runs vanilla `goharbor/registry-photon` instead, so it keeps the goharbor `registryctl` sidecar for GC. Distribution v3 supports **filesystem, S3, GCS, and Azure Blob** (plus `inmemory` for testing); the v2-era OpenStack Swift and Alibaba OSS drivers are no longer supported. Enforces access by validating Core-issued tokens.
+- **Distribution registry** — `distribution/distribution` v3 built with the patches in `patches/distribution`, storing blobs and manifests in the configured backend. Patch 0003 adds the GC delete API (`DELETE /api/registry/blob/{digest}`, `DELETE /api/registry/{repo}/manifests/{digest}`, wrapping `storage.Vacuum`) that garbage collection calls, since the V2 API has no way to remove blob data. Registries without that API keep a `registryctl` sidecar for GC in the chart: vanilla goharbor `registry-photon` (`image.source: upstream`) and Harbor Next registry tags before v2.17.0, which includes the chart's current default `appVersion` v2.16.0. Distribution v3 supports **filesystem, S3, GCS, and Azure Blob** (plus `inmemory` for testing); the v2-era OpenStack Swift and Alibaba OSS drivers are no longer supported. Enforces access by validating Core-issued tokens.
 
 - **Portal** (`src/portal`) — Angular UI for projects, repositories, artifacts, and system configuration. Its API client is generated from Swagger into `src/portal/ng-swagger-gen`.
 
@@ -178,7 +178,7 @@ These handful interactions capture the essence of how Harbor works. Each numbere
 2.  **Image push/pull** — client → Core (`/v2/*`) for authentication, authorization, and policy checks (e.g. quota on push); Core proxies blob/manifest transfer to the Distribution registry. Core persists metadata in PostgreSQL and caches manifest metadata in Redis (pull path checks the cache before the registry and writes back on a miss).
 3.  **API requests** — client → Core (`/api/v2.0/*`) → generated handler → controller → DAO (`src/pkg`) → PostgreSQL / Redis.
 4.  **Background jobs** — Core submits a job to JobService over HTTP; JobService executes it, updates status, and calls back Core on completion. Auto-scan is submitted by Core after a manifest PUT (when enabled).
-5.  **Garbage collection (two-phase)** — MARK in PostgreSQL finds unreferenced blobs/manifests; SWEEP runs as a JobService job that calls the registry's GC delete API to remove them from the storage backend (the `registryctl` sidecar in the chart's upstream mode).
+5.  **Garbage collection (two-phase)** — MARK in PostgreSQL finds unreferenced blobs/manifests; SWEEP runs as a JobService job that calls the registry's GC delete API to remove them from the storage backend (the `registryctl` sidecar where the registry lacks that API, see the Helm section).
 
 ## Deployment topologies
 The component set above is identical across deployments. What changes is how services are exposed, which processes are co-located, and which dependencies are bundled. The diagram above depicts the **Docker Compose** topology.
@@ -190,7 +190,7 @@ The component set above is identical across deployments. What changes is how ser
 
 ### Kubernetes / Helm (`deploy/chart/` — in development, not yet merged to this branch)
 - Core, JobService, Portal, Registry, and Exporter are separate **Deployments** fronted by ClusterIP **Services**; Trivy runs as a **StatefulSet**.
-- **GC**: with the default `image.source: 8gcr`, the registry container serves the GC delete API itself. With `image.source: upstream` (vanilla goharbor images), a `registryctl` sidecar runs in the registry pod and `REGISTRY_CONTROLLER_URL` points at it.
+- **GC**: a Harbor Next registry from v2.17.0 serves the GC delete API itself. The chart runs a `registryctl` sidecar in the registry pod, with `REGISTRY_CONTROLLER_URL` pointing at it, in three cases: goharbor registry images (`image.source: upstream` or a `registry-photon` repository), a Harbor Next registry tag before v2.17.0 (the chart default while `appVersion` is v2.16.0), or `registry.controller.enabled: true` (for digests and custom tags of older registries).
 - **No nginx proxy** — external exposure is via **Ingress**, Gateway API **HTTPRoute**, or OpenShift **Route**.
 - **Redis/Valkey** ships as an **in-cluster subchart** (`valkey.enabled`, on by default; bundled `valkey` dependency in `Chart.yaml`) or can be pointed at an external instance (`externalRedis`). **PostgreSQL is external** — the chart has no Postgres workload, so you supply it (the 8gcr GitOps bundle provisions one via CloudNativePG through the chart's `extraManifests` hook).
 - Persistence is via **PVCs** (registry, jobservice); the chart adds Kubernetes-native resources: ServiceAccounts, PodDisruptionBudgets, and a Prometheus `ServiceMonitor`.
@@ -199,4 +199,4 @@ The component set above is identical across deployments. What changes is how ser
 > The Helm chart details reflect the in-progress chart and may change before it lands.
 
 ## Development topology
-`task dev:up` runs Core, JobService, the patched registry, the Trivy adapter, and supporting services in Docker with hot reload. The Portal can run natively with HMR or in a container. Local ports are SLOT-offset (`SLOT=N` adds `N*100`); service ports and profiling endpoints are described in `devenv/README.md`.
+`task dev:up` runs Core, JobService, the patched registry, the Trivy adapter, and supporting services in Docker. Core and JobService hot-reload; the registry is a prebuilt binary (`task build:binary:registry:*`), so patch changes need a rebuild and a container restart. The Portal can run natively with HMR or in a container. Local ports are SLOT-offset (`SLOT=N` adds `N*100`); service ports and profiling endpoints are described in `devenv/README.md`.

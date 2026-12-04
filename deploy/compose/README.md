@@ -26,7 +26,7 @@ chmod 644 config/token_service_key.pem   # container UID 10000 ≠ host UID → 
 [ -f config/secret_key ] || openssl rand -base64 32 | tr -dc 'A-Za-z0-9' | head -c 16 > config/secret_key
 chmod 644 config/secret_key
 
-# 4. Start. --remove-orphans also stops the registryctl container left over
+# 4. Start. --remove-orphans also removes the registryctl container left over
 #    from releases before the registry served the GC API itself.
 docker compose up -d --remove-orphans
 
@@ -91,7 +91,7 @@ grep -q -- '-- PostgreSQL database dump complete' harbor.sql && echo "dump OK"
 # 2. Only after "dump OK": switch to the new compose file, then restart.
 #    The upgrade runs before the database.
 grep -q -- '-- PostgreSQL database dump complete' harbor.sql &&
-docker compose down &&
+docker compose down --remove-orphans &&
 docker compose up -d
 docker compose logs postgresql-upgrade
 ```
@@ -190,8 +190,13 @@ Images resolve to `${IMAGE_REPO}harbor-core:${HARBOR_TAG}`, so the value must en
 
 This compose file needs `HARBOR_TAG` v2.17.0 or later, or `latest` (the main
 branch build) until v2.17.0 is released. It has no registryctl service: the
-registry serves the GC deletion API itself, which older registry images lack,
-so garbage collection fails with them.
+registry serves the GC deletion API itself. With an older tag, garbage
+collection fails: the older JobService sends deletes to `registryctl:8080`,
+which does not exist here, and older registry images lack the API.
+
+To upgrade an existing install from a compose file that still had registryctl,
+raise `HARBOR_TAG` to v2.17.0 or later (or `latest`) first, then run
+`docker compose up -d --remove-orphans` so the old registryctl container goes.
 
 Keep `HARBOR_TAG` in step with this compose file. Its portal healthcheck probes
 `127.0.0.1:8081/healthz`, which older portal images do not serve, so an older
@@ -261,7 +266,7 @@ Portal (nginx) serves the Angular UI and reverse-proxies `/v2/`, `/api/`, `/pkg/
 - **Registry** (`:5000`) — `distribution/distribution` with the patches in `patches/distribution`; blob/manifest storage, plus the GC delete API (`/api/registry/*`) that JobService calls.
 - **registry-data** — Docker volume mounted at `/var/lib/registry`.
 - **Trivy Adapter** — vulnerability scanner. **Exporter** — Prometheus `/metrics`.
-- **Infrastructure** — PostgreSQL (`:5432`) and Redis/Valkey (`:6379`) are shared by Core, JobService, Trivy, and Exporter.
+- **Infrastructure** — PostgreSQL (`:5432`) and Redis/Valkey (`:6379`) are shared by Core, JobService, Trivy, and Exporter; the Registry uses Redis db 1 for its blob descriptor cache.
 
 ## Verify Push/Pull
 

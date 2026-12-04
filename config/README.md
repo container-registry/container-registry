@@ -17,6 +17,7 @@ Canonical configuration files shared across all deployment modes. These are the 
 - Log levels: **INFO** everywhere (jobservice loggers)
 - Registry storage delete: **enabled** (required for garbage collection)
 - Registry HTTP secret: placeholder — **must** be overridden via `REGISTRY_HTTP_SECRET` env var
+- Registry blob descriptor cache: **Redis db 1** (`storage.cache.blobdescriptor: redis`), so the GC deletion API can drop deleted blobs from it
 - JobService protocol: HTTP (runs behind Core, not exposed externally)
 - TLS: terminated at nginx via `nginx/tls.conf` — not at individual services
 
@@ -27,6 +28,7 @@ The dev environment (`devenv/docker-compose.yml`) mounts these same configs and 
 | Setting | Prod value | Dev override | Mechanism |
 |---------|-----------|--------------|-----------|
 | `storage.delete.enabled` | `true` | `false` | `REGISTRY_STORAGE_DELETE_ENABLED` env var (Distribution native) |
+| `redis.db` | `1` | `2` | `REGISTRY_REDIS_DB` env var (Distribution native) |
 
 Log levels in dev are controlled per-service via `LOG_LEVEL` env var in `devenv/docker-compose.yml` (for Core) — but jobservice log level is read from the config file only (`loadEnvs()` doesn't cover it). To use DEBUG logging in jobservice, edit `config/jobservice.yml` locally.
 

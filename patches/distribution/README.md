@@ -6,7 +6,7 @@ The list and order live in `DISTRIBUTION_PATCHES` in the root `Taskfile.yml`;
 a file in this directory that is not listed there is not applied.
 
 Patched builds report their version as `<DISTRIBUTION_VERSION>+patched.<N>`
-(e.g. `3.1.3+patched.2`), so `registry --version` and the startup log show
+(e.g. `3.1.3+patched.3`), so `registry --version` and the startup log show
 that the binary is not stock upstream.
 
 | Patch | Upstream | Effect |

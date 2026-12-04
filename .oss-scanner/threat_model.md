@@ -7,6 +7,7 @@ Go services (all under `src/`):
 - `core` (`src/core/`): REST API v2.0 (`src/server/v2.0/handler/`, generated from `api/v2.0/swagger.yaml`), the OCI Distribution API front (`src/server/registry/`) and the middleware chain in front of the registry (`src/server/middleware/`), the token service (`src/core/service/token/`), and authentication.
 - `jobservice` (`src/jobservice/`): async jobs (replication, GC, scan, retention, webhooks), driven through Redis.
 - `exporter` (`src/cmd/exporter/`) and the standalone DB migrator (`src/cmd/standalone-db-migrator/`).
+- The Harbor patches to the embedded registry (`patches/distribution/`). Patch 0003 adds the GC deletion API on the registry port (5000): `DELETE /api/registry/blob/{digest}` and `DELETE /api/registry/{repo}/manifests/{digest}`, authenticated with `Authorization: Harbor-Secret <JOBSERVICE_SECRET>`, plus an unauthenticated `GET /api/health`. None of the routes exist when `JOBSERVICE_SECRET` is unset.
 - The Angular portal (`src/portal/src/`).
 
 Untrusted input:
@@ -23,6 +24,7 @@ Trusted: system administrator configuration (`harbor.yml`, environment), the int
 Most:
 - Authentication and authorization: security context resolution (`src/server/middleware/security/`, `src/common/security/`), RBAC/permission evaluation (`src/pkg/permission/`), robot accounts (`src/pkg/robot/`, `src/controller/robot/`), registry token issuing and scope checks (`src/core/service/token/`, `src/server/middleware/v2auth/`). Cross-project access, privilege escalation between roles, and robot accounts exceeding their granted scope are the core of Harbor's security.
 - Tenant/project isolation in every API handler: a user with a role in project A must not read or modify project B. IDOR in `src/server/v2.0/handler/` is high impact.
+- The registry GC deletion API (patch 0003): any way to delete blobs or manifests without the jobservice secret, or through `/v2/` paths that reach these routes, destroys data for every project.
 - Proxy cache and replication: SSRF via endpoint URLs or redirects, credential leakage to remote registries, cache poisoning between projects.
 - Webhooks: SSRF to internal services, leaking secrets in payloads.
 - Secrets at rest and in responses: registry credentials, robot secrets, OIDC client secrets and CLI secrets must not reach anyone not entitled to them, through API responses, logs or webhook payloads. Returning a robot secret to the caller who creates or refreshes that robot (`src/server/v2.0/handler/robot.go`) is intended.
@@ -31,7 +33,7 @@ Most:
 
 Least / out of scope:
 - `tests/`, `make/` (packaging, installer and photon images), `tools/`, `taskfile/`, `.github/`, the Helm chart.
-- The embedded upstream registry (distribution/distribution) itself, unless Harbor's integration with it is at fault.
+- The embedded upstream registry (distribution/distribution) itself, unless Harbor's integration with it or the patches in `patches/distribution/` are at fault.
 - Trivy and other scanner adapters (separate repositories).
 - Generated code in `src/server/v2.0/models` and `src/server/v2.0/restapi` (report the swagger spec or template instead).
 - Issues that require system administrator privileges, unless they escape to the host or leak secrets that admins cannot otherwise read.
