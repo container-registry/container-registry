@@ -531,6 +531,12 @@ defn map-registry(legacy):
     extra-env =: concat(env-a env-b):V
     reg-img =: image-block(rc 'registry')
     ctl-img =: image-block(ctl 'registry.controller')
+    when ctl-img:
+      add-info 'registry.controller.image' 'registry.controller.image':
+        'Only used while the registryctl sidecar runs: with image.source
+         upstream or a Harbor Next registry tag before v2.17.0. From
+         v2.17.0 the registry serves the GC deletion API itself; remove
+         the override then.'
     up =: keep-if-not(reg.upload_purging registry-upload-purging-default)
     when present?(up):
       destination =: 'registry.config.storage.maintenance.uploadpurging'
