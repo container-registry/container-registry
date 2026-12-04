@@ -79,8 +79,8 @@ Container port
 
 {{/*
 The registryctl sidecar exists for registry images without the GC deletion
-API: vanilla goharbor (image.source=upstream) and Harbor Next releases before
-2.17.0. Their jobservice deletes GC blobs through registryctl, and on 404 it
+API: vanilla goharbor (image.source=upstream, or a registry-photon repository)
+and Harbor Next releases before 2.17.0. Their jobservice deletes GC blobs through registryctl, and on 404 it
 drops the DB rows and keeps the blobs, so pointing it at such a registry
 would leak storage silently. Harbor Next 2.17.0+ registries serve the
 deletion API themselves. registry.controller.enabled overrides the guess for
@@ -90,8 +90,17 @@ images the tag can't classify (digests, custom tags).
 {{- $set := (.Values.registry.controller | default dict).enabled -}}
 {{- if kindIs "bool" $set -}}
 {{- if $set -}}true{{- end -}}
-{{- else if or (eq (.Values.image.source | default "8gcr") "upstream") (include "harbor.registry.preGCAPI" .) -}}true
+{{- else if or (include "harbor.registry.goharbor" .) (include "harbor.registry.preGCAPI" .) -}}true
 {{- end -}}
+{{- end }}
+
+{{/*
+True for goharbor registry images: image.source=upstream, or a registry-photon
+repository (the goharbor name) set with the default source. Mirrors keep the
+name, so the repository suffix is the signal.
+*/}}
+{{- define "harbor.registry.goharbor" -}}
+{{- if or (eq (.Values.image.source | default "8gcr") "upstream") (regexMatch "(^|/)registry-photon$" (toString (.Values.registry.image | default dict).repository)) -}}true{{- end -}}
 {{- end }}
 
 {{/*
@@ -103,7 +112,7 @@ sprig can't parse every prerelease a tag may carry (rc.01).
 */}}
 {{- define "harbor.registry.preGCAPI" -}}
 {{- $img := .Values.registry.image | default dict -}}
-{{- if and (ne (.Values.image.source | default "8gcr") "upstream") (not $img.digest) -}}
+{{- if and (not (include "harbor.registry.goharbor" .)) (not $img.digest) -}}
 {{- $tag := $img.tag | default .Chart.AppVersion | toString -}}
 {{- if regexMatch "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$" $tag -}}
 {{- if semverCompare "<2.17.0" (regexReplaceAll "^v?([0-9]+\\.[0-9]+\\.[0-9]+).*$" $tag "${1}") -}}true{{- end -}}
@@ -117,8 +126,14 @@ registry.image.tag keeps a matching registryctl.
 */}}
 {{- define "harbor.registryctl.image" -}}
 {{- $img := deepCopy (.Values.registry.controller.image | default dict) -}}
-{{- if and (ne (.Values.image.source | default "8gcr") "upstream") (not $img.tag) (not $img.digest) -}}
-{{- $_ := set $img "tag" (.Values.registry.image.tag | default .Chart.AppVersion) -}}
+{{- $reg := .Values.registry.image | default dict -}}
+{{- $upstream := eq (.Values.image.source | default "8gcr") "upstream" -}}
+{{- if and (not $upstream) (include "harbor.registry.goharbor" .) (not $img.repository) -}}
+{{- $_ := set $img "repository" (regexReplaceAll "registry-photon$" $reg.repository "harbor-registryctl") -}}
+{{- if and (not $img.registry) $reg.registry -}}{{- $_ := set $img "registry" $reg.registry -}}{{- end -}}
+{{- end -}}
+{{- if and (not $upstream) (not $img.tag) (not $img.digest) -}}
+{{- $_ := set $img "tag" ($reg.tag | default .Chart.AppVersion) -}}
 {{- end -}}
 {{- include "harbor.image" (dict "imageRoot" $img "component" "registryctl" "root" .) -}}
 {{- end }}

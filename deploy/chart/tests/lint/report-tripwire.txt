@@ -36,7 +36,7 @@ WARN — review recommended (12)
   * proxy.components
       "registry" has no effect: the registry reaches storage directly and serves GC itself; the proxy env was only ever applied to the registryctl sidecar, which only upstream mode and pre-2.17 Harbor Next registry tags still run.
   * registry.controller
-      Ignored — the registryctl sidecar only runs with image.source upstream, a Harbor Next registry tag before v2.17.0, or registry.controller.enabled true; newer Harbor Next registries serve the GC deletion API themselves. Remove the block.
+      Ignored — the registryctl sidecar only runs with image.source upstream, a goharbor registry-photon repository, a Harbor Next registry tag before v2.17.0, or registry.controller.enabled true; newer Harbor Next registries serve the GC deletion API themselves. Remove the block.
   * database.existingTlsSecret
       sslmode verify-ca/verify-full usually needs the CA bundle Secret (database.existingTlsSecret) unless the PG certificate chains to a public CA.
 

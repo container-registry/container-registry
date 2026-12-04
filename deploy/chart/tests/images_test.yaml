@@ -11,6 +11,7 @@ templates:
   - templates/core.configmap.yaml
   - templates/core.secret.yaml
   - templates/registry.deployment.yaml
+  - templates/jobservice.secret.yaml
   - templates/registry.configmap.yaml
   - templates/registry.secret.yaml
   - templates/registryctl.configmap.yaml

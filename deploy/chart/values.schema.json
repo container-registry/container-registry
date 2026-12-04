@@ -203,7 +203,7 @@
         "noProxy": { "type": "string" },
         "components": {
           "type": "array",
-          "description": "Components that get proxy env. \"registry\" applies to the registryctl sidecar only, so it has an effect only where that sidecar runs (image.source=upstream, or a Harbor Next registry tag before v2.17.0).",
+          "description": "Components that get proxy env. \"registry\" applies to the registryctl sidecar only, so it has an effect only where that sidecar runs (image.source=upstream, a goharbor registry-photon repository, or a Harbor Next registry tag before v2.17.0).",
           "items": {
             "type": "string",
             "enum": ["core", "jobservice", "registry", "trivy"]
@@ -567,7 +567,7 @@
         },
         "controller": {
           "type": "object",
-          "description": "registryctl sidecar. Runs with image.source=upstream or a Harbor Next registry tag before v2.17.0, or when enabled is true; ignored otherwise.",
+          "description": "registryctl sidecar. Runs with image.source=upstream, a goharbor registry-photon repository or a Harbor Next registry tag before v2.17.0, or when enabled is true; ignored otherwise.",
           "properties": {
             "enabled": {
               "type": ["boolean", "null"],

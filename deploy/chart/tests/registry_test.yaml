@@ -5,6 +5,7 @@
 suite: registry component tests
 templates:
   - templates/registry.deployment.yaml
+  - templates/jobservice.secret.yaml
   - templates/registry.service.yaml
   - templates/registry.configmap.yaml
   - templates/registry.secret.yaml
@@ -1177,4 +1178,46 @@ tests:
       registry.controller.enabled: false
     asserts:
       - failedTemplate:
-          errorPattern: registry.controller.enabled=false with image.source=upstream
+          errorPattern: registry.controller.enabled=false with a goharbor registry image
+
+  # A goharbor registry-photon image with the default source has no GC
+  # deletion API either, so it keeps the sidecar on the goharbor registryctl.
+  - it: registry-photon repository keeps the goharbor registryctl sidecar
+    template: templates/registry.deployment.yaml
+    set:
+      externalURL: https://harbor.example.com
+      database.host: postgres.example.com
+      harborAdminPassword: Harbor12345
+      registry.image.repository: harbor.example.com/goharbor/registry-photon
+      registry.image.tag: "v2.17.0"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[1].image
+          value: harbor.example.com/goharbor/harbor-registryctl:v2.17.0
+
+  - it: registry-photon repository with a separate registry host keeps it
+    template: templates/registry.deployment.yaml
+    set:
+      externalURL: https://harbor.example.com
+      database.host: postgres.example.com
+      harborAdminPassword: Harbor12345
+      registry.image.registry: harbor.example.com
+      registry.image.repository: goharbor/registry-photon
+      registry.image.digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      registry.controller.image.tag: v2.17.0
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[1].image
+          value: harbor.example.com/goharbor/harbor-registryctl:v2.17.0
+
+  - it: registry.controller.enabled=false with registry-photon fails the render
+    template: templates/validate-values.yaml
+    set:
+      externalURL: https://harbor.example.com
+      database.host: postgres.example.com
+      harborAdminPassword: Harbor12345
+      registry.image.repository: goharbor/registry-photon
+      registry.controller.enabled: false
+    asserts:
+      - failedTemplate:
+          errorPattern: registry.controller.enabled=false with a goharbor registry image

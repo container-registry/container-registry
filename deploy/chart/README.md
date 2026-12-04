@@ -428,6 +428,28 @@ The chart skips generating its own registry ConfigMap and mounts `my-registry-co
 
 Same pattern available for `jobservice.existingConfigMap` and `portal.existingConfigMap`.
 
+### Garbage collection and the registryctl sidecar
+
+From v2.17.0 the Harbor Next registry serves the GC deletion API itself (`DELETE /api/registry/*` on port 5000, authenticated with `JOBSERVICE_SECRET`), so GC needs no second container. The chart still renders the `registryctl` sidecar when the registry image lacks that API:
+
+- `image.source: upstream`, or a goharbor `registry-photon` repository with the default source. The sidecar then uses the goharbor `harbor-registryctl` image on the registry tag.
+- A Harbor Next registry tag before v2.17.0: `registry.image.tag`, else the chart `appVersion`. Charts with `appVersion` v2.16.x run the sidecar by default.
+- `registry.controller.enabled: true`.
+
+The chart reads the version from the tag only. For a pre-2.17 registry pinned by digest or by a tag that is not a release version, set `registry.controller.enabled: true` and pin `registry.controller.image.tag` or `.digest`, otherwise the chart assumes a current registry and GC keeps the blobs:
+
+```yaml
+registry:
+  image:
+    digest: sha256:...                # a v2.16.x registry build
+  controller:
+    enabled: true
+    image:
+      tag: v2.16.0
+```
+
+When an upgrade moves the registry to v2.17.0 or later, the chart removes the sidecar container, its `http-controller` Service port (8080), `ctl-config.yml` in the registry ConfigMap and the `<release>-harbor-registryctl` ConfigMap (plus its Secret with jaeger tracing), and points `REGISTRY_CONTROLLER_URL` at the registry on port 5000. `helm upgrade` deletes those objects; with `helm template | kubectl apply`, delete those `registryctl` objects by hand. Remove the `registry.controller` block from your values then (`values-lint` warns while it is set).
+
 ### Gateway API Instead of Ingress
 
 ```yaml
@@ -537,7 +559,7 @@ core:
       exec:
         command: ["/bin/sh", "-c", "sleep 15"]
 
-registry:
+registry:           # also applied to the registryctl sidecar when it runs
   lifecycle:
     preStop:
       exec:
@@ -1070,11 +1092,11 @@ Kubernetes: `>=1.28.0-0`
 | registry.annotations | object | `{}` | Annotations for the Registry workload object (Deployment) |
 | registry.autoscaling | object | See [values.yaml](values.yaml) | HorizontalPodAutoscaler. See `core.autoscaling` for full docs. |
 | registry.config | object | See [values.yaml](values.yaml) | Full [distribution/distribution](https://distribution.github.io/distribution/about/configuration/) `config.yml` passed through verbatim. Used only when `existingConfigMap` is empty. Replace this entire block to switch storage backends or add any field distribution supports (notifications, health, custom middleware, etc.).  Chart-managed values injected via env-var override at runtime (these ALWAYS win over what's in this block — do not duplicate here):   - `http.addr`, `http.secret`, `http.debug.prometheus.enabled`   - `redis.*` (addr, password, db, tls)   - `log.level` (from `.Values.logLevel`)   - storage credentials when `storageCredentials.<backend>.existingSecret` is set  See `storageCredentials` below for the BYO-Secret pattern. For inline credentials use `registry.secret` (b64-encoded into the generated Secret) — do not put plaintext credentials in this block, they would be visible in the ConfigMap. |
-| registry.controller | object | See [values.yaml](values.yaml) | Registryctl sidecar. Runs only for registry images without the GC deletion API: `image.source: upstream`, or a Harbor Next registry tag before v2.17.0 (`registry.image.tag`, else the chart `appVersion`). Their jobservice runs GC deletes through it. Harbor Next 2.17.0+ registries serve the deletion API themselves and render no sidecar, so this block is ignored there. |
-| registry.controller.enabled | bool | unset (decided from the registry image) | Force the sidecar on (`true`) or off (`false`). Unset decides from `image.source` and the registry tag. Set `true` for a pre-2.17 Harbor Next registry pinned by digest or by a tag that is not a release version, together with `image.tag` or `image.digest` below. `false` with `image.source: upstream` fails the render. |
+| registry.controller | object | See [values.yaml](values.yaml) | Registryctl sidecar. Runs only for registry images without the GC deletion API: `image.source: upstream`, a goharbor `registry-photon` repository, or a Harbor Next registry tag before v2.17.0 (`registry.image.tag`, else the chart `appVersion`). Their jobservice runs GC deletes through it. Harbor Next 2.17.0+ registries serve the deletion API themselves and render no sidecar, so this block is ignored there. |
+| registry.controller.enabled | bool | unset (decided from the registry image) | Force the sidecar on (`true`) or off (`false`). Unset decides from `image.source` and the registry tag. Set `true` for a pre-2.17 Harbor Next registry pinned by digest or by a tag that is not a release version, together with `image.tag` or `image.digest` below. `false` with a goharbor registry image fails the render. |
 | registry.controller.image.digest | string | `""` | Pin by digest (sha256:...); used instead of tag when set |
 | registry.controller.image.registry | string | `""` | Registry host override; empty uses `image.source` (`global.imageRegistry` wins over both) |
-| registry.controller.image.repository | string | `""` | Repository override (path WITHOUT registry host); empty uses `image.source` |
+| registry.controller.image.repository | string | `""` | Repository override (path WITHOUT registry host); empty uses `image.source`, or `harbor-registryctl` next to a goharbor `registry-photon` repository |
 | registry.controller.image.tag | string | `""` | Registryctl image tag. Empty uses `registry.image.tag`, else the chart `appVersion`; with `image.source: upstream`, the `appVersion`. |
 | registry.controller.probes | object | See [values.yaml](values.yaml) | Probes for the registryctl sidecar. Same shape as `core.probes`. |
 | registry.controller.resources | object | {} (uses registry.resources) | registryctl sidecar resource requests/limits. Falls back to `registry.resources` when unset, so the sidecar can be sized independently of the registry container in the same pod. |

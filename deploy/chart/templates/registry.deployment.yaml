@@ -31,6 +31,8 @@ spec:
       annotations:
         checksum/configmap: {{ include (print $.Template.BasePath "/registry.configmap.yaml") . | sha256sum }}
         checksum/secret: {{ include (print $.Template.BasePath "/registry.secret.yaml") . | sha256sum }}
+        {{- /* The registry reads JOBSERVICE_SECRET to authenticate GC deletes; restart it when that Secret changes. */}}
+        checksum/jobservice-secret: {{ include (print $.Template.BasePath "/jobservice.secret.yaml") . | sha256sum }}
         {{- if $ctl }}
         checksum/registryctl-configmap: {{ include (print $.Template.BasePath "/registryctl.configmap.yaml") . | sha256sum }}
         checksum/registryctl-secret: {{ include (print $.Template.BasePath "/registryctl.secret.yaml") . | sha256sum }}

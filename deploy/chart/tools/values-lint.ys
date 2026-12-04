@@ -174,15 +174,15 @@ defn check-consistency(vals):
        chart uses the subchart and silently ignores externalRedis. Set
        valkey.enabled false to use the external Redis.'
 
-  upstream =: get-in(vals ['image' 'source']) == 'upstream'
+  upstream =: goharbor-registry?(vals)
   forced =: to-bool(get-in(vals ['registry' 'controller' 'enabled']))
   sidecar =: if(boolean?(forced) forced (upstream || pre-gc-api?(vals)))
   ctl-set =: present?(dissoc((get-in(vals ['registry' 'controller']) || {}) 'enabled'))
   proxied =: get-in(vals ['proxy' 'components']) || []
   when upstream && (forced == false):
     add-error 'registry.controller.enabled':
-      'false with image.source upstream — the goharbor registry has no
-       GC deletion API, so GC would drop database rows and keep the
+      'false with a goharbor registry image (image.source upstream or
+       registry-photon) — it has no GC deletion API, so GC would drop database rows and keep the
        blobs. helm template fails on this.'
   when proxied.has?('registry') && not(sidecar):
     add-warn 'proxy.components':
@@ -193,11 +193,18 @@ defn check-consistency(vals):
   when ctl-set && not(sidecar):
     add-warn 'registry.controller':
       'Ignored — the registryctl sidecar only runs with image.source
-       upstream, a Harbor Next registry tag before v2.17.0, or
+       upstream, a goharbor registry-photon repository, a Harbor Next
+       registry tag before v2.17.0, or
        registry.controller.enabled true; newer Harbor Next registries
        serve the GC deletion API themselves. Remove the block.'
   ctl-img =: get-in(vals ['registry' 'controller' 'image']) || {}
   ctl-pinned =: present?(ctl-img.tag) || present?(ctl-img.digest)
+  when upstream && (get-in(vals ['image' 'source']) != 'upstream'):
+    add-warn 'registry.image.repository':
+      'A goharbor registry-photon image has no GC deletion API, so the
+       registryctl sidecar runs (goharbor harbor-registryctl, same tag).
+       Running goharbor images is unsupported; use the 8gcr registry
+       image.'
   when (forced == true) && not(upstream) && not(pre-gc-api?(vals)) && not(ctl-pinned):
     add-warn 'registry.controller.image':
       'registry.controller.enabled forces the sidecar, but no
@@ -245,8 +252,13 @@ defn pre-gc-api?(vals):
   tag =: str(if(present?(img.tag) img.tag app.appVersion))
   ver =: re-find(/^v?(\d+)\.(\d+)\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/ tag)
   old =: ver && ((to-num(ver.1) < 2) || ((to-num(ver.1) == 2) && (to-num(ver.2) < 17)))
-  upstream =: get-in(vals ['image' 'source']) == 'upstream'
+  upstream =: goharbor-registry?(vals)
   boolean: (old && not(upstream) && not(present?(img.digest)))
+
+# Mirrors harbor.registry.goharbor.
+defn goharbor-registry?(vals):
+  repo =: str(get-in(vals ['registry' 'image' 'repository']) || '')
+  boolean: ((get-in(vals ['image' 'source']) == 'upstream') || re-find(/(^|\/)registry-photon$/ repo))
 
 # Boolean read that survives false values and applies a default for nil.
 defn flag(m path default):

@@ -797,8 +797,9 @@ registry:
       timeoutSeconds: 3
 
   # -- Registryctl sidecar. Runs only for registry images without the GC
-  # deletion API: `image.source: upstream`, or a Harbor Next registry tag
-  # before v2.17.0 (`registry.image.tag`, else the chart `appVersion`).
+  # deletion API: `image.source: upstream`, a goharbor `registry-photon`
+  # repository, or a Harbor Next registry tag before v2.17.0
+  # (`registry.image.tag`, else the chart `appVersion`).
   # Their jobservice runs GC deletes through it. Harbor Next 2.17.0+
   # registries serve the deletion API themselves and render no sidecar,
   # so this block is ignored there.
@@ -808,13 +809,14 @@ registry:
     # `image.source` and the registry tag. Set `true` for a pre-2.17 Harbor
     # Next registry pinned by digest or by a tag that is not a release
     # version, together with `image.tag` or `image.digest` below. `false`
-    # with `image.source: upstream` fails the render.
+    # with a goharbor registry image fails the render.
     # @default -- unset (decided from the registry image)
     enabled: null
     image:
       # -- Registry host override; empty uses `image.source` (`global.imageRegistry` wins over both)
       registry: ""
-      # -- Repository override (path WITHOUT registry host); empty uses `image.source`
+      # -- Repository override (path WITHOUT registry host); empty uses `image.source`,
+      # or `harbor-registryctl` next to a goharbor `registry-photon` repository
       repository: ""
       # -- Registryctl image tag. Empty uses `registry.image.tag`, else the
       # chart `appVersion`; with `image.source: upstream`, the `appVersion`.

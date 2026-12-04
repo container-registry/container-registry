@@ -118,7 +118,7 @@ jobs:
         # Shared with the chart-ci dry run so the release-only packaging
         # path is exercised on every chart PR, not first on release day.
         run: |
-          .github/scripts/chart-annotate-images.sh \
+          .github/scripts/chart-annotate-images.py \
             deploy/chart "${REGISTRY_ADDRESS}" "${REGISTRY_PROJECT}"
 
       - name: Install Artifact Hub CLI

@@ -600,8 +600,8 @@ Validate required values
 {{- if and (not (kindIs "invalid" $legacyEgress)) (ne (toString $legacyEgress) "") }}
 {{- fail (printf "network.allowPrivateNetworkAccess (%v) was removed: set network.webhookEgress.policy instead (true: allow_all, false: public_only, unset: block_restricted) and remove network.allowPrivateNetworkAccess." $legacyEgress) }}
 {{- end }}
-{{- if and (eq (.Values.image.source | default "8gcr") "upstream") (eq (toString (.Values.registry.controller | default dict).enabled) "false") }}
-{{- fail "registry.controller.enabled=false with image.source=upstream: the goharbor registry has no GC deletion API, so GC would drop database rows and keep the blobs. Remove registry.controller.enabled." }}
+{{- if and (include "harbor.registry.goharbor" .) (eq (toString (.Values.registry.controller | default dict).enabled) "false") }}
+{{- fail "registry.controller.enabled=false with a goharbor registry image (image.source=upstream or registry-photon): it has no GC deletion API, so GC would drop database rows and keep the blobs. Remove registry.controller.enabled." }}
 {{- end }}
 {{- if not .Values.externalURL }}
 {{- fail "externalURL is required. Please set externalURL in your values." }}
