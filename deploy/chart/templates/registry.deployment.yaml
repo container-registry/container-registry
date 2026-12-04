@@ -7,6 +7,8 @@
 {{- $redisAuth := or .Values.valkey.auth.enabled $extAuth -}}
 {{- $caExt := eq (include "harbor.redis.caBundleEnabled" .) "true" -}}
 {{- $ctl := include "harbor.registryctl.enabled" . -}}
+{{- $regCA := dict "root" . "goharbor" (include "harbor.registry.goharbor" .) "name" "registry" "image" (include "harbor.image" (dict "imageRoot" .Values.registry.image "component" "registry" "root" .)) "dir" "/home/harbor" "securityContext" .Values.registry.securityContext "resources" .Values.registry.resources -}}
+{{- $ctlCA := dict "root" . "goharbor" (and $ctl (or (include "harbor.registry.goharbor" .) (include "harbor.image.goharbor" (dict "root" . "imageRoot" .Values.registry.controller.image)))) "name" "registryctl" "image" (include "harbor.registryctl.image" .) "dir" "/home/harbor" "securityContext" .Values.registry.securityContext "resources" (.Values.registry.controller.resources | default .Values.registry.resources) -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -57,9 +59,15 @@ spec:
       {{- end }}
       securityContext:
         {{- toYaml .Values.registry.podSecurityContext | nindent 8 }}
-      {{- with .Values.registry.initContainers }}
+      {{- $caInit := printf "%s\n%s" (include "harbor.goharborCA.initContainer" $regCA) (include "harbor.goharborCA.initContainer" $ctlCA) | trim }}
+      {{- if or $caInit .Values.registry.initContainers }}
       initContainers:
+        {{- with $caInit }}
+        {{- . | nindent 8 }}
+        {{- end }}
+        {{- with .Values.registry.initContainers }}
         {{- tpl (toYaml .) $ | nindent 8 }}
+        {{- end }}
       {{- end }}
       containers:
         - name: registry
@@ -160,6 +168,9 @@ spec:
             - name: tmp
               mountPath: /tmp
             {{- include "harbor.extraCA.volumeMount" . | nindent 12 }}
+            {{- with include "harbor.goharborCA.volumeMounts" $regCA }}
+            {{- . | nindent 12 }}
+            {{- end }}
         {{- if $ctl }}
         - name: registryctl
           securityContext:
@@ -269,6 +280,9 @@ spec:
             - name: tmp
               mountPath: /tmp
             {{- include "harbor.extraCA.volumeMount" . | nindent 12 }}
+            {{- with include "harbor.goharborCA.volumeMounts" $ctlCA }}
+            {{- . | nindent 12 }}
+            {{- end }}
         {{- end }}
       volumes:
         - name: tmp
@@ -300,4 +314,7 @@ spec:
                 path: key.json
         {{- end }}
         {{- include "harbor.extraCA.volume" . | nindent 8 }}
+        {{- with include "harbor.goharborCA.volume" (ternary $regCA $ctlCA (not (empty (include "harbor.goharborCA.enabled" $regCA)))) }}
+        {{- . | nindent 8 }}
+        {{- end }}
       {{- include "harbor.podScheduling" (dict "component" .Values.registry "root" $) | nindent 6 }}

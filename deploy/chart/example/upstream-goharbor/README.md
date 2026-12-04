@@ -35,3 +35,16 @@ helm install harbor . -n harbor -f example/upstream-goharbor/values.yaml
   image while preserving the repository path, and wins over `image.source`. The
   bundled valkey subchart image is not covered — mirror and override it via the
   `valkey.*` values separately.
+
+## Differences from the 8gcr images
+
+The chart adapts two defaults to the goharbor images:
+
+- **Read-only root filesystem.** The goharbor entrypoints run `install_cert.sh`,
+  which writes the CA bundle into the image. Core, jobservice, exporter,
+  registry and the registryctl sidecar keep `readOnlyRootFilesystem: true` and
+  get a `ca-bundle-<container>` init container plus an `emptyDir` mounted at the
+  paths the script writes. With `readOnlyRootFilesystem: false` the chart
+  renders neither.
+- **Registry Redis address.** `registry-photon` is distribution v2.8, so the
+  registry `config.yml` sets `redis.addr` instead of the v3 `redis.addrs` list.

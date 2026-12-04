@@ -1,3 +1,4 @@
+{{- $ca := dict "root" . "goharbor" (include "harbor.image.goharbor" (dict "root" . "imageRoot" .Values.core.image)) "name" "core" "image" (include "harbor.image" (dict "imageRoot" .Values.core.image "component" "core" "root" .)) "dir" "/harbor" "securityContext" .Values.core.securityContext "resources" .Values.core.resources -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -45,9 +46,15 @@ spec:
       {{- end }}
       securityContext:
         {{- toYaml .Values.core.podSecurityContext | nindent 8 }}
-      {{- with .Values.core.initContainers }}
+      {{- $caInit := include "harbor.goharborCA.initContainer" $ca | trim }}
+      {{- if or $caInit .Values.core.initContainers }}
       initContainers:
+        {{- with $caInit }}
+        {{- . | nindent 8 }}
+        {{- end }}
+        {{- with .Values.core.initContainers }}
         {{- tpl (toYaml .) $ | nindent 8 }}
+        {{- end }}
       {{- end }}
       containers:
         - name: core
@@ -167,6 +174,9 @@ spec:
               mountPath: /tmp
             {{- include "harbor.database.tlsVolumeMount" . | nindent 12 }}
             {{- include "harbor.extraCA.volumeMount" . | nindent 12 }}
+            {{- with include "harbor.goharborCA.volumeMounts" $ca }}
+            {{- . | nindent 12 }}
+            {{- end }}
       volumes:
         - name: config
           configMap:
@@ -206,4 +216,7 @@ spec:
           emptyDir: {}
         {{- include "harbor.database.tlsVolume" . | nindent 8 }}
         {{- include "harbor.extraCA.volume" . | nindent 8 }}
+        {{- with include "harbor.goharborCA.volume" $ca }}
+        {{- . | nindent 8 }}
+        {{- end }}
       {{- include "harbor.podScheduling" (dict "component" .Values.core "root" $) | nindent 6 }}

@@ -269,8 +269,14 @@ log:
   level: {{ .Values.logLevel }}
   {{- end }}
 redis:
+  {{- if include "harbor.registry.goharbor" . }}
+  {{- /* registry-photon is distribution v2.8: it ignores addrs and then
+         panics on the redis layerinfo cache without an address. */}}
+  addr: {{ include "harbor.redis.hostWithPort" . | quote }}
+  {{- else }}
   addrs:
     - {{ include "harbor.redis.hostWithPort" . | quote }}
+  {{- end }}
   {{- if contains "sentinel" (include "harbor.redis.scheme" .) }}
   sentinelMasterSet: {{ include "harbor.redis.masterSet" . | quote }}
   {{- end }}
@@ -467,6 +473,72 @@ Return image pull policy
 */}}
 {{- define "harbor.imagePullPolicy" -}}
 {{- .Values.image.pullPolicy | default "IfNotPresent" -}}
+{{- end }}
+
+{{/*
+True for a goharbor component image: image.source=upstream, a repository
+under goharbor/, or registry-photon (mirrors keep these names).
+Usage: include "harbor.image.goharbor" (dict "root" $ "imageRoot" .Values.core.image)
+*/}}
+{{- define "harbor.image.goharbor" -}}
+{{- $repo := toString (.imageRoot | default dict).repository -}}
+{{- if or (eq (.root.Values.image.source | default "8gcr") "upstream") (regexMatch "(^|/)goharbor/" $repo) (regexMatch "(^|/)registry-photon$" $repo) -}}true{{- end -}}
+{{- end }}
+
+{{/*
+goharbor images start through install_cert.sh, which copies the image CA
+bundle to <dir>/ca-bundle.crt.original once and then rewrites
+/etc/pki/tls/certs/ca-bundle.crt from it, so a read-only root filesystem
+crashes them. Instead of a writable root, the chart puts both paths on an
+emptyDir: an init container running the same image saves the bundle, and the
+container mounts that copy plus a writable, empty certs directory. An emptyDir
+alone does not work, because it would hide the bundle the script copies from.
+
+All helpers take (dict "root" $ "goharbor" <bool> "name" <container>
+"image" <ref> "dir" <install_cert.sh dir> "securityContext" <ctx>
+"resources" <res>) and render nothing unless goharbor is set and the root
+filesystem is read-only.
+*/}}
+{{- define "harbor.goharborCA.enabled" -}}
+{{- if and .goharbor (.securityContext | default dict).readOnlyRootFilesystem -}}true{{- end -}}
+{{- end }}
+
+{{- define "harbor.goharborCA.initContainer" -}}
+{{- if include "harbor.goharborCA.enabled" . -}}
+- name: ca-bundle-{{ .name }}
+  image: {{ .image }}
+  imagePullPolicy: {{ include "harbor.imagePullPolicy" .root }}
+  command:
+    - sh
+    - -c
+    - mkdir -p /goharbor-ca/{{ .name }}/certs && cp /etc/pki/tls/certs/ca-bundle.crt /goharbor-ca/{{ .name }}/ca-bundle.crt.original
+  securityContext:
+    {{- toYaml .securityContext | nindent 4 }}
+  resources:
+    {{- toYaml .resources | nindent 4 }}
+  volumeMounts:
+    - name: goharbor-ca
+      mountPath: /goharbor-ca
+{{- end }}
+{{- end }}
+
+{{- define "harbor.goharborCA.volumeMounts" -}}
+{{- if include "harbor.goharborCA.enabled" . -}}
+- name: goharbor-ca
+  mountPath: /etc/pki/tls/certs
+  subPath: {{ .name }}/certs
+- name: goharbor-ca
+  mountPath: {{ .dir }}/ca-bundle.crt.original
+  subPath: {{ .name }}/ca-bundle.crt.original
+  readOnly: true
+{{- end }}
+{{- end }}
+
+{{- define "harbor.goharborCA.volume" -}}
+{{- if include "harbor.goharborCA.enabled" . -}}
+- name: goharbor-ca
+  emptyDir: {}
+{{- end }}
 {{- end }}
 
 {{/*
