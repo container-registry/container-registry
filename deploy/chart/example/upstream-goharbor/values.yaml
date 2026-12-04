@@ -9,6 +9,9 @@
 # goharbor repositories for every component (including the renamed
 # registry-photon and trivy-adapter-photon). No per-component image config is
 # needed — see the harbor.image.sourceMap helper for the exact map.
+#
+# DEPRECATED: image.source: upstream will be removed in the chart for Harbor
+# 2.18. It stays the rollback path to goharbor 2.15 and 2.16 until then.
 
 externalURL: "https://harbor.example.com"
 # REQUIRED — change this (or point existingSecretAdminPassword at a Secret).

@@ -1,0 +1,9 @@
+============================================================
+  values-lint: tests/lint/values-upstream.yaml
+============================================================
+
+WARN — review recommended (1)
+  * image.source
+      upstream is deprecated and will be removed in the chart for Harbor 2.18. It still works as the rollback path to goharbor 2.15 and 2.16. Switch to the default 8gcr images.
+
+0 error(s), 1 warning(s).

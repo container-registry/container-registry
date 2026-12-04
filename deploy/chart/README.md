@@ -182,6 +182,10 @@ image:
   source: upstream   # 8gcr (default) | upstream
 ```
 
+`image.source: upstream` is deprecated and will be removed in the chart for
+Harbor 2.18. Until then it stays the rollback path to goharbor 2.15 and 2.16;
+the install notes and `task helm:values-lint` warn when it is set.
+
 Override an individual image with `<component>.image.{registry,repository,tag,digest}`
 — `repository` is the path without the registry host, and `digest` pins by
 sha256 instead of the tag. For an air-gapped mirror, set `global.imageRegistry`
@@ -974,7 +978,7 @@ Kubernetes: `>=1.28.0-0`
 | harborAdminPassword | string | `""` | Harbor admin password (initial setup). **REQUIRED** unless `existingSecretAdminPassword` is set. Do not use the legacy default `Harbor12345` — it is publicly known. For production reference a pre-created Secret via `existingSecretAdminPassword` rather than passing the value here. Rotate from the Harbor UI after first login. |
 | image | object | `{"pullPolicy":"IfNotPresent","source":"8gcr"}` | Global image settings |
 | image.pullPolicy | string | `"IfNotPresent"` | Image pull policy for all Harbor components |
-| image.source | string | `"8gcr"` | Image source preset: `8gcr` (8gcr builds, default) or `upstream` (docker.io/goharbor/*). Selects the registry + per-component repository for every component. Per-component `image.registry`/`image.repository` override it; `global.imageRegistry` overrides the registry on top. See the `harbor.image.sourceMap` helper for the exact map (upstream renames the registry image to `registry-photon` and trivy to `trivy-adapter-photon`). |
+| image.source | string | `"8gcr"` | Image source preset: `8gcr` (8gcr builds, default) or `upstream` (docker.io/goharbor/*). Selects the registry + per-component repository for every component. Per-component `image.registry`/`image.repository` override it; `global.imageRegistry` overrides the registry on top. See the `harbor.image.sourceMap` helper for the exact map (upstream renames the registry image to `registry-photon` and trivy to `trivy-adapter-photon`). `upstream` is DEPRECATED and will be removed in the chart for Harbor 2.18. Until then it stays the rollback path to goharbor 2.15 and 2.16. |
 | imageCredentials | object | `{}` | Credentials to pull images imageCredentials:   registry: xyz.com   username: xxx   password: yyy   email: zzz@xyz.com |
 | imagePullSecrets | list | [] | List of image pull secrets |
 | ingress | object | `{"annotations":{"nginx.ingress.kubernetes.io/proxy-body-size":"0"},"autoGenCert":true,"className":"","core":"","enabled":true,"hosts":[],"labels":{},"tls":[]}` | Ingress configuration |

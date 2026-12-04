@@ -117,9 +117,11 @@ tasks:
       - ys tools/values-lint.ys tests/lint/values-clean.yaml 2> tests/lint/.report-clean.gen.txt
       - cmd: ys tools/values-lint.ys tests/lint/values-tripwire.yaml 2> tests/lint/.report-tripwire.gen.txt
         ignore_error: true
+      - ys tools/values-lint.ys tests/lint/values-upstream.yaml 2> tests/lint/.report-upstream.gen.txt
       - defer: rm -f tests/lint/.report-*.gen.txt
       - diff -u tests/lint/report-clean.txt tests/lint/.report-clean.gen.txt
       - diff -u tests/lint/report-tripwire.txt tests/lint/.report-tripwire.gen.txt
+      - diff -u tests/lint/report-upstream.txt tests/lint/.report-upstream.gen.txt
       # the tripwire fixture must exit non-zero (it contains ERROR findings)
       - cmd: ys tools/values-lint.ys tests/lint/values-tripwire.yaml > /dev/null 2>&1 && exit 1 || echo "tripwire fixture correctly exits non-zero"
       - echo "values-lint golden tests PASS"
