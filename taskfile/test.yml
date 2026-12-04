@@ -157,6 +157,19 @@ tasks:
           # shellcheck disable=SC2086
           UTTEST=true go test {{.RACE_FLAGS | default ""}} -timeout=15m {{.COVER_FLAGS}} {{.TEST_FLAGS}} $pkgs
 
+  distribution-patches:
+    desc: "Run the Distribution tests the patches in DISTRIBUTION_PATCHES touch"
+    # The registry build only compiles the patched tree, so patch tests run nowhere else.
+    cmd: |
+      DIST_DIR=$(mktemp -d)
+      trap 'rm -rf "$DIST_DIR"' EXIT
+      git -c advice.detachedHead=false clone --quiet --branch {{.DISTRIBUTION_VERSION}} --depth 1 {{.DISTRIBUTION_SRC}} "$DIST_DIR"
+      cd "$DIST_DIR"
+      {{- range .DISTRIBUTION_PATCHES}}
+      git apply "{{$.ROOT_DIR}}/{{.}}"
+      {{- end}}
+      go test {{.RACE_FLAGS | default ""}} -count=1 {{.TEST_FLAGS}} ./registry/handlers/ ./registry/storage/
+
   unit:db:
     desc: "Run DB-dependent unit tests serially (needs PostgreSQL + Redis)"
     cmds:
