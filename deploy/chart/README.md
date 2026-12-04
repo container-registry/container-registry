@@ -794,7 +794,7 @@ Kubernetes: `>=1.28.0-0`
 
 | Repository | Name | Version |
 |------------|------|---------|
-| oci://8gears.container-registry.com/8gcr/charts | harbor-scanner-trivy | 1.1.3 |
+| oci://8gears.container-registry.com/8gcr/charts | harbor-scanner-trivy | 1.1.4 |
 | oci://ghcr.io/valkey-io/valkey-helm | valkey | 1.1.0 |
 | oci://registry-1.docker.io/cloudpirates | postgresql(postgres) | 0.22.1 |
 
