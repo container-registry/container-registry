@@ -39,7 +39,7 @@
           "type": "string",
           "enum": ["8gcr", "upstream"],
           "default": "8gcr",
-          "description": "Image source preset: 8gcr (8gcr builds) or upstream (docker.io/goharbor/*). Selects the registry + per-component repository."
+          "description": "Image source preset: 8gcr (8gcr builds) or upstream (docker.io/goharbor/*). Selects the registry + per-component repository. upstream is deprecated and will be removed in the chart for Harbor 2.18."
         },
         "pullPolicy": {
           "type": "string",
