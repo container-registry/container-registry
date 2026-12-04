@@ -6,6 +6,13 @@ This changelog mirrors [GitHub Releases](https://github.com/container-registry/h
 
 ---
 
+## [2.16.2](https://github.com/container-registry/container-registry/compare/v2.16.1...v2.16.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* Update Distribution To v3.1.3 And Refresh Registry Patches (backport [#1712](https://github.com/container-registry/container-registry/issues/1712)) ([#1713](https://github.com/container-registry/container-registry/issues/1713)) ([2b9f64e](https://github.com/container-registry/container-registry/commit/2b9f64e52ad34624678cde389970204696a330b5))
+
 ## [2.16.1](https://github.com/container-registry/container-registry/compare/v2.16.0...v2.16.1) (2026-12-03)
 
 
