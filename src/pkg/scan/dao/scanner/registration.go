@@ -136,6 +136,17 @@ func ListRegistrations(ctx context.Context, query *q.Query) ([]*Registration, er
 	return l, err
 }
 
+// ReleaseRegistration clears only the immutable flag, so a caller holding an older copy of the
+// row cannot overwrite fields another core instance changed meanwhile.
+func ReleaseRegistration(ctx context.Context, UUID string) error {
+	o, err := orm.FromContext(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = o.QueryTable(new(Registration)).Filter("uuid", UUID).Update(orm.Params{"immutable": false})
+	return err
+}
+
 // SetDefaultRegistration sets the specified registration as default one
 func SetDefaultRegistration(ctx context.Context, UUID string) error {
 	f := func(ctx context.Context) error {

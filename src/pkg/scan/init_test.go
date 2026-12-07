@@ -411,6 +411,56 @@ func TestEnsureScannersRenameAndConflicts(t *testing.T) {
 		mgr.AssertExpectations(t)
 	})
 
+	t.Run("Should adopt a registration created concurrently with the wanted name", func(t *testing.T) {
+		mgr := &mocks.Manager{}
+		scannerManager = mgr
+
+		mgr.On("List", mock.Anything, &q.Query{
+			Keywords: map[string]any{"name__in": []string{"NeuVector"}},
+		}).Return([]*scanner.Registration{}, nil)
+		mgr.On("List", mock.Anything, &q.Query{
+			Keywords: map[string]any{"url": "https://nv:9443"},
+		}).Return([]*scanner.Registration{
+			{UUID: "uuid-nv", Name: "NeuVector", URL: "https://nv:9443", Immutable: true},
+		}, nil)
+
+		err := EnsureScanners(context.TODO(), []scanner.Registration{
+			{Name: "NeuVector", URL: "https://nv:9443", Immutable: true},
+		})
+
+		assert.NoError(t, err)
+		mgr.AssertExpectations(t)
+		mgr.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
+	})
+
+	t.Run("Should adopt the URL holder when the create conflicts on the URL", func(t *testing.T) {
+		mgr := &mocks.Manager{}
+		scannerManager = mgr
+
+		urlQuery := &q.Query{Keywords: map[string]any{"url": "https://nv:9443"}}
+		mgr.On("List", mock.Anything, &q.Query{
+			Keywords: map[string]any{"name__in": []string{"NV"}},
+		}).Return([]*scanner.Registration{}, nil)
+		mgr.On("List", mock.Anything, urlQuery).Return([]*scanner.Registration{}, nil).Once()
+		mgr.On("Create", mock.Anything, mock.Anything).Return("", errors.New("conflict"))
+		mgr.On("List", mock.Anything, &q.Query{
+			Keywords: map[string]any{"name": "NV"},
+		}).Return([]*scanner.Registration{}, nil)
+		mgr.On("List", mock.Anything, urlQuery).Return([]*scanner.Registration{
+			{UUID: "uuid-nv", Name: "NeuVector", URL: "https://nv:9443", Immutable: true},
+		}, nil).Once()
+		mgr.On("Update", mock.Anything, &scanner.Registration{
+			UUID: "uuid-nv", Name: "NV", URL: "https://nv:9443", Immutable: true,
+		}).Return(nil)
+
+		err := EnsureScanners(context.TODO(), []scanner.Registration{
+			{Name: "NV", URL: "https://nv:9443", Immutable: true},
+		})
+
+		assert.NoError(t, err)
+		mgr.AssertExpectations(t)
+	})
+
 	t.Run("Should report the create error when nothing was created", func(t *testing.T) {
 		mgr := &mocks.Manager{}
 		scannerManager = mgr
@@ -457,22 +507,23 @@ func TestReleaseImmutableScanners(t *testing.T) {
 			{Name: "NeuVector", UUID: "uuid-nv", Immutable: true},
 			{Name: "Old", UUID: "uuid-old", Immutable: true},
 		}, nil)
-		mgr.On("Update", mock.Anything, &scanner.Registration{Name: "Old", UUID: "uuid-old"}).Return(nil)
+		mgr.On("Release", mock.Anything, "uuid-old").Return(nil)
 
 		err := ReleaseImmutableScanners(context.TODO(), []string{"Trivy", "NeuVector"})
 		assert.NoError(t, err)
 		mgr.AssertExpectations(t)
 		mgr.AssertNotCalled(t, "Delete", mock.Anything, mock.Anything)
+		mgr.AssertNotCalled(t, "Update", mock.Anything, mock.Anything)
 	})
 
-	t.Run("Should return error when the update fails", func(t *testing.T) {
+	t.Run("Should return error when the release fails", func(t *testing.T) {
 		mgr := &mocks.Manager{}
 		scannerManager = mgr
 
 		mgr.On("List", mock.Anything, immutableQuery).Return([]*scanner.Registration{
 			{Name: "Old", UUID: "uuid-old", Immutable: true},
 		}, nil)
-		mgr.On("Update", mock.Anything, mock.Anything).Return(errors.New("DB error"))
+		mgr.On("Release", mock.Anything, "uuid-old").Return(errors.New("DB error"))
 
 		err := ReleaseImmutableScanners(context.TODO(), nil)
 		assert.EqualError(t, err, "releasing scanner Old: DB error")

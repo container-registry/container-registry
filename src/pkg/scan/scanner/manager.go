@@ -47,6 +47,9 @@ type Manager interface {
 	// Update updates the specified scanner registration.
 	Update(ctx context.Context, registration *scanner.Registration) error
 
+	// Release makes the specified immutable registration editable, leaving its other fields untouched.
+	Release(ctx context.Context, registrationUUID string) error
+
 	// Delete deletes the specified scanner registration.
 	Delete(ctx context.Context, registrationUUID string) error
 
@@ -143,6 +146,14 @@ func (bm *basicManager) Delete(ctx context.Context, registrationUUID string) err
 	}
 
 	return scanner.DeleteRegistration(ctx, registrationUUID)
+}
+
+func (bm *basicManager) Release(ctx context.Context, registrationUUID string) error {
+	if len(registrationUUID) == 0 {
+		return errors.New("empty UUID to release")
+	}
+
+	return scanner.ReleaseRegistration(ctx, registrationUUID)
 }
 
 // List ...

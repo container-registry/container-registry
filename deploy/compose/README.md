@@ -235,7 +235,12 @@ DEFAULT_SCANNER=NeuVector
 Each entry accepts `name`, `url`, `description`, `auth` (`Basic`, `Bearer` or
 `APIKey`), `access_credential` or `access_credential_env` (the name of another
 environment variable holding it), `skip_cert_verify`, and `use_internal_addr`.
-An invalid list stops Core at startup with the offending entry in the log.
+The name `Trivy` is reserved. An invalid list stops Core at startup with the
+offending entry in the log.
+
+Core only sees the variables listed under its `environment:` block, so with
+Compose use `access_credential` inline. For `access_credential_env`, add that
+variable to `core.environment` in a `docker-compose.override.yaml`.
 
 ## Registry Proxy
 

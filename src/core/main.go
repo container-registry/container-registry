@@ -398,7 +398,7 @@ func registerExporterCollectors(cfg *models.Metric) {
 }
 
 func registerScanners(ctx context.Context) {
-	configured, err := scannersFromEnv(config.WithTrivy())
+	configured, err := scannersFromEnv()
 	if err != nil {
 		log.Fatalf("invalid scanner configuration: %v", err)
 	}

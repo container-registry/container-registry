@@ -207,6 +207,24 @@ func (_m *Manager) List(ctx context.Context, query *q.Query) ([]*daoscanner.Regi
 	return r0, r1
 }
 
+// Release provides a mock function with given fields: ctx, registrationUUID
+func (_m *Manager) Release(ctx context.Context, registrationUUID string) error {
+	ret := _m.Called(ctx, registrationUUID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Release")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, string) error); ok {
+		r0 = rf(ctx, registrationUUID)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
 // SetAsDefault provides a mock function with given fields: ctx, registrationUUID
 func (_m *Manager) SetAsDefault(ctx context.Context, registrationUUID string) error {
 	ret := _m.Called(ctx, registrationUUID)

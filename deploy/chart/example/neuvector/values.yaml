@@ -33,6 +33,9 @@ core:
   config:
     # Registered by core on every start as an immutable scanner the UI cannot
     # edit or delete. Removing it here makes it editable in the UI again.
+    # skip_cert_verify accepts the self-signed certificate the adapter generates.
+    # To verify instead, serve the adapter with a certificate from a CA that core
+    # trusts and set it to false.
     SCANNER_REGISTRATIONS: |-
       [
         {

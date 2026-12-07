@@ -73,9 +73,15 @@ func EnsureScanners(ctx context.Context, wantedScanners []scanner.Registration) 
 				log.Infof("Successfully registered %s scanner at %s", ws.Name, ws.URL)
 				continue
 			}
-			// Another core replica starting at the same time may have created it first.
+			// Another core replica starting at the same time may have created it first, or
+			// taken over the URL under another name.
 			if existing, err = findByName(ctx, ws.Name); err != nil {
-				return errors.Errorf("creating registration %s at %s failed: %v", ws.Name, ws.URL, createErr)
+				if existing, err = adoptableByURL(ctx, ws, wantedNames); err != nil {
+					return err
+				}
+				if existing == nil {
+					return errors.Errorf("creating registration %s at %s failed: %v", ws.Name, ws.URL, createErr)
+				}
 			}
 		}
 		if existing.Name != ws.Name || !existing.Immutable && ws.Immutable {
@@ -106,7 +112,7 @@ func adoptableByURL(ctx context.Context, ws scanner.Registration, wantedNames ma
 	if len(byURL) == 0 {
 		return nil, nil //nolint:nilnil // no registration holds the URL
 	}
-	if holder := byURL[0]; wantedNames[holder.Name] {
+	if holder := byURL[0]; holder.Name != ws.Name && wantedNames[holder.Name] {
 		return nil, errors.Errorf("scanner %s: url %s is registered to scanner %s", ws.Name, ws.URL, holder.Name)
 	}
 	return byURL[0], nil
@@ -217,8 +223,7 @@ func ReleaseImmutableScanners(ctx context.Context, keep []string) error {
 		if slices.Contains(keep, reg.Name) {
 			continue
 		}
-		reg.Immutable = false
-		if err := scannerManager.Update(ctx, reg); err != nil {
+		if err := scannerManager.Release(ctx, reg.UUID); err != nil {
 			return errors.Errorf("releasing scanner %s: %v", reg.Name, err)
 		}
 		log.Infof("Scanner registration %s at %s is no longer configured and can be edited or deleted in the UI", reg.Name, reg.URL)

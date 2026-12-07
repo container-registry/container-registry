@@ -27,7 +27,7 @@ Core registers the scanners listed in `SCANNER_REGISTRATIONS` (a JSON list in
 
 | Field | Value for NeuVector |
 |-------|---------------------|
-| `name` | `NeuVector`, shown in the UI and used by `DEFAULT_SCANNER` |
+| `name` | `NeuVector`, shown in the UI and used by `DEFAULT_SCANNER`; `Trivy` is reserved |
 | `url` | `https://neuvector-service-registry-adapter.<namespace>.svc:9443/endpoint` |
 | `auth` | `Basic` |
 | `access_credential_env` | the env var holding `username:password` (or `access_credential` inline) |
@@ -51,7 +51,7 @@ Further fields: `description`, `use_internal_addr`.
 - **NeuVector pulls the image from `externalURL`.** Harbor gives the adapter its
   external endpoint, so NeuVector must reach it and trust its certificate.
   `use_internal_addr: true` hands over the internal core URL instead; that only
-  works when NeuVector resolves `harbor-core` in Harbor's namespace.
+  works when NeuVector resolves `<release>-core` in Harbor's namespace.
 - **The adapter runs as one replica.** It keeps its job queue in memory; more
   replicas behind one Service can lose reports.
 

@@ -15,9 +15,10 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -43,34 +44,40 @@ type scannerConfig struct {
 
 // scannersFromEnv reads the scanner registrations the deployment manages. They are
 // registered as immutable, so they cannot drift from the configuration through the UI.
-func scannersFromEnv(withTrivy bool) ([]scanner.Registration, error) {
+func scannersFromEnv() ([]scanner.Registration, error) {
 	raw := strings.TrimSpace(os.Getenv(scannerRegistrationsEnv))
 	if raw == "" {
 		return nil, nil
 	}
 
+	// A value that is not one JSON list, such as null or trailing data, would otherwise read
+	// as an empty list and release every configured scanner.
+	if !strings.HasPrefix(raw, "[") {
+		return nil, fmt.Errorf("%s: must be a JSON list", scannerRegistrationsEnv)
+	}
 	var configs []scannerConfig
-	dec := json.NewDecoder(bytes.NewReader([]byte(raw)))
+	dec := json.NewDecoder(strings.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&configs); err != nil {
 		return nil, fmt.Errorf("%s: %w", scannerRegistrationsEnv, err)
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return nil, fmt.Errorf("%s: unexpected data after the JSON list", scannerRegistrationsEnv)
 	}
 
 	regs := make([]scanner.Registration, 0, len(configs))
 	names := map[string]bool{}
 	urls := map[string]bool{}
-	if withTrivy {
-		names[trivyScanner] = true
-	}
 	for i, c := range configs {
 		where := fmt.Sprintf("%s[%d]", scannerRegistrationsEnv, i)
 		if c.Name == "" {
 			return nil, fmt.Errorf("%s: name is required", where)
 		}
+		// Reserved even with WITH_TRIVY=false: core deletes the immutable Trivy registration then.
+		if c.Name == trivyScanner {
+			return nil, fmt.Errorf("%s: name %s is reserved for the bundled Trivy adapter", where, c.Name)
+		}
 		if names[c.Name] {
-			if c.Name == trivyScanner {
-				return nil, fmt.Errorf("%s: name %s is taken by the bundled Trivy adapter", where, c.Name)
-			}
 			return nil, fmt.Errorf("%s: duplicate name %s", where, c.Name)
 		}
 		names[c.Name] = true

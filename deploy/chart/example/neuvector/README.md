@@ -8,7 +8,9 @@ the [NeuVector guide](../../docs/guide/neuvector.md) explains it.
 ## Deploy
 
 NeuVector runs in its own namespace with the adapter enabled. Harbor only
-needs the credentials Harbor uses to call the adapter:
+needs the credentials Harbor uses to call the adapter. Both Secrets must hold
+the same `username` and `password`: the adapter accepts the pair in
+`nv-adapter-auth`, and Harbor sends the pair in `neuvector-adapter-auth`.
 
 ```bash
 kubectl create namespace neuvector

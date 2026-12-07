@@ -26,7 +26,7 @@ import (
 func TestScannersFromEnv(t *testing.T) {
 	t.Run("unset yields nothing", func(t *testing.T) {
 		t.Setenv(scannerRegistrationsEnv, "")
-		regs, err := scannersFromEnv(true)
+		regs, err := scannersFromEnv()
 		require.NoError(t, err)
 		assert.Empty(t, regs)
 	})
@@ -34,7 +34,7 @@ func TestScannersFromEnv(t *testing.T) {
 	t.Run("credential from another env var", func(t *testing.T) {
 		t.Setenv("NV_CRED", "admin:secret")
 		t.Setenv(scannerRegistrationsEnv, `[{"name":"NeuVector","url":"https://NV-Adapter.neuvector:9443/","auth":"Basic","access_credential_env":"NV_CRED","skip_cert_verify":true}]`)
-		regs, err := scannersFromEnv(true)
+		regs, err := scannersFromEnv()
 		require.NoError(t, err)
 		assert.Equal(t, []scanner.Registration{{
 			Name:             "NeuVector",
@@ -47,16 +47,18 @@ func TestScannersFromEnv(t *testing.T) {
 	})
 
 	errCases := map[string]struct {
-		value     string
-		withTrivy bool
-		want      string
+		value string
+		want  string
 	}{
-		"malformed JSON":          {value: `{"name":"x"}`, want: "SCANNER_REGISTRATIONS: json: cannot unmarshal"},
+		"malformed JSON":          {value: `[{"name":"x"`, want: "SCANNER_REGISTRATIONS: unexpected EOF"},
 		"unknown field":           {value: `[{"name":"x","url":"http://x","skipCertVerify":true}]`, want: `unknown field "skipCertVerify"`},
 		"missing name":            {value: `[{"url":"http://x"}]`, want: "SCANNER_REGISTRATIONS[0]: name is required"},
 		"duplicate name":          {value: `[{"name":"a","url":"http://x"},{"name":"a","url":"http://y"}]`, want: "SCANNER_REGISTRATIONS[1]: duplicate name a"},
 		"duplicate url":           {value: `[{"name":"a","url":"http://x"},{"name":"b","url":"http://X/"}]`, want: "SCANNER_REGISTRATIONS[1]: duplicate url http://x"},
-		"name taken by Trivy":     {value: `[{"name":"Trivy","url":"http://x"}]`, withTrivy: true, want: "name Trivy is taken by the bundled Trivy adapter"},
+		"name Trivy is reserved":  {value: `[{"name":"Trivy","url":"http://x"}]`, want: "name Trivy is reserved for the bundled Trivy adapter"},
+		"null":                    {value: `null`, want: "must be a JSON list"},
+		"object":                  {value: `{"name":"a","url":"http://x"}`, want: "must be a JSON list"},
+		"trailing data":           {value: `[] [{"name":"a","url":"http://x"}]`, want: "unexpected data after the JSON list"},
 		"bad scheme":              {value: `[{"name":"a","url":"ftp://x"}]`, want: "SCANNER_REGISTRATIONS[0]: scanner registration validate: invalid scheme: ftp"},
 		"unsupported auth":        {value: `[{"name":"a","url":"http://x","auth":"Digest","access_credential":"c"}]`, want: "auth type Digest is not supported"},
 		"auth without credential": {value: `[{"name":"a","url":"http://x","auth":"Basic"}]`, want: "access_credential is required for auth type Basic"},
@@ -66,18 +68,12 @@ func TestScannersFromEnv(t *testing.T) {
 	for name, tc := range errCases {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(scannerRegistrationsEnv, tc.value)
-			_, err := scannersFromEnv(tc.withTrivy)
+			t.Setenv("NV_UNSET_FOR_TEST", "")
+			_, err := scannersFromEnv()
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tc.want)
 		})
 	}
-
-	t.Run("Trivy name is free when the bundled adapter is off", func(t *testing.T) {
-		t.Setenv(scannerRegistrationsEnv, `[{"name":"Trivy","url":"http://external-trivy:8080"}]`)
-		regs, err := scannersFromEnv(false)
-		require.NoError(t, err)
-		assert.Len(t, regs, 1)
-	})
 }
 
 func TestDefaultScanner(t *testing.T) {

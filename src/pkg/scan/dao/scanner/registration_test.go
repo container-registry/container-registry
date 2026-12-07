@@ -176,6 +176,13 @@ func (suite *RegistrationDAOTestSuite) TestListByURLAndImmutable() {
 	}
 	assert.Contains(suite.T(), names, "immutableUT")
 	assert.NotContains(suite.T(), names, "forUT")
+
+	require.NoError(suite.T(), ReleaseRegistration(suite.Context(), id))
+	r, err := GetRegistration(suite.Context(), id)
+	require.NoError(suite.T(), err)
+	assert.False(suite.T(), r.Immutable)
+	assert.Equal(suite.T(), "immutableUT", r.Name)
+	assert.Equal(suite.T(), "https://immutable.scanner.com", r.URL)
 }
 
 // TestDefault tests set/get default
