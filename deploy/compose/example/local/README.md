@@ -12,7 +12,7 @@ Minimal local deployment of Harbor. TLS is disabled via `/dev/null` mounts in `.
 ```bash
 task dev:release:up                                                # local images
 task dev:release:up IMAGE_REPO=8gears.container-registry.com/8gcr/ # remote images
-task dev:release:up TAG=v2.14.0                                    # specific tag
+task dev:release:up TAG=v2.17.0                                    # specific tag, v2.17.0 or later
 ```
 
 Runs in foreground, auto-cleans on Ctrl+C. To stop manually:

@@ -70,8 +70,7 @@
         "./controller/...",
         "./jobservice/...",
         "./lib/...",
-        "./migration/...",
-        "./registryctl/..."
+        "./migration/..."
       ],
       "postUpgradeTasks": {
         "commands": [

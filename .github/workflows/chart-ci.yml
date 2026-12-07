@@ -8,7 +8,7 @@ on:
       - "versions.env"
       - ".github/workflows/chart-ci.yml"
       - ".github/actions/setup-task/**"
-      - ".github/scripts/chart-annotate-images.sh"
+      - ".github/scripts/chart-annotate-images.py"
   merge_group:
 
 permissions: {}
@@ -192,7 +192,7 @@ jobs:
           rm -rf "${work}"
           mkdir -p "${work}"
           cp -R deploy/chart "${work}/chart"
-          .github/scripts/chart-annotate-images.sh \
+          .github/scripts/chart-annotate-images.py \
             "${work}/chart" "${REGISTRY_ADDRESS}" "${REGISTRY_PROJECT}"
           ah lint --kind helm --path "${work}/chart"
           helm dependency build "${work}/chart"

@@ -340,7 +340,7 @@ registry:
 
 **Credentials never go in `registry.config`** (they'd be visible in the rendered ConfigMap). Use one of:
 
-- **BYO Secret (recommended)** — `registry.storageCredentials.<backend>.existingSecret` references a pre-existing Secret. The chart injects `REGISTRY_STORAGE_<BACKEND>_<KEY>` env vars on both the registry container and the registryctl sidecar (registryctl runs garbage collection and needs the same creds). Distribution honors these env overrides for any config.yml field.
+- **BYO Secret (recommended)** — `registry.storageCredentials.<backend>.existingSecret` references a pre-existing Secret. The chart injects `REGISTRY_STORAGE_<BACKEND>_<KEY>` env vars on the registry container, and also on the registryctl sidecar when it runs (it does the GC deletes there; see `registry.controller`). Distribution honors these env overrides for any config.yml field.
 - **Inline (dev)** — `registry.secret: { REGISTRY_STORAGE_S3_ACCESSKEY: <plain> }` gets b64-encoded into the chart-generated Secret and injected via `envFrom`.
 
 ### S3 Storage Backend
@@ -417,7 +417,7 @@ For kustomize overlays, GitOps pipelines, or external config generators:
 
 ```yaml
 registry:
-  existingConfigMap: my-registry-config       # ConfigMap with config.yml + ctl-config.yml
+  existingConfigMap: my-registry-config       # config.yml (+ ctl-config.yml while the registryctl sidecar runs)
   storageCredentials:
     s3:
       existingSecret: my-s3-creds             # still wired even with external ConfigMap
@@ -428,6 +428,28 @@ registry:
 The chart skips generating its own registry ConfigMap and mounts `my-registry-config` instead. Chart-managed credentials and runtime env-var overrides still apply — the Deployment doesn't know or care what's inside the external ConfigMap.
 
 Same pattern available for `jobservice.existingConfigMap` and `portal.existingConfigMap`.
+
+### Garbage collection and the registryctl sidecar
+
+From v2.17.0 the Harbor Next registry serves the GC deletion API itself (`DELETE /api/registry/*` on port 5000, authenticated with `JOBSERVICE_SECRET`), so GC needs no second container. The chart still renders the `registryctl` sidecar when the registry image lacks that API:
+
+- `image.source: upstream`, or a goharbor `registry-photon` repository with the default source. The sidecar then uses the goharbor `harbor-registryctl` image on the registry tag.
+- A Harbor Next registry tag before v2.17.0: `registry.image.tag`, else the chart `appVersion`. Charts with `appVersion` v2.16.x run the sidecar by default.
+- `registry.controller.enabled: true`.
+
+The chart reads the version from the tag only. For a pre-2.17 registry pinned by digest or by a tag that is not a release version, set `registry.controller.enabled: true` and pin `registry.controller.image.tag` or `.digest`, otherwise the chart assumes a current registry and GC keeps the blobs:
+
+```yaml
+registry:
+  image:
+    digest: sha256:...                # a v2.16.x registry build
+  controller:
+    enabled: true
+    image:
+      tag: v2.16.0
+```
+
+When an upgrade moves the registry to v2.17.0 or later, the chart removes the sidecar container, its `http-controller` Service port (8080), `ctl-config.yml` in the registry ConfigMap and the `<release>-harbor-registryctl` ConfigMap (plus its Secret with jaeger tracing), and points `REGISTRY_CONTROLLER_URL` at the registry on port 5000. `helm upgrade` deletes those objects; with `helm template | kubectl apply`, delete those `registryctl` objects by hand. Remove the `registry.controller` block from your values then (`values-lint` warns while it is set).
 
 ### Gateway API Instead of Ingress
 
@@ -538,7 +560,7 @@ core:
       exec:
         command: ["/bin/sh", "-c", "sleep 15"]
 
-registry:           # applied to both registry + registryctl containers
+registry:           # also applied to the registryctl sidecar when it runs
   lifecycle:
     preStop:
       exec:
