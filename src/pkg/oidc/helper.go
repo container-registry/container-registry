@@ -161,13 +161,39 @@ func getOauthConf(ctx context.Context) (*oauth2.Config, error) {
 		}
 		scopes = append(scopes, sc)
 	}
+	endpoint := p.Endpoint()
+	endpoint.AuthStyle = tokenAuthStyle(p)
 	return &oauth2.Config{
 		ClientID:     setting.ClientID,
 		ClientSecret: setting.ClientSecret,
 		Scopes:       scopes,
 		RedirectURL:  setting.RedirectURL,
-		Endpoint:     p.Endpoint(),
+		Endpoint:     endpoint,
 	}, nil
+}
+
+// tokenAuthStyle picks the client authentication style from the provider's discovery document.  Left unset,
+// x/oauth2 probes both styles and only remembers the one that worked, so every rejected token request is
+// sent twice.
+func tokenAuthStyle(p *gooidc.Provider) oauth2.AuthStyle {
+	// matches x/oauth2/google, Google's token endpoint was the reason x/oauth2 started probing
+	if IsGoogleEndpoint(p.Endpoint().AuthURL) {
+		return oauth2.AuthStyleInParams
+	}
+	var claims struct {
+		Methods []string `json:"token_endpoint_auth_methods_supported"`
+	}
+	if err := p.Claims(&claims); err != nil {
+		return oauth2.AuthStyleAutoDetect
+	}
+	switch {
+	case slices.Contains(claims.Methods, "client_secret_basic"):
+		return oauth2.AuthStyleInHeader
+	case slices.Contains(claims.Methods, "client_secret_post"):
+		return oauth2.AuthStyleInParams
+	default:
+		return oauth2.AuthStyleAutoDetect
+	}
 }
 
 // AuthCodeURL returns the URL for OIDC provider's consent page.
