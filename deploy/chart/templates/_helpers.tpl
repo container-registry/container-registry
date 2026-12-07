@@ -603,6 +603,9 @@ Validate required values
 {{- if and (include "harbor.registry.goharbor" .) (eq (toString (.Values.registry.controller | default dict).enabled) "false") }}
 {{- fail "registry.controller.enabled=false with a goharbor registry image (image.source=upstream or registry-photon): it has no GC deletion API, so GC would drop database rows and keep the blobs. Remove registry.controller.enabled." }}
 {{- end }}
+{{- if and .Values.core.existingSecret (not .Values.existingSecretSecretKey) }}
+{{- fail (printf "core.existingSecret is set without existingSecretSecretKey. Earlier charts then used the core secret as the encryption key (/etc/core/key), so this chart no longer guesses. On an existing install keep that key: set existingSecretSecretKey=%s and existingSecretSecretKeyKey=%s. On a new install set existingSecretSecretKey to a Secret with a separate 16-character key." .Values.core.existingSecret (.Values.core.existingSecretKey | default "secret")) }}
+{{- end }}
 {{- if not .Values.externalURL }}
 {{- fail "externalURL is required. Please set externalURL in your values." }}
 {{- end }}
