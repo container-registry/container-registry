@@ -145,6 +145,39 @@ func (suite *RegistrationDAOTestSuite) TestList() {
 	require.Equal(suite.T(), 0, len(l))
 }
 
+// TestListByURLAndImmutable covers the keywords scanner registration from
+// deployment configuration filters on.
+func (suite *RegistrationDAOTestSuite) TestListByURLAndImmutable() {
+	l, err := ListRegistrations(suite.Context(), q.New(q.KeyWords{"url": "https://sample.scanner.com"}))
+	require.NoError(suite.T(), err)
+	require.Len(suite.T(), l, 1)
+	assert.Equal(suite.T(), "forUT", l[0].Name)
+
+	l, err = ListRegistrations(suite.Context(), q.New(q.KeyWords{"url": "https://sample.scanner"}))
+	require.NoError(suite.T(), err)
+	assert.Empty(suite.T(), l)
+
+	l, err = ListRegistrations(suite.Context(), q.New(q.KeyWords{"immutable": true}))
+	require.NoError(suite.T(), err)
+	for _, r := range l {
+		assert.NotEqual(suite.T(), "forUT", r.Name)
+	}
+
+	id := uuid.New().String()
+	_, err = AddRegistration(suite.Context(), &Registration{UUID: id, Name: "immutableUT", URL: "https://immutable.scanner.com", Immutable: true})
+	require.NoError(suite.T(), err)
+	defer func() { require.NoError(suite.T(), DeleteRegistration(suite.Context(), id)) }()
+
+	l, err = ListRegistrations(suite.Context(), q.New(q.KeyWords{"immutable": true}))
+	require.NoError(suite.T(), err)
+	names := make([]string, 0, len(l))
+	for _, r := range l {
+		names = append(names, r.Name)
+	}
+	assert.Contains(suite.T(), names, "immutableUT")
+	assert.NotContains(suite.T(), names, "forUT")
+}
+
 // TestDefault tests set/get default
 func (suite *RegistrationDAOTestSuite) TestDefault() {
 	dr, err := GetDefaultRegistration(suite.Context())

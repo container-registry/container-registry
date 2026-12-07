@@ -1,0 +1,63 @@
+# Harbor Helm Chart - NeuVector as an additional, default vulnerability scanner
+# Usage: helm install harbor . -n harbor -f example/neuvector/values.yaml
+#
+# Prerequisites (see README.md in this directory):
+# - NeuVector installed with its registry adapter (neuvector/core chart,
+#   `cve.adapter.enabled: true`, `cve.adapter.harbor.secretName` set).
+# - A Secret `neuvector-adapter-auth` in the Harbor namespace with the same
+#   `username` and `password` the adapter's secret holds.
+# - Secrets `harbor-admin` (HARBOR_ADMIN_PASSWORD) and `harbor-database`.
+
+externalURL: "https://harbor.example.com"
+
+# Secret with key HARBOR_ADMIN_PASSWORD.
+existingSecretAdminPassword: harbor-admin
+
+registry:
+  persistence:
+    enabled: true
+
+database:
+  host: postgres.harbor.svc.cluster.local
+  port: 5432
+  username: postgres
+  existingSecret: harbor-database
+  database: registry
+
+# Trivy stays on: NeuVector reports vulnerabilities only, Trivy also
+# generates SBOMs. Set `trivy.enabled: false` to run NeuVector alone.
+trivy:
+  enabled: true
+
+core:
+  config:
+    # Registered by core on every start as an immutable scanner the UI cannot
+    # edit or delete. Removing it here makes it editable in the UI again.
+    SCANNER_REGISTRATIONS: |-
+      [
+        {
+          "name": "NeuVector",
+          "description": "NeuVector registry adapter",
+          "url": "https://neuvector-service-registry-adapter.neuvector.svc:9443/endpoint",
+          "auth": "Basic",
+          "access_credential_env": "NEUVECTOR_ADAPTER_CREDENTIAL",
+          "skip_cert_verify": true
+        }
+      ]
+    # Enforced on every start. Leave unset to keep the default chosen in the UI.
+    DEFAULT_SCANNER: NeuVector
+  extraEnv:
+    - name: NEUVECTOR_ADAPTER_USERNAME
+      valueFrom:
+        secretKeyRef:
+          name: neuvector-adapter-auth
+          key: username
+    - name: NEUVECTOR_ADAPTER_PASSWORD
+      valueFrom:
+        secretKeyRef:
+          name: neuvector-adapter-auth
+          key: password
+    # Basic auth credential in the username:password form Harbor sends.
+    # Kubernetes expands $(VAR) from variables defined earlier in this list.
+    - name: NEUVECTOR_ADAPTER_CREDENTIAL
+      value: "$(NEUVECTOR_ADAPTER_USERNAME):$(NEUVECTOR_ADAPTER_PASSWORD)"

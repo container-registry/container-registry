@@ -62,6 +62,9 @@ services:
       # Trivy
       TRIVY_ADAPTER_URL: http://trivy-adapter:8080
       WITH_TRIVY: ${WITH_TRIVY:-true}
+      # Additional scanners such as NeuVector, registered on every start; see README "External Scanners"
+      SCANNER_REGISTRATIONS: ${SCANNER_REGISTRATIONS:-}
+      DEFAULT_SCANNER: ${DEFAULT_SCANNER:-}
       PERMITTED_REGISTRY_TYPES_FOR_PROXY_CACHE: docker-hub,harbor,azure-acr,ali-acr,aws-ecr,google-gcr,docker-registry,github-ghcr,jfrog-artifactory,huggingface
       REPLICATION_ADAPTER_WHITELIST: ali-acr,aws-ecr,azure-acr,docker-hub,docker-registry,github-ghcr,google-gcr,harbor,huawei-SWR,huggingface,jfrog-artifactory,tencent-tcr,volcengine-cr
       # On by default so cosign/notation can pull the unsigned image they are about to sign;

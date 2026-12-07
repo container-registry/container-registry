@@ -203,6 +203,40 @@ Keep `HARBOR_TAG` in step with this compose file. Its portal healthcheck probes
 portal image stays `unhealthy` even though it works. Pull or build a portal image
 from the same version when updating the compose file.
 
+## External Scanners
+
+Core registers the bundled Trivy adapter (`WITH_TRIVY`) and every scanner listed
+in `SCANNER_REGISTRATIONS` on each start. Listed scanners are immutable: the UI
+cannot edit or delete them. Removing one from the list makes it editable again,
+so it can be deleted in the UI; renaming one while keeping its URL keeps its
+scan results. `DEFAULT_SCANNER` names the system default and is enforced on
+every start; leave it unset to keep the default chosen in the UI. Credentials
+are read at startup, so restart `core` after changing them.
+
+To use [NeuVector](https://github.com/neuvector/registry-adapter), run its
+registry adapter next to a NeuVector controller and scanner (the adapter does
+not scan by itself), then point Harbor at it:
+
+```env
+SCANNER_REGISTRATIONS='[{"name":"NeuVector","url":"https://neuvector-adapter.example.com/endpoint","auth":"Basic","access_credential":"harbor:CHANGE_ME","skip_cert_verify":true}]'
+DEFAULT_SCANNER=NeuVector
+```
+
+- `url` must end in `/endpoint`: the adapter serves the scanner API under that
+  path and answers 404 everywhere else.
+- `access_credential` is `username:password` from the adapter's
+  `HARBOR_BASIC_AUTH_USERNAME` and `HARBOR_BASIC_AUTH_PASSWORD`. These are not
+  Harbor credentials: Harbor uses them to call the adapter.
+- `skip_cert_verify` is needed while the adapter serves its self-signed
+  certificate.
+- The NeuVector scanner pulls the image from `EXT_ENDPOINT`, so that URL must be
+  reachable from where NeuVector runs.
+
+Each entry accepts `name`, `url`, `description`, `auth` (`Basic`, `Bearer` or
+`APIKey`), `access_credential` or `access_credential_env` (the name of another
+environment variable holding it), `skip_cert_verify`, and `use_internal_addr`.
+An invalid list stops Core at startup with the offending entry in the log.
+
 ## Registry Proxy
 
 Set `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY` in `.env` when the Registry

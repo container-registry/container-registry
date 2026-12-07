@@ -103,6 +103,7 @@ tasks:
           - example/private-ca/values.yaml
           - example/grafana-dashboard/values.yaml
           - example/rke2-rancher/values.yaml
+          - example/neuvector/values.yaml
           - ci/default-values.yaml
           - ci/expose-values.yaml
           - ci/gitops-values.yaml
@@ -142,6 +143,7 @@ tasks:
           - example/private-ca/values.yaml
           - example/grafana-dashboard/values.yaml
           - example/rke2-rancher/values.yaml
+          - example/neuvector/values.yaml
           - ci/default-values.yaml
           - ci/expose-values.yaml
           - ci/gitops-values.yaml

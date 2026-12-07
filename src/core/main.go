@@ -22,6 +22,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -397,9 +398,12 @@ func registerExporterCollectors(cfg *models.Metric) {
 }
 
 func registerScanners(ctx context.Context) {
-	wantedScanners := make([]scanner.Registration, 0)
-	uninstallScannerNames := make([]string, 0)
+	configured, err := scannersFromEnv(config.WithTrivy())
+	if err != nil {
+		log.Fatalf("invalid scanner configuration: %v", err)
+	}
 
+	wantedScanners := make([]scanner.Registration, 0, len(configured)+1)
 	if config.WithTrivy() {
 		log.Info("Registering Trivy scanner")
 		wantedScanners = append(wantedScanners, scanner.Registration{
@@ -409,32 +413,37 @@ func registerScanners(ctx context.Context) {
 			UseInternalAddr: true,
 			Immutable:       true,
 		})
-	} else {
-		log.Info("Removing Trivy scanner")
-		uninstallScannerNames = append(uninstallScannerNames, trivyScanner)
+	}
+	wantedScanners = append(wantedScanners, configured...)
+
+	keep := make([]string, len(wantedScanners))
+	for i, ws := range wantedScanners {
+		keep[i] = ws.Name
 	}
 
-	if err := scan.RemoveImmutableScanners(ctx, uninstallScannerNames); err != nil {
-		log.Warningf("failed to remove scanners: %v", err)
+	if !slices.Contains(keep, trivyScanner) {
+		log.Info("Removing Trivy scanner")
+		if err := scan.RemoveImmutableScanners(ctx, []string{trivyScanner}); err != nil {
+			log.Warningf("failed to remove scanners: %v", err)
+		}
 	}
 
 	if err := scan.EnsureScanners(ctx, wantedScanners); err != nil {
 		log.Fatalf("failed to register scanners: %v", err)
 	}
 
-	if defaultScannerName := getDefaultScannerName(); defaultScannerName != "" {
+	defaultScannerName, override := defaultScanner(config.WithTrivy())
+	if defaultScannerName != "" {
 		log.Infof("Setting %s as default scanner", defaultScannerName)
-		if err := scan.EnsureDefaultScanner(ctx, defaultScannerName); err != nil {
+		if err := scan.EnsureDefaultScanner(ctx, defaultScannerName, override); err != nil {
 			log.Fatalf("failed to set default scanner: %v", err)
 		}
 	}
-}
 
-func getDefaultScannerName() string {
-	if config.WithTrivy() {
-		return trivyScanner
+	// Last, so a failed registration above never leaves scanners released.
+	if err := scan.ReleaseImmutableScanners(ctx, keep); err != nil {
+		log.Warningf("failed to release scanners that are no longer configured: %v", err)
 	}
-	return ""
 }
 
 func initSkipAuditDBbyEnv(ctx context.Context) error {

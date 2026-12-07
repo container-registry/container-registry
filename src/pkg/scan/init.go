@@ -16,8 +16,10 @@ package scan
 
 import (
 	"context"
+	"slices"
 
 	"github.com/goharbor/harbor/src/common/utils"
+	"github.com/goharbor/harbor/src/lib"
 	"github.com/goharbor/harbor/src/lib/errors"
 	"github.com/goharbor/harbor/src/lib/log"
 	"github.com/goharbor/harbor/src/lib/q"
@@ -29,7 +31,9 @@ var (
 	scannerManager = sc.New()
 )
 
-// EnsureScanners ensures that the scanners with the specified endpoints URLs exist in the system.
+// EnsureScanners creates or updates the wanted scanner registrations. An existing
+// registration is matched by name, then by URL, and adopted: all fields the caller
+// sets are synced to it.
 func EnsureScanners(ctx context.Context, wantedScanners []scanner.Registration) (err error) {
 	if len(wantedScanners) == 0 {
 		return
@@ -48,35 +52,117 @@ func EnsureScanners(ctx context.Context, wantedScanners []scanner.Registration) 
 		existingScanners[li.Name] = li
 	}
 
+	wantedNames := make(map[string]bool, len(wantedScanners))
 	for _, ws := range wantedScanners {
-		scanner, exists := existingScanners[ws.Name]
-		if !exists {
-			if _, err := scannerManager.Create(ctx, &ws); err != nil {
-				return errors.Errorf("creating registration %s at %s failed: %v", ws.Name, ws.URL, err)
-			}
-			log.Infof("Successfully registered %s scanner at %s", ws.Name, ws.URL)
-		} else if !utils.EqualURL(scanner.URL, ws.URL) {
-			scanner.URL = ws.URL
-			if err := scannerManager.Update(ctx, scanner); err != nil {
-				return errors.Errorf("updating registration %s to %s failed: %v", ws.Name, ws.URL, err)
-			}
-			log.Infof("Successfully updated %s scanner to %s", ws.Name, ws.URL)
-		} else {
-			log.Infof("Scanner registration already exists: %s", ws.URL)
+		wantedNames[ws.Name] = true
+	}
+
+	for _, ws := range wantedScanners {
+		if ws.URL, err = lib.ValidateURL(ws.URL, "http", "https"); err != nil {
+			return errors.Errorf("invalid URL of scanner registration %s: %v", ws.Name, err)
 		}
+		existing := existingScanners[ws.Name]
+		if existing == nil {
+			if existing, err = adoptableByURL(ctx, ws, wantedNames); err != nil {
+				return err
+			}
+		}
+		if existing == nil {
+			_, createErr := scannerManager.Create(ctx, &ws)
+			if createErr == nil {
+				log.Infof("Successfully registered %s scanner at %s", ws.Name, ws.URL)
+				continue
+			}
+			// Another core replica starting at the same time may have created it first.
+			if existing, err = findByName(ctx, ws.Name); err != nil {
+				return errors.Errorf("creating registration %s at %s failed: %v", ws.Name, ws.URL, createErr)
+			}
+		}
+		if existing.Name != ws.Name || !existing.Immutable && ws.Immutable {
+			log.Infof("Taking over scanner registration %s at %s as %s", existing.Name, existing.URL, ws.Name)
+		}
+		if !syncRegistration(existing, &ws) {
+			log.Infof("Scanner registration already exists: %s", ws.URL)
+			continue
+		}
+		if err := scannerManager.Update(ctx, existing); err != nil {
+			return errors.Errorf("updating registration %s to %s failed: %v", ws.Name, ws.URL, err)
+		}
+		log.Infof("Successfully updated %s scanner to %s", ws.Name, ws.URL)
 	}
 
 	return
 }
 
-// EnsureDefaultScanner ensures that the scanner with the specified URL is set as default in the system.
-func EnsureDefaultScanner(ctx context.Context, scannerName string) (err error) {
+// adoptableByURL returns the registration that already holds the wanted URL. The URL column is
+// unique, so a registration made by hand for the same endpoint, or one renamed in the
+// configuration, would make the create fail. It is taken over unless another wanted entry
+// claims it by name.
+func adoptableByURL(ctx context.Context, ws scanner.Registration, wantedNames map[string]bool) (*scanner.Registration, error) {
+	byURL, err := scannerManager.List(ctx, q.New(q.KeyWords{"url": ws.URL}))
+	if err != nil {
+		return nil, errors.Errorf("listing scanners: %v", err)
+	}
+	if len(byURL) == 0 {
+		return nil, nil //nolint:nilnil // no registration holds the URL
+	}
+	if holder := byURL[0]; wantedNames[holder.Name] {
+		return nil, errors.Errorf("scanner %s: url %s is registered to scanner %s", ws.Name, ws.URL, holder.Name)
+	}
+	return byURL[0], nil
+}
+
+func findByName(ctx context.Context, name string) (*scanner.Registration, error) {
+	list, err := scannerManager.List(ctx, q.New(q.KeyWords{"name": name}))
+	if err != nil {
+		return nil, err
+	}
+	if len(list) == 0 {
+		return nil, errors.NotFoundError(nil).WithMessagef("scanner %s not found", name)
+	}
+	return list[0], nil
+}
+
+// syncRegistration copies the managed fields of wanted onto existing and reports
+// whether anything changed.
+func syncRegistration(existing, wanted *scanner.Registration) bool {
+	changed := false
+	set := func(dst *string, v string) {
+		if *dst != v {
+			*dst = v
+			changed = true
+		}
+	}
+	setBool := func(dst *bool, v bool) {
+		if *dst != v {
+			*dst = v
+			changed = true
+		}
+	}
+	set(&existing.Name, wanted.Name)
+	if !utils.EqualURL(existing.URL, wanted.URL) {
+		existing.URL = wanted.URL
+		changed = true
+	}
+	set(&existing.Description, wanted.Description)
+	set(&existing.Auth, wanted.Auth)
+	set(&existing.AccessCredential, wanted.AccessCredential)
+	setBool(&existing.SkipCertVerify, wanted.SkipCertVerify)
+	setBool(&existing.UseInternalAddr, wanted.UseInternalAddr)
+	setBool(&existing.Immutable, wanted.Immutable)
+	setBool(&existing.Disabled, wanted.Disabled)
+	return changed
+}
+
+// EnsureDefaultScanner sets the named scanner as the system default. Without
+// override it leaves an already set default alone, so a choice made in the UI wins.
+func EnsureDefaultScanner(ctx context.Context, scannerName string, override bool) (err error) {
 	defaultScanner, err := scannerManager.GetDefault(ctx)
 	if err != nil {
 		err = errors.Errorf("getting default scanner: %v", err)
 		return
 	}
-	if defaultScanner != nil {
+	if defaultScanner != nil && (!override || defaultScanner.Name == scannerName) {
 		log.Infof("Skipped setting %s as the default scanner. The default scanner is already set to %s", scannerName, defaultScanner.URL)
 		return
 	}
@@ -112,6 +198,30 @@ func RemoveImmutableScanners(ctx context.Context, names []string) error {
 		if err := scannerManager.Delete(ctx, reg.UUID); err != nil {
 			return errors.Errorf("deleting scanner: %s: %v", reg.UUID, err)
 		}
+	}
+
+	return nil
+}
+
+// ReleaseImmutableScanners makes the immutable registrations whose name is not in keep editable
+// again, so administrators can delete them. Releasing instead of deleting keeps scan reports and
+// project assignments when a core pod with an older configuration starts during a rollout, or
+// when the configuration drops a scanner by mistake.
+func ReleaseImmutableScanners(ctx context.Context, keep []string) error {
+	registrations, err := scannerManager.List(ctx, q.New(q.KeyWords{"immutable": true}))
+	if err != nil {
+		return errors.Errorf("listing scanners: %v", err)
+	}
+
+	for _, reg := range registrations {
+		if slices.Contains(keep, reg.Name) {
+			continue
+		}
+		reg.Immutable = false
+		if err := scannerManager.Update(ctx, reg); err != nil {
+			return errors.Errorf("releasing scanner %s: %v", reg.Name, err)
+		}
+		log.Infof("Scanner registration %s at %s is no longer configured and can be edited or deleted in the UI", reg.Name, reg.URL)
 	}
 
 	return nil

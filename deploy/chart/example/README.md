@@ -17,13 +17,14 @@ the top level.
 | [`argocd/`](argocd/) | Argo CD Application: OCI chart + `$values` git source, pinned secrets (`autoGenSecrets: false` is mandatory under Argo CD's client-side rendering) |
 | [`upstream-goharbor/`](upstream-goharbor/) | Run upstream goharbor images (`docker.io/goharbor/*`) instead of the 8gcr default via `image.source: upstream` |
 | [`grafana-dashboard/`](grafana-dashboard/) | Prometheus scraping and Grafana dashboard provisioning, including 8gcr PostgreSQL/pgx monitoring |
+| [`neuvector/`](neuvector/) | NeuVector registry adapter as an additional, default vulnerability scanner next to Trivy |
 
 Every `example/*/values*.yaml` is render-checked in CI
 (`task helm:examples`) — new examples are picked up automatically.
 
 Platform walkthroughs (cluster prep, database setup, the reasoning behind
 the values) live in [`docs/guide/`](../docs/guide/) — K3S, Rancher/RKE2,
-OpenShift, and Nutanix NKP.
+OpenShift, Nutanix NKP, and NeuVector scanning.
 
 ## Usage
 
