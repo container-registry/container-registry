@@ -66,6 +66,6 @@ jobs:
           renovate-version: ${{ steps.versions.outputs.renovate }}
         env:
           RENOVATE_REPOSITORIES: container-registry/container-registry
-          # Only the gomod postUpgradeTasks in .github/renovate.json.
-          RENOVATE_ALLOWED_COMMANDS: '["^go run github\\.com/go-task/task/v3/cmd/task@v[0-9.]+ build:gen-apis$", "^go -C src mod tidy$"]'
+          # Only the gomod and helmv3 postUpgradeTasks in .github/renovate.json.
+          RENOVATE_ALLOWED_COMMANDS: '["^go run github\\.com/go-task/task/v3/cmd/task@v[0-9.]+ build:gen-apis$", "^go -C src mod tidy$", "^go run github\\.com/go-task/task/v3/cmd/task@v[0-9.]+ helm:docs-renovate$"]'
           LOG_LEVEL: info

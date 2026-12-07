@@ -281,6 +281,12 @@ tasks:
             macOS:  brew install norwoodj/tap/helm-docs
             Linux:  https://github.com/norwoodj/helm-docs/releases/tag/v{{.HELM_DOCS_VERSION}}
 
+  docs-renovate:
+    desc: "Generate chart README.md without a local helm-docs (Renovate postUpgradeTasks)"
+    cmds:
+      # Stamping main.version makes the footer match the release binary.
+      - go run -ldflags "-X main.version={{.HELM_DOCS_VERSION}}" github.com/norwoodj/helm-docs/cmd/helm-docs@v{{.HELM_DOCS_VERSION}} --chart-search-root={{.CHART_DIR}} --chart-to-generate={{.CHART_DIR}}
+
   docs:
     desc: "Generate chart README.md from values.yaml + README.md.gotmpl"
     deps: [_require-helm-docs]

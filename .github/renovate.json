@@ -88,6 +88,24 @@
       }
     },
     {
+      "description": "deploy/chart/README.md lists the chart dependencies, and the helm-docs check in Chart CI fails when a Chart.yaml bump leaves it stale (#1715). Regenerate it in the Renovate branch. The command must match allowedCommands in .github/workflows/renovate.yml.",
+      "matchManagers": [
+        "helmv3"
+      ],
+      "postUpgradeTasks": {
+        "commands": [
+          "go run github.com/go-task/task/v3/cmd/task@v3.49.1 helm:docs-renovate"
+        ],
+        "fileFilters": [
+          "deploy/chart/README.md"
+        ],
+        "executionMode": "branch",
+        "installTools": {
+          "golang": {}
+        }
+      }
+    },
+    {
       "description": "Update Go dependencies daily for non-major releases",
       "matchManagers": [
         "gomod"
