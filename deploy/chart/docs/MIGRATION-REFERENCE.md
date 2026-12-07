@@ -181,8 +181,8 @@ Jobservice config moved into a verbatim `config.yml` passthrough
 | 2.x | This chart | Notes |
 |---|---|---|
 | `registry.registry.image.*` | `registry.image.*` | One nesting level removed |
-| `registry.controller.image.*` | `registry.controller.image.*` | Same |
-| `registry.registry.resources` / `registry.controller.resources` | `registry.resources` | Single block for both containers |
+| `registry.controller.image.*` | `registry.controller.image.*` | Used only while the registryctl sidecar runs: `image.source: upstream`, a goharbor `registry-photon` repository, or a Harbor Next registry tag before v2.17.0. `registry.controller.enabled` overrides the guess for digests and custom tags. From v2.17.0 the registry serves the GC deletion API itself |
+| `registry.registry.resources` / `registry.controller.resources` | `registry.resources` | Single block for both containers; `registry.controller.resources` still overrides it for the sidecar while it runs |
 | `registry.registry.extraEnvVars` / `controller.extraEnvVars` | `registry.extraEnv` | Single list |
 | `registry.relativeurls` | `registry.config.http.relativeurls` | Native distribution syntax |
 | `registry.upload_purging.*` | `registry.config.storage.maintenance.uploadpurging.*` | Already in the chart default `config` |
