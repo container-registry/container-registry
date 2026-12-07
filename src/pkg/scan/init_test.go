@@ -366,11 +366,10 @@ func TestEnsureScannersRenameAndConflicts(t *testing.T) {
 		mgr := &mocks.Manager{}
 		scannerManager = mgr
 
+		// B holds the URL but appeared after the name lookup, so it was not moved first.
 		mgr.On("List", mock.Anything, &q.Query{
 			Keywords: map[string]any{"name__in": []string{"A", "B"}},
-		}).Return([]*scanner.Registration{
-			{UUID: "uuid-b", Name: "B", URL: "http://shared:8080"},
-		}, nil)
+		}).Return([]*scanner.Registration{}, nil)
 		mgr.On("List", mock.Anything, &q.Query{
 			Keywords: map[string]any{"url": "http://shared:8080"},
 		}).Return([]*scanner.Registration{
@@ -384,6 +383,32 @@ func TestEnsureScannersRenameAndConflicts(t *testing.T) {
 
 		assert.EqualError(t, err, "scanner A: url http://shared:8080 is registered to scanner B")
 		mgr.AssertNotCalled(t, "Update", mock.Anything, mock.Anything)
+	})
+
+	t.Run("Should move an existing entry off a URL before another entry claims it", func(t *testing.T) {
+		mgr := &mocks.Manager{}
+		scannerManager = mgr
+
+		mgr.On("List", mock.Anything, &q.Query{
+			Keywords: map[string]any{"name__in": []string{"B", "A"}},
+		}).Return([]*scanner.Registration{
+			{UUID: "uuid-a", Name: "A", URL: "http://x:8080"},
+		}, nil)
+		updateA := mgr.On("Update", mock.Anything, &scanner.Registration{
+			UUID: "uuid-a", Name: "A", URL: "http://y:8080",
+		}).Return(nil)
+		mgr.On("List", mock.Anything, &q.Query{
+			Keywords: map[string]any{"url": "http://x:8080"},
+		}).Return([]*scanner.Registration{}, nil).NotBefore(updateA)
+		mgr.On("Create", mock.Anything, &scanner.Registration{Name: "B", URL: "http://x:8080"}).Return("uuid-b", nil)
+
+		err := EnsureScanners(context.TODO(), []scanner.Registration{
+			{Name: "B", URL: "http://x:8080"},
+			{Name: "A", URL: "http://y:8080"},
+		})
+
+		assert.NoError(t, err)
+		mgr.AssertExpectations(t)
 	})
 
 	t.Run("Should sync the registration another replica created first", func(t *testing.T) {

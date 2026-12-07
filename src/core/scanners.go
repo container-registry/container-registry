@@ -73,7 +73,8 @@ func scannersFromEnv() ([]scanner.Registration, error) {
 		if c.Name == "" {
 			return nil, fmt.Errorf("%s: name is required", where)
 		}
-		// Reserved even with WITH_TRIVY=false: core deletes the immutable Trivy registration then.
+		// Reserved even with WITH_TRIVY=false: core deletes immutable registrations named Trivy when
+		// the bundled adapter is off, so a configured scanner by that name would lose its reports.
 		if c.Name == trivyScanner {
 			return nil, fmt.Errorf("%s: name %s is reserved for the bundled Trivy adapter", where, c.Name)
 		}

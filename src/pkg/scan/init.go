@@ -57,7 +57,22 @@ func EnsureScanners(ctx context.Context, wantedScanners []scanner.Registration) 
 		wantedNames[ws.Name] = true
 	}
 
-	for _, ws := range wantedScanners {
+	// Entries that exist by name go first: they may move off a URL another entry wants.
+	ordered := slices.Clone(wantedScanners)
+	slices.SortStableFunc(ordered, func(a, b scanner.Registration) int {
+		_, aExists := existingScanners[a.Name]
+		_, bExists := existingScanners[b.Name]
+		switch {
+		case aExists == bExists:
+			return 0
+		case aExists:
+			return -1
+		default:
+			return 1
+		}
+	})
+
+	for _, ws := range ordered {
 		if ws.URL, err = lib.ValidateURL(ws.URL, "http", "https"); err != nil {
 			return errors.Errorf("invalid URL of scanner registration %s: %v", ws.Name, err)
 		}
