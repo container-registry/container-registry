@@ -604,7 +604,7 @@ Validate required values
 {{- fail "registry.controller.enabled=false with a goharbor registry image (image.source=upstream or registry-photon): it has no GC deletion API, so GC would drop database rows and keep the blobs. Remove registry.controller.enabled." }}
 {{- end }}
 {{- if and .Values.core.existingSecret (not .Values.existingSecretSecretKey) }}
-{{- fail (printf "core.existingSecret is set without existingSecretSecretKey. Earlier charts then used the core secret as the encryption key (/etc/core/key), so this chart no longer guesses. On an existing install keep that key: set existingSecretSecretKey=%s and existingSecretSecretKeyKey=%s. On a new install set existingSecretSecretKey to a Secret with a separate 16-character key." .Values.core.existingSecret (.Values.core.existingSecretKey | default "secret")) }}
+{{- fail (printf "core.existingSecret is set without existingSecretSecretKey, and this chart no longer guesses the encryption key. A release created on this chart used the core secret as the key (/etc/core/key): keep it with existingSecretSecretKey=%s and existingSecretSecretKeyKey=%s. A release migrated from the goharbor chart, or a new release on its database, needs the original 2.x secretKey: put it in a Secret and set existingSecretSecretKey to that Secret. A fresh install: set existingSecretSecretKey to a Secret with a new 16-character key." .Values.core.existingSecret (.Values.core.existingSecretKey | default "secret")) }}
 {{- end }}
 {{- if not .Values.externalURL }}
 {{- fail "externalURL is required. Please set externalURL in your values." }}

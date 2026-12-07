@@ -224,7 +224,7 @@ tests:
       core.existingSecretKey: customCoreKey
     asserts:
       - failedTemplate:
-          errorPattern: "set existingSecretSecretKey=my-core and existingSecretSecretKeyKey=customCoreKey"
+          errorPattern: "keep it with existingSecretSecretKey=my-core and existingSecretSecretKeyKey=customCoreKey. A release migrated from the goharbor chart"
 
   - it: should keep the core secret and the encryption key apart when both are BYO
     template: templates/core.deployment.yaml
