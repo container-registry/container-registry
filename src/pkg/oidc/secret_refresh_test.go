@@ -16,8 +16,12 @@ package oidc
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -244,7 +248,7 @@ func TestVerifySecretRefreshesAgainAfterTokenReplaced(t *testing.T) {
 	newer := expiredToken()
 	newer.RefreshToken = "login-refresh"
 	dm, dao, _ := setupStoredToken(t, "heidi", newer)
-	rejectedTokens.Store("heidi", rejection{token: encryptToken(t, expiredToken()), at: time.Now()})
+	rejectedTokens.Store("heidi", rejection{token: sha256.Sum256([]byte(encryptToken(t, expiredToken()))), at: time.Now()})
 	dao.On("Update", mock.Anything, mock.Anything, "token").Return(nil)
 	refreshTokenFn = func(_ context.Context, tk *Token) (*Token, error) {
 		assert.Equal(t, "login-refresh", tk.RefreshToken)
@@ -323,7 +327,10 @@ func TestVerifySecretBoundsSharedRefresh(t *testing.T) {
 func TestVerifySecretStaleReaderReusesRefresh(t *testing.T) {
 	// the DAO keeps returning the old ciphertext, as for a request that read it before the refresh stored a new one
 	dm, dao, _ := setupStoredToken(t, "liam", expiredToken())
-	dao.On("Update", mock.Anything, mock.Anything, "token").Return(nil)
+	dao.On("Update", mock.Anything, mock.Anything, "token").Return(nil).Run(func(args mock.Arguments) {
+		_, ok := args.Get(0).(context.Context).Deadline()
+		assert.True(t, ok, "the database write must be bounded, the shared refresh has no request deadline")
+	})
 	calls := 0
 	refreshTokenFn = func(context.Context, *Token) (*Token, error) {
 		calls++
@@ -336,6 +343,27 @@ func TestVerifySecretStaleReaderReusesRefresh(t *testing.T) {
 		assert.Equal(t, "new-access", info.Subject)
 	}
 	assert.Equal(t, 1, calls, "a refresh token already used must not be sent again")
+	v, ok := refreshedTokens.Load("liam")
+	require.True(t, ok)
+	assert.NotContains(t, v.(refreshResult).to, "new-refresh", "the shared result must stay encrypted")
+}
+
+func TestVerifySecretDropsExpiredRefreshResult(t *testing.T) {
+	dm, dao, _ := setupStoredToken(t, "quinn", expiredToken())
+	dao.On("Update", mock.Anything, mock.Anything, "token").Return(nil)
+	calls := 0
+	refreshTokenFn = func(context.Context, *Token) (*Token, error) {
+		calls++
+		tk := refreshedToken("new-id-token")
+		tk.Expiry = time.Now().Add(-time.Minute)
+		return tk, nil
+	}
+
+	for range 2 {
+		_, err := dm.VerifySecret(context.Background(), "quinn", "Secret123")
+		require.NoError(t, err)
+	}
+	assert.Equal(t, 2, calls, "an expired shared result must not be handed out")
 }
 
 func TestVerifySecretCanceledWaiterReturnsEarly(t *testing.T) {
@@ -443,4 +471,111 @@ func TestVerifySecretRetriesRejectedTokenAfterTTL(t *testing.T) {
 		assert.ErrorContains(t, err, "Session not active")
 	}
 	assert.Equal(t, 2, calls, "an expired rejection must let the IdP decide again")
+}
+
+func TestVerifySecretRetriesOnceWhenIdPUnreachable(t *testing.T) {
+	old := refreshRetryDelay
+	refreshRetryDelay = 0
+	t.Cleanup(func() { refreshRetryDelay = old })
+	dialErr := &net.OpError{Op: "dial", Net: "tcp", Err: fmt.Errorf("connection refused")}
+	for name, tc := range map[string]struct {
+		first     error
+		wantCalls int
+	}{
+		"connection refused": {dialErr, 2},
+		"bad gateway":        {&oauth2.RetrieveError{Response: &http.Response{StatusCode: http.StatusBadGateway}}, 2},
+		"unavailable":        {&oauth2.RetrieveError{Response: &http.Response{StatusCode: http.StatusServiceUnavailable}}, 2},
+		"gateway timeout":    {&oauth2.RetrieveError{Response: &http.Response{StatusCode: http.StatusGatewayTimeout}}, 2},
+		"internal error":     {&oauth2.RetrieveError{Response: &http.Response{StatusCode: http.StatusInternalServerError}}, 1},
+		"invalid client":     {&oauth2.RetrieveError{Response: &http.Response{StatusCode: http.StatusUnauthorized}, ErrorCode: "invalid_client"}, 1},
+		"rate limited":       {&oauth2.RetrieveError{Response: &http.Response{StatusCode: http.StatusTooManyRequests}}, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dm, dao, _ := setupStoredToken(t, "rita", expiredToken())
+			dao.On("Update", mock.Anything, mock.Anything, "token").Return(nil)
+			calls := 0
+			refreshTokenFn = func(context.Context, *Token) (*Token, error) {
+				calls++
+				if calls == 1 {
+					return nil, tc.first
+				}
+				return refreshedToken("new-id-token"), nil
+			}
+
+			_, err := dm.VerifySecret(context.Background(), "rita", "Secret123")
+			assert.Equal(t, tc.wantCalls, calls)
+			assert.Equal(t, tc.wantCalls == 2, err == nil)
+		})
+	}
+}
+
+func TestVerifySecretRetriesAtMostOnce(t *testing.T) {
+	old := refreshRetryDelay
+	refreshRetryDelay = 0
+	t.Cleanup(func() { refreshRetryDelay = old })
+	dm, _, _ := setupStoredToken(t, "sam", expiredToken())
+	calls := 0
+	refreshTokenFn = func(context.Context, *Token) (*Token, error) {
+		calls++
+		return nil, &net.OpError{Op: "dial", Net: "tcp", Err: fmt.Errorf("connection refused")}
+	}
+
+	_, err := dm.VerifySecret(context.Background(), "sam", "Secret123")
+	assert.True(t, IsRefreshFailure(err))
+	assert.Equal(t, 2, calls)
+	_, rejected := rejectedTokens.Load("sam")
+	assert.False(t, rejected, "an unreachable IdP must not mark the refresh token as rejected")
+}
+
+func TestVerifySecretRecognizesDexRejection(t *testing.T) {
+	for desc, rejected := range map[string]bool{
+		"Refresh token expired.": true,
+		"Refresh token is invalid or has already been claimed by another client.": true,
+		"Refresh token is being rotated by a concurrent request":                  false,
+	} {
+		t.Run(desc, func(t *testing.T) {
+			dm, _, _ := setupStoredToken(t, "tina", expiredToken())
+			calls := 0
+			refreshTokenFn = func(context.Context, *Token) (*Token, error) {
+				calls++
+				return nil, &oauth2.RetrieveError{ErrorCode: "invalid_request", ErrorDescription: desc}
+			}
+
+			for range 2 {
+				_, err := dm.VerifySecret(context.Background(), "tina", "Secret123")
+				assert.True(t, IsRefreshFailure(err))
+			}
+			want := 2
+			if rejected {
+				want = 1
+			}
+			assert.Equal(t, want, calls)
+		})
+	}
+}
+
+func TestTransientAndRejectedMatchOAuth2Errors(t *testing.T) {
+	refresh := func(tokenURL string) error {
+		conf := &oauth2.Config{ClientID: "c", ClientSecret: "s", Endpoint: oauth2.Endpoint{TokenURL: tokenURL, AuthStyle: oauth2.AuthStyleInHeader}}
+		_, err := conf.TokenSource(context.Background(), &oauth2.Token{RefreshToken: "r"}).Token()
+		return err
+	}
+	respond := func(code int, body string) string {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(code)
+			_, _ = w.Write([]byte(body))
+		}))
+		t.Cleanup(srv.Close)
+		return srv.URL
+	}
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closed.Close()
+
+	assert.True(t, isTransient(refresh(closed.URL)), "connection refused")
+	assert.True(t, isTransient(refresh(respond(http.StatusServiceUnavailable, ""))))
+	assert.False(t, isTransient(refresh(respond(http.StatusBadRequest, `{"error":"invalid_grant"}`))))
+	assert.True(t, isTokenRejected(refresh(respond(http.StatusBadRequest, `{"error":"invalid_grant"}`))))
+	assert.True(t, isTokenRejected(refresh(respond(http.StatusBadRequest, `{"error":"invalid_request","error_description":"Refresh token expired."}`))))
+	assert.False(t, isTokenRejected(refresh(respond(http.StatusBadRequest, `{"error":"invalid_request"}`))))
 }
