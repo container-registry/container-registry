@@ -51,7 +51,10 @@ func verifyError(err error) error {
 	return &SecretVerifyError{err}
 }
 
-var errRefreshFailed = errors.New("failed to refresh token")
+var (
+	errRefreshFailed = errors.New("failed to refresh token")
+	errTokenRejected = fmt.Errorf("%w, the IdP rejected the refresh token", errRefreshFailed)
+)
 
 // IsRefreshFailure reports whether the secret was rejected because its token could not be refreshed, that
 // failure is already logged once per user by VerifySecret.
@@ -146,36 +149,55 @@ func (dm *defaultManager) VerifySecret(ctx context.Context, username string, sec
 // refresh returns a fresh token for the user.  Concurrent requests holding the same stored token share one
 // refresh, and a stored token whose refresh token the IdP rejected is not sent to the IdP again.
 func (dm *defaultManager) refresh(ctx context.Context, username string, oidcUser *models.OIDCUser, token *Token, key string) (*Token, error) {
-	if rejected, ok := rejectedTokens.Load(username); ok && rejected == oidcUser.Token {
-		return nil, verifyError(fmt.Errorf("%w, username: %s, error: the refresh token was rejected by the IdP", errRefreshFailed, username))
-	}
 	// the stored ciphertext is part of the key: a request that read a newer token must not get the result for an older one
-	v, err, _ := refreshGroup.Do(username+"\x00"+oidcUser.Token, func() (any, error) {
-		// a canceled request must not fail the requests sharing its refresh, and the OIDC HTTP client has no
-		// timeout of its own, so a hung IdP would otherwise hold every later request of the user
-		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), refreshTimeout)
-		defer cancel()
-		return dm.refreshAndStore(rctx, username, oidcUser, token, key)
+	ch := refreshGroup.DoChan(username+"\x00"+oidcUser.Token, func() (any, error) {
+		// checked inside the flight: a request that read the token while an earlier flight for it ran starts a
+		// new flight after it, and must not send the refresh token that flight already used or saw rejected
+		if v, ok := rejectedTokens.Load(username); ok {
+			if r := v.(rejection); r.token == oidcUser.Token && time.Since(r.at) < rejectionTTL {
+				return nil, rejectedError(username, r.cause)
+			}
+		}
+		if v, ok := refreshedTokens.Load(username); ok {
+			if r := v.(refreshResult); r.from == oidcUser.Token && r.token.Valid() {
+				return r.token, nil
+			}
+		}
+		// a canceled request must not fail the requests sharing its refresh
+		return dm.refreshAndStore(context.WithoutCancel(ctx), username, oidcUser, token, key)
 	})
-	if err != nil {
-		return nil, err
+	var res singleflight.Result
+	select {
+	case res = <-ch:
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
-	return v.(*Token), nil
+	if res.Err == nil {
+		return res.Val.(*Token), nil
+	}
+	// each request re-reads on its own: another core instance may have stored a newer token after the read
+	// done for the request that ran the refresh
+	if errors.Is(res.Err, errTokenRejected) {
+		if rotated := dm.rotatedToken(ctx, username, oidcUser.Token, key); rotated != nil {
+			return rotated, nil
+		}
+	}
+	warnRefreshFailure(username, res.Err)
+	return nil, res.Err
 }
 
 func (dm *defaultManager) refreshAndStore(ctx context.Context, username string, oidcUser *models.OIDCUser, token *Token, key string) (*Token, error) {
 	log.Debug("Refreshing token")
-	refreshed, err := refreshTokenFn(ctx, token)
+	// the OIDC HTTP client has no timeout, a hung IdP would otherwise hold every later request of the user;
+	// the database write below keeps the full request budget
+	rctx, cancel := context.WithTimeout(ctx, refreshTimeout)
+	refreshed, err := refreshTokenFn(rctx, token)
+	cancel()
 	if err != nil {
-		warnRefreshFailure(username, err)
-		if !isInvalidGrant(err) {
-			return nil, verifyError(fmt.Errorf("%w, username: %s, error: %v", errRefreshFailed, username, err))
+		if isInvalidGrant(err) {
+			rejectedTokens.Store(username, rejection{token: oidcUser.Token, at: time.Now(), cause: err.Error()})
+			return nil, rejectedError(username, err.Error())
 		}
-		// a concurrent request may have rotated the refresh token already, use the token it stored
-		if rotated := dm.rotatedToken(ctx, username, oidcUser.Token, key); rotated != nil {
-			return rotated, nil
-		}
-		rejectedTokens.Store(username, oidcUser.Token)
 		return nil, verifyError(fmt.Errorf("%w, username: %s, error: %v", errRefreshFailed, username, err))
 	}
 	refreshFailures.Delete(username)
@@ -184,20 +206,23 @@ func (dm *defaultManager) refreshAndStore(ctx context.Context, username string, 
 	if refreshed.RawIDToken == "" {
 		refreshed.RawIDToken, refreshed.IDTokenRetained = token.RawIDToken, true
 	}
+	refreshedTokens.Store(username, refreshResult{from: oidcUser.Token, token: refreshed})
 	tb, err := json.Marshal(refreshed)
 	if err != nil {
 		return nil, fmt.Errorf("failed to encode the refreshed token, error: %v", err)
 	}
 	encToken, _ := utils.ReversibleEncrypt(string(tb), key)
-	// the requests sharing this refresh hold the record too, update a copy
-	updated := *oidcUser
-	updated.Token = encToken
+	oidcUser.Token = encToken
 	// only updates the token column of the record
-	if err := dm.metaDao.Update(ctx, &updated, "token"); err != nil {
+	if err := dm.metaDao.Update(ctx, oidcUser, "token"); err != nil {
 		log.Errorf("Failed to persist token, user id: %d, error: %v", oidcUser.UserID, err)
 	}
 	log.Debug("Token refreshed and persisted")
 	return refreshed, nil
+}
+
+func rejectedError(username, cause string) error {
+	return verifyError(fmt.Errorf("%w, username: %s, error: %s", errTokenRejected, username, cause))
 }
 
 func isInvalidGrant(err error) bool {
@@ -229,17 +254,38 @@ var (
 	// refreshFailures records the users whose token refresh failed, so the failure is logged once per user
 	// instead of once per request.  An entry is removed when a refresh for that user succeeds.
 	refreshFailures sync.Map
-	// rejectedTokens maps a username to the stored token ciphertext whose refresh token the IdP answered with
-	// invalid_grant.  That answer is final, so the token is not sent again; a UI login stores a new token and
-	// so a new ciphertext, which is refreshed normally.
+	// rejectedTokens maps a username to the rejection of its stored token: the IdP answered its refresh token
+	// with invalid_grant.  That answer is final for the token, so it is not sent again before rejectionTTL
+	// passes; a UI login stores a new token and so a new ciphertext, which is refreshed normally.  The TTL
+	// lets a user recover without a UI login when the rejection came from a temporary IdP misconfiguration.
 	rejectedTokens sync.Map
-	refreshGroup   singleflight.Group
-	refreshTimeout = 30 * time.Second
+	rejectionTTL   = 15 * time.Minute
+	// refreshedTokens maps a username to the last successful refresh: the stored token ciphertext it replaced
+	// and the token it returned.  A request that read that ciphertext before the refresh finished gets the
+	// returned token instead of sending a refresh token the IdP may already have rotated.
+	refreshedTokens sync.Map
+	refreshGroup    singleflight.Group
+	refreshTimeout  = 30 * time.Second
 )
+
+type rejection struct {
+	token string
+	at    time.Time
+	cause string
+}
+
+type refreshResult struct {
+	from  string
+	token *Token
+}
 
 func warnRefreshFailure(username string, err error) {
 	if _, logged := refreshFailures.LoadOrStore(username, struct{}{}); logged {
 		log.Debugf("Failed to refresh the OIDC token, username: %s, error: %v", username, err)
+		return
+	}
+	if errors.Is(err, errTokenRejected) {
+		log.Warningf("Failed to refresh the OIDC token, the CLI secret is rejected until the user logs in to the UI again, username: %s, error: %v", username, err)
 		return
 	}
 	log.Warningf("Failed to refresh the OIDC token, the CLI secret is rejected until a refresh succeeds, username: %s, error: %v", username, err)

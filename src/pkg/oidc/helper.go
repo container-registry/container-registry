@@ -163,18 +163,39 @@ func getOauthConf(ctx context.Context) (*oauth2.Config, error) {
 	}
 	endpoint := p.Endpoint()
 	endpoint.AuthStyle = tokenAuthStyle(p)
-	return &oauth2.Config{
+	return oauthConfs.get(&oauth2.Config{
 		ClientID:     setting.ClientID,
 		ClientSecret: setting.ClientSecret,
 		Scopes:       scopes,
 		RedirectURL:  setting.RedirectURL,
 		Endpoint:     endpoint,
-	}, nil
+	}), nil
 }
 
-// tokenAuthStyle picks the client authentication style from the provider's discovery document.  Left unset,
-// x/oauth2 probes both styles and only remembers the one that worked, so every rejected token request is
-// sent twice.
+// oauthConfCache keeps one oauth2.Config while the settings stay the same.  With AuthStyleAutoDetect, x/oauth2
+// remembers the style that worked inside the Config, so a new Config per call would probe both styles again
+// on every token request.
+type oauthConfCache struct {
+	sync.Mutex
+	conf *oauth2.Config
+}
+
+func (c *oauthConfCache) get(conf *oauth2.Config) *oauth2.Config {
+	c.Lock()
+	defer c.Unlock()
+	if old := c.conf; old != nil && old.ClientID == conf.ClientID && old.ClientSecret == conf.ClientSecret &&
+		old.RedirectURL == conf.RedirectURL && old.Endpoint == conf.Endpoint && slices.Equal(old.Scopes, conf.Scopes) {
+		return old
+	}
+	c.conf = conf
+	return conf
+}
+
+var oauthConfs = &oauthConfCache{}
+
+// tokenAuthStyle picks the client authentication style from the provider's discovery document when it leaves
+// only one choice.  Discovery lists what the provider supports, not what Harbor's client is registered for, so
+// with both secret methods listed auto-detection stays, and oauthConfCache keeps the style it learns.
 func tokenAuthStyle(p *gooidc.Provider) oauth2.AuthStyle {
 	// matches x/oauth2/google, Google's token endpoint was the reason x/oauth2 started probing
 	if IsGoogleEndpoint(p.Endpoint().AuthURL) {
@@ -186,10 +207,11 @@ func tokenAuthStyle(p *gooidc.Provider) oauth2.AuthStyle {
 	if err := p.Claims(&claims); err != nil {
 		return oauth2.AuthStyleAutoDetect
 	}
+	basic, post := slices.Contains(claims.Methods, "client_secret_basic"), slices.Contains(claims.Methods, "client_secret_post")
 	switch {
-	case slices.Contains(claims.Methods, "client_secret_basic"):
+	case basic && !post:
 		return oauth2.AuthStyleInHeader
-	case slices.Contains(claims.Methods, "client_secret_post"):
+	case post && !basic:
 		return oauth2.AuthStyleInParams
 	default:
 		return oauth2.AuthStyleAutoDetect
