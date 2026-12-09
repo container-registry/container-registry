@@ -323,7 +323,10 @@ func TestVerifySecretBoundsSharedRefresh(t *testing.T) {
 func TestVerifySecretStaleReaderReusesRefresh(t *testing.T) {
 	// the DAO keeps returning the old ciphertext, as for a request that read it before the refresh stored a new one
 	dm, dao, _ := setupStoredToken(t, "liam", expiredToken())
-	dao.On("Update", mock.Anything, mock.Anything, "token").Return(nil)
+	dao.On("Update", mock.Anything, mock.Anything, "token").Return(nil).Run(func(args mock.Arguments) {
+		_, ok := args.Get(0).(context.Context).Deadline()
+		assert.True(t, ok, "the database write must be bounded, the shared refresh has no request deadline")
+	})
 	calls := 0
 	refreshTokenFn = func(context.Context, *Token) (*Token, error) {
 		calls++
@@ -336,6 +339,27 @@ func TestVerifySecretStaleReaderReusesRefresh(t *testing.T) {
 		assert.Equal(t, "new-access", info.Subject)
 	}
 	assert.Equal(t, 1, calls, "a refresh token already used must not be sent again")
+	v, ok := refreshedTokens.Load("liam")
+	require.True(t, ok)
+	assert.NotContains(t, v.(refreshResult).to, "new-refresh", "the shared result must stay encrypted")
+}
+
+func TestVerifySecretDropsExpiredRefreshResult(t *testing.T) {
+	dm, dao, _ := setupStoredToken(t, "quinn", expiredToken())
+	dao.On("Update", mock.Anything, mock.Anything, "token").Return(nil)
+	calls := 0
+	refreshTokenFn = func(context.Context, *Token) (*Token, error) {
+		calls++
+		tk := refreshedToken("new-id-token")
+		tk.Expiry = time.Now().Add(-time.Minute)
+		return tk, nil
+	}
+
+	for range 2 {
+		_, err := dm.VerifySecret(context.Background(), "quinn", "Secret123")
+		require.NoError(t, err)
+	}
+	assert.Equal(t, 2, calls, "an expired shared result must not be handed out")
 }
 
 func TestVerifySecretCanceledWaiterReturnsEarly(t *testing.T) {
