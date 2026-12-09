@@ -146,7 +146,7 @@ services:
     restart: unless-stopped
 
   trivy-adapter:
-    image: ${TRIVY_ADAPTER_IMAGE:-8gears.container-registry.com/8gcr/harbor-scanner-trivy}:${TRIVY_ADAPTER_TAG:-v0.43.0}
+    image: ${TRIVY_ADAPTER_IMAGE:-8gears.container-registry.com/8gcr/harbor-scanner-trivy}:${TRIVY_ADAPTER_TAG:-v0.44.0}
     environment:
       SCANNER_LOG_LEVEL: ${LOG_LEVEL:-info}
       SCANNER_REDIS_URL: redis://${REDIS_HOST:-redis}:${REDIS_PORT:-6379}/5

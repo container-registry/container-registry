@@ -405,7 +405,7 @@ swap — keep it in sync with goharbor/harbor-helm on appVersion bumps.
     exporter: 8gcr/harbor-exporter
   tags:
     # renovate: datasource=github-tags depName=container-registry/harbor-scanner-trivy
-    trivy: v0.43.0
+    trivy: v0.44.0
 upstream:
   registry: docker.io
   repos:
