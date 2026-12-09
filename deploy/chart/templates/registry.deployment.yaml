@@ -232,8 +232,8 @@ spec:
             - name: CORE_SECRET
               valueFrom:
                 secretKeyRef:
-                  name: {{ default (include "harbor.core" .) .Values.core.existingSecret }}
-                  key: secret
+                  name: {{ .Values.core.existingSecret | default (include "harbor.core" .) }}
+                  key: {{ .Values.core.existingSecretKey | default "secret" }}
             - name: JOBSERVICE_SECRET
               valueFrom:
                 secretKeyRef:

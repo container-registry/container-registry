@@ -10,6 +10,7 @@ templates:
   - templates/core.configmap.yaml
   - templates/core.secret.yaml
   - templates/serviceaccounts.yaml
+  - templates/validate-values.yaml
 # Pinned so the default registry image is one that serves the GC API;
 # pre-2.17 tags keep the registryctl sidecar (see harbor.registry.preGCAPI).
 chart:
@@ -177,14 +178,15 @@ tests:
   # ============================================================================
   # SECRET_KEY env + secret-key volume resolution
   # Regression guards for d631d09aa (Fix #4) and ba7cfeeac (Fix #18).
-  # The encryption key has three sourcing paths:
+  # The encryption key has two sourcing paths:
   #   (a) generated `*-core` Secret, key `SECRET_KEY` / `secretKey` (default)
-  #   (b) `core.existingSecret` + `core.existingSecretKey` (BYO core secret)
-  #   (c) `existingSecretSecretKey` + `existingSecretSecretKeyKey` (BYO key Secret)
-  # Path (c) used to strip SECRET_KEY/secretKey from the generated Secret
+  #   (b) `existingSecretSecretKey` + `existingSecretSecretKeyKey` (BYO key Secret)
+  # Path (b) used to strip SECRET_KEY/secretKey from the generated Secret
   # without redirecting the env or volume — pods crash-looped looking
-  # for a key that didn't exist. All three must now resolve to a Secret
-  # + key that actually contains the value.
+  # for a key that didn't exist. The core secret (`core.existingSecret`)
+  # is never the encryption key: earlier charts mounted it at /etc/core/key
+  # while SECRET_KEY came from the generated Secret, so the chart now
+  # refuses core.existingSecret without existingSecretSecretKey.
   # ============================================================================
 
   - it: should mount SECRET_KEY from generated Secret by default
@@ -212,7 +214,19 @@ tests:
                 - key: secretKey
                   path: key
 
-  - it: should mount SECRET_KEY from core.existingSecret with custom key
+  - it: should fail when core.existingSecret is set without existingSecretSecretKey
+    template: templates/validate-values.yaml
+    set:
+      externalURL: https://harbor.example.com
+      database.host: postgres.example.com
+      harborAdminPassword: Harbor12345
+      core.existingSecret: my-core
+      core.existingSecretKey: customCoreKey
+    asserts:
+      - failedTemplate:
+          errorPattern: "keep it with existingSecretSecretKey=my-core and existingSecretSecretKeyKey=customCoreKey. A release migrated from the goharbor chart"
+
+  - it: should keep the core secret and the encryption key apart when both are BYO
     template: templates/core.deployment.yaml
     set:
       externalURL: https://harbor.example.com
@@ -220,6 +234,8 @@ tests:
       harborAdminPassword: Harbor12345
       core.existingSecret: my-core
       core.existingSecretKey: customCoreKey
+      existingSecretSecretKey: my-enc
+      existingSecretSecretKeyKey: encKey
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env
@@ -230,13 +246,21 @@ tests:
                 name: my-core
                 key: customCoreKey
       - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SECRET_KEY
+            valueFrom:
+              secretKeyRef:
+                name: my-enc
+                key: encKey
+      - contains:
           path: spec.template.spec.volumes
           content:
             name: secret-key
             secret:
-              secretName: my-core
+              secretName: my-enc
               items:
-                - key: customCoreKey
+                - key: encKey
                   path: key
 
   - it: should mount SECRET_KEY from existingSecretSecretKey with custom key
@@ -319,6 +343,7 @@ tests:
       database.host: postgres.example.com
       harborAdminPassword: Harbor12345
       core.existingSecret: core-id
+      existingSecretSecretKey: enc-key
     asserts:
       - equal:
           path: spec.template.spec.containers[0].envFrom[1].secretRef.name

@@ -330,7 +330,8 @@ core:
   # -- Sensitive config for Core (converted to env vars in Secret)
   # @default -- {}
   secret: {}
-  # -- Use existing secret for Core secret
+  # -- Use existing secret for Core secret. Requires `existingSecretSecretKey`:
+  # the chart never uses the core secret as the encryption key.
   existingSecret: ""
   # -- Key in existing secret containing the Core secret
   existingSecretKey: "secret"
