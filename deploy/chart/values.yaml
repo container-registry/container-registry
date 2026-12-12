@@ -631,6 +631,8 @@ registry:
     #     # forcepathstyle: true   # MinIO / Ceph RGW / SeaweedFS
     #     # v4auth: true
     #     # encrypt: false
+    #     # spooldir: /tmp         # upload parts on disk, not in memory; see
+    #     #                        # "S3 Upload Spool Directory" in the README
     #
     # Example — Azure Blob:
     #
@@ -897,6 +899,16 @@ registry:
     existingClaim: ""
     # -- Annotations for PVC
     annotations: {}
+
+  # -- `emptyDir` spec of the registry pod's `/tmp` volume, the only writable
+  # path besides the storage mount. It holds the S3 `spooldir` when one is
+  # set, see "S3 Upload Spool Directory" in the README. On disk, `sizeLimit`
+  # caps the node storage it may use and the kubelet evicts the pod above
+  # it. With `medium: Memory` it is a tmpfs counted against the container
+  # memory limit, and `sizeLimit` sets the tmpfs size.
+  tmpVolume: {}
+  #   sizeLimit: 2Gi
+  #   medium: Memory
 
   # -- Registry resource requests and limits
   resources:

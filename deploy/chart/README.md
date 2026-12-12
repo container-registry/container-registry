@@ -370,6 +370,29 @@ registry:
 
 For AWS EKS with IRSA (no static credentials), omit `storageCredentials` entirely — the AWS SDK credential chain picks up the projected service account token. Annotate the SAs with the role ARN: `core.serviceAccount.annotations`, `jobservice.serviceAccount.annotations`, `registry.serviceAccount.annotations`.
 
+#### S3 Upload Spool Directory
+
+The S3 driver keeps the pending part of every in-flight blob upload in memory, up to `chunksize` (default 10 MiB) per upload. Registry memory therefore grows with the number of concurrent pushes, and a burst of large pushes can get the pod OOM-killed. With `spooldir` set, the driver writes pending parts to a temporary file per upload and streams them to S3 from disk, so memory use no longer depends on push concurrency. Upstream measured 32 concurrent 100 MB uploads at the default chunk size: peak heap went from 724 MiB to 15 MiB with the same throughput.
+
+`spooldir` is not part of stock distribution. 8gcr registry images ship it as a patch of [distribution#4920](https://github.com/distribution/distribution/pull/4920), see [`patches/distribution`](https://github.com/container-registry/container-registry/tree/main/patches/distribution). With an upstream registry image the key is ignored.
+
+```yaml
+registry:
+  config:
+    storage:
+      s3:
+        region: us-east-1
+        bucket: my-harbor-bucket
+        spooldir: /tmp
+  tmpVolume:
+    sizeLimit: 2Gi
+```
+
+- **Use `/tmp`.** The container's root filesystem is read-only, so the spool has to live on a volume: the `/tmp` `emptyDir` or the storage mount. A path outside both fails at `helm template`. The registry does not create the directory, so a subdirectory such as `/tmp/spool` only works if something creates it first, for example a `registry.initContainers` entry that mounts the `tmp` volume.
+- **Size it.** Each concurrent upload uses up to `chunksize` on disk. Plan for `chunksize` × peak concurrent pushes per registry pod: 2Gi covers about 200 concurrent uploads at the default 10 MiB. Without `registry.tmpVolume.sizeLimit` the spool uses node ephemeral storage without a cap; with it, the kubelet evicts the pod when the volume grows past the limit. Leave headroom for files left behind by a killed container (next bullet).
+- **Disk or memory.** `registry.tmpVolume.medium: Memory` puts `/tmp` on tmpfs. That avoids disk I/O but counts against the container memory limit, which brings back most of the original problem. With tmpfs, `sizeLimit` sets the filesystem size, so a full spool fails the write instead of evicting the pod. Leave it unset unless node disks are slow.
+- **Cleanup.** The driver deletes a spool file when the request's writer closes or the upload is cancelled. A container that is killed (OOM, `SIGKILL`) never gets there, and its files stay in the `emptyDir`, which survives container restarts. They are only gone when the pod is replaced.
+
 ### Azure Blob Storage
 
 ```yaml
@@ -1148,6 +1171,7 @@ Kubernetes: `>=1.28.0-0`
 | registry.storageCredentials.s3.existingSecret | string | `""` | Existing Secret containing AWS S3 credentials. |
 | registry.storageCredentials.s3.existingSecretAccessKeyKey | string | `"REGISTRY_STORAGE_S3_ACCESSKEY"` | Key in `existingSecret` holding the access key ID. |
 | registry.storageCredentials.s3.existingSecretSecretKeyKey | string | `"REGISTRY_STORAGE_S3_SECRETKEY"` | Key in `existingSecret` holding the secret access key. |
+| registry.tmpVolume | object | `{}` | `emptyDir` spec of the registry pod's `/tmp` volume, the only writable path besides the storage mount. It holds the S3 `spooldir` when one is set, see "S3 Upload Spool Directory" in the README. On disk, `sizeLimit` caps the node storage it may use and the kubelet evicts the pod above it. With `medium: Memory` it is a tmpfs counted against the container memory limit, and `sizeLimit` sets the tmpfs size. |
 | registry.tolerations | list | `[]` | Tolerations for Registry pods |
 | registry.topologySpreadConstraints | list | `[]` | Topology spread constraints for pod scheduling |
 | secretKey | string | auto-generated | Secret key for encryption (16 characters) Used for encrypting credentials stored in the database |
