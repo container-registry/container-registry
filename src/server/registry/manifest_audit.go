@@ -42,7 +42,8 @@ var pulls = collapse.NewWindow(pullWindowTTL, pullWindowMaxEntries)
 // Docker and containerd resolve a tag with HEAD and then GET the digest, so
 // the tag from that HEAD is handed back for the GET. A platform manifest
 // fetched after its index GET still fires the event (webhooks, pull time),
-// but marks the request so the audit handler does not log it twice.
+// but marks the request so the audit handler does not log it twice. Each
+// index GET covers one GET of each child; further child GETs are audited.
 func auditPull(req *http.Request, art *artifact.Artifact, reference string, body []byte) (tag string, audit bool) {
 	if req.UserAgent() == common.UserAgent {
 		return "", false
@@ -58,7 +59,7 @@ func auditPull(req *http.Request, art *artifact.Artifact, reference string, body
 		return "", false
 	}
 	if !byTag {
-		if _, ok := pulls.Get(client + "|child|" + art.Digest); ok {
+		if pulls.Use(client + "|child|" + art.Digest) {
 			collapse.SkipPullAudit(req.Context())
 		}
 		// the hint belongs to the one GET that follows its HEAD
@@ -70,7 +71,7 @@ func auditPull(req *http.Request, art *artifact.Artifact, reference string, body
 	}
 	if art.IsImageIndex() {
 		for _, child := range collapse.IndexChildren(body) {
-			pulls.Put(client+"|child|"+child, "")
+			pulls.Add(client + "|child|" + child)
 		}
 	}
 	return tag, true

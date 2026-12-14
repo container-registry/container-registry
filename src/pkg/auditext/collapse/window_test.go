@@ -74,3 +74,20 @@ func TestIndexChildren(t *testing.T) {
 	assert.Equal(t, []string{"sha256:aa", "sha256:bb"}, IndexChildren(index))
 	assert.Nil(t, IndexChildren([]byte("not json")))
 }
+
+func TestWindowUseSpendsEachAdd(t *testing.T) {
+	now := time.Unix(1000, 0)
+	w := NewWindow(time.Minute, 10)
+	w.now = func() time.Time { return now }
+	assert.False(t, w.Use("k"))
+	w.Add("k")
+	w.Add("k")
+	assert.True(t, w.Use("k"))
+	assert.True(t, w.Use("k"))
+	assert.False(t, w.Use("k"))
+	w.Add("k")
+	now = now.Add(2 * time.Minute)
+	assert.False(t, w.Use("k"))
+	w.Put("tag", "v")
+	assert.False(t, w.Use("tag"), "a Put value is not a pending use")
+}
