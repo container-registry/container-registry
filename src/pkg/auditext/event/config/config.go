@@ -33,6 +33,7 @@ import (
 	"github.com/goharbor/harbor/src/lib/config"
 	"github.com/goharbor/harbor/src/lib/config/metadata"
 	ext "github.com/goharbor/harbor/src/pkg/auditext/event"
+	"github.com/goharbor/harbor/src/pkg/auditext/fact"
 	"github.com/goharbor/harbor/src/pkg/notifier/event"
 	"github.com/goharbor/harbor/src/server/v2.0/models"
 )
@@ -53,14 +54,16 @@ func (c *resolver) Resolve(ce *commonevent.Metadata, evt *event.Event) error {
 	e.ResourceType = rbac.ResourceConfiguration.String()
 	e.ResourceName = rbac.ResourceConfiguration.String()
 	e.OccurAt = time.Now()
-	e.OperationDescription = "update configuration"
 	before, _ := ce.Before.(map[string]string)
 	if ce.ResponseCode == http.StatusOK {
 		e.IsSuccessful = true
 	}
-	if changes := describeChanges(ce.RequestPayload, before); len(changes) > 0 {
-		e.OperationDescription = fitColumn(e.OperationDescription + ": " + strings.Join(changes, ", "))
+	desc, sep := fact.Text{}.Lit("update configuration"), ": "
+	for _, c := range changes(ce.RequestPayload, before) {
+		desc, sep = desc.Lit(sep).Append(c), ", "
 	}
+	e.Describe(desc)
+	e.OperationDescription = fitColumn(e.OperationDescription)
 	evt.Topic = ctlevent.TopicCommonEvent
 	evt.Data = e
 	return nil
@@ -135,20 +138,23 @@ func requestedSettings(payload string) map[string]json.RawMessage {
 	return cfgs
 }
 
-// describeChanges lists "key old -> new" for each setting the request changes,
-// and only "key changed" for sensitive ones. The new value comes from this
-// request, so a concurrent save cannot show up in its entry.
-func describeChanges(payload string, before map[string]string) []string {
+// changes lists "key old -> new" for each setting the request changes, and
+// only "key changed" for sensitive ones, whose values are never carried. The
+// new value comes from this request, so a concurrent save cannot show up in
+// its entry.
+func changes(payload string, before map[string]string) []fact.Text {
 	cfgs := requestedSettings(payload)
 	keys := make([]string, 0, len(cfgs))
 	for k := range cfgs {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	changes := make([]string, 0, len(keys))
+	out := make([]fact.Text, 0, len(keys))
 	for _, k := range keys {
+		// the setting name is part of each fact key
+		name := "configuration." + k
 		if sensitive(k) {
-			changes = append(changes, k+" changed")
+			out = append(out, fact.Text{}.Lit(k+" changed").Carry(name+".changed", true))
 			continue
 		}
 		var v any
@@ -159,12 +165,13 @@ func describeChanges(payload string, before map[string]string) []string {
 		old, known := before[k]
 		switch {
 		case !known:
-			changes = append(changes, k+" -> "+displayValue(next))
+			out = append(out, fact.Text{}.Lit(k+" -> ").Shown(name+".new", next, displayValue(next)))
 		case old != next:
-			changes = append(changes, k+" "+displayValue(old)+" -> "+displayValue(next))
+			out = append(out, fact.Text{}.Lit(k+" ").Shown(name+".old", old, displayValue(old)).
+				Lit(" -> ").Shown(name+".new", next, displayValue(next)))
 		}
 	}
-	return changes
+	return out
 }
 
 // sensitive reports settings the metadata types as passwords or maps, whose
