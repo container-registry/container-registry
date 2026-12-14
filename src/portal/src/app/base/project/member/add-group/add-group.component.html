@@ -67,6 +67,7 @@
                 }}</label>
 
                 <div class="clr-control-container">
+<<<<<<< HEAD
                     <span
                         *ngIf="!rolesLoaded"
                         class="spinner spinner-inline"></span>
@@ -92,6 +93,13 @@
                             </label>
                         </clr-radio-wrapper>
                     </div>
+=======
+                    <hbr-role-picker
+                        idPrefix="add-group-role"
+                        [roleGroups]="roleGroups"
+                        name="member_role"
+                        [(ngModel)]="roleId"></hbr-role-picker>
+>>>>>>> ece8c7804 (Group built-in and custom roles in the New Member dialog (#24484))
                 </div>
             </div>
         </form>
