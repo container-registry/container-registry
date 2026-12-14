@@ -724,6 +724,11 @@ func (bc *basicController) GetReport(ctx context.Context, artifact *ar.Artifact,
 		return nil, errors.NotFoundError(nil).WithMessagef("report not found for %s@%s", artifact.RepositoryName, artifact.Digest)
 	}
 
+	// An empty digest list would reach the query builder as an empty IN, which panics.
+	if len(artifacts) == 0 {
+		return nil, nil
+	}
+
 	// One query for every artifact in the index. This used to be a goroutine per
 	// artifact, each on an ORM of its own, so a single request took one pool
 	// connection per child artifact (#856).
