@@ -91,3 +91,21 @@ func TestWindowUseSpendsEachAdd(t *testing.T) {
 	w.Put("tag", "v")
 	assert.False(t, w.Use("tag"), "a Put value is not a pending use")
 }
+
+func TestWindowUsesExpireOneByOne(t *testing.T) {
+	now := time.Unix(1000, 0)
+	w := NewWindow(time.Minute, 10)
+	w.now = func() time.Time { return now }
+	// a client polling the index every 30s holds two live uses, not one per poll
+	for range 10 {
+		w.Add("k")
+		now = now.Add(30 * time.Second)
+	}
+	assert.True(t, w.Use("k"))
+	assert.True(t, w.Use("k"))
+	assert.False(t, w.Use("k"))
+	for range 2 * maxPendingUses {
+		w.Add("k")
+	}
+	assert.Len(t, w.entries["k"].uses, maxPendingUses)
+}
