@@ -6,6 +6,19 @@ This changelog mirrors [GitHub Releases](https://github.com/container-registry/h
 
 ---
 
+## [2.16.2](https://github.com/container-registry/container-registry/compare/v2.16.1...v2.16.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* Carry Audit Description Facts As Typed Fields (backport [#1740](https://github.com/container-registry/container-registry/issues/1740)) ([#1754](https://github.com/container-registry/container-registry/issues/1754)) ([bd4a63f](https://github.com/container-registry/container-registry/commit/bd4a63f7fdb3a812a258f2bed3e10f65e074688a))
+* Carry Configuration Change Audit Facts (backport [#1744](https://github.com/container-registry/container-registry/issues/1744)) ([#1758](https://github.com/container-registry/container-registry/issues/1758)) ([80373ce](https://github.com/container-registry/container-registry/commit/80373ce872e6d18b2ffcdc6d8a101d38bc38b5a7))
+* Carry Member And Feature Audit Facts (backport [#1743](https://github.com/container-registry/container-registry/issues/1743)) ([#1757](https://github.com/container-registry/container-registry/issues/1757)) ([b345438](https://github.com/container-registry/container-registry/commit/b3454384637156caceb383e3a21fc0fcc6eae07f))
+* Carry Project, Repository, Tag, Robot And Scan Audit Facts (backport [#1741](https://github.com/container-registry/container-registry/issues/1741)) ([#1755](https://github.com/container-registry/container-registry/issues/1755)) ([d48ee1f](https://github.com/container-registry/container-registry/commit/d48ee1fcee6855f46f9ec0a9334e913230a35ecb))
+* Carry User, Role And Project Update Audit Facts (backport [#1742](https://github.com/container-registry/container-registry/issues/1742)) ([#1756](https://github.com/container-registry/container-registry/issues/1756)) ([35be417](https://github.com/container-registry/container-registry/commit/35be417dbdb360e9f8ec240bfb00a57b21b6db2b))
+* Return No Scan Report When Nothing Is Scannable (backport [#1746](https://github.com/container-registry/container-registry/issues/1746)) ([#1747](https://github.com/container-registry/container-registry/issues/1747)) ([9f5f38d](https://github.com/container-registry/container-registry/commit/9f5f38d8ace6c8175d66de9311aaee34c08a6d8f))
+* Update Distribution To v3.1.3 And Refresh Registry Patches (backport [#1712](https://github.com/container-registry/container-registry/issues/1712)) ([#1713](https://github.com/container-registry/container-registry/issues/1713)) ([2b9f64e](https://github.com/container-registry/container-registry/commit/2b9f64e52ad34624678cde389970204696a330b5))
+
 ## [2.16.1](https://github.com/container-registry/container-registry/compare/v2.16.0...v2.16.1) (2026-12-03)
 
 
