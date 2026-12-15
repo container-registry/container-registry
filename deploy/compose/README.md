@@ -17,6 +17,7 @@ cp .env.example .env
 # Edit .env — set EXT_ENDPOINT, TLS_CERT, TLS_KEY, and all secrets
 
 # 2. Generate token signing key (must be PKCS#1 / "RSA PRIVATE KEY" format)
+mkdir -p config
 openssl genpkey -algorithm RSA -outform PEM -pkeyopt rsa_keygen_bits:4096 \
   | openssl rsa -traditional -out config/token_service_key.pem
 chmod 644 config/token_service_key.pem   # container UID 10000 ≠ host UID → needs world-readable
@@ -121,7 +122,7 @@ docker compose up -d
 
 ## TLS Certificates
 
-TLS is enabled by default. Set `TLS_CERT` and `TLS_KEY` in `.env` to absolute paths on the host:
+TLS is enabled by default. Set `TLS_CERT` and `TLS_KEY` in `.env` to the certificate and key files on the host:
 
 ```bash
 TLS_CERT=/etc/letsencrypt/live/registry.example.com/fullchain.pem
@@ -137,10 +138,34 @@ certbot certonly --standalone -d registry.example.com
 **Or generate a self-signed certificate for testing:**
 
 ```bash
+mkdir -p config/certs
 openssl req -x509 -nodes -days 365 -newkey rsa:4096 \
   -keyout config/certs/tls.key -out config/certs/tls.crt \
   -subj "/CN=registry.example.com"
 ```
+
+Then point `.env` at the generated files, replacing the Let's Encrypt paths:
+
+```bash
+TLS_CERT=./config/certs/tls.crt
+TLS_KEY=./config/certs/tls.key
+```
+
+**Key permissions.** nginx in the portal container runs as UID and GID 65532
+and must be able to read the key. Certbot and the `openssl` command above create
+it with mode `0600`, so on Linux the portal exits with `cannot load certificate
+key ... Permission denied`. Give group 65532 read access:
+
+```bash
+KEY=/etc/letsencrypt/live/registry.example.com/privkey.pem   # or ./config/certs/tls.key
+sudo chgrp 65532 "$KEY" && sudo chmod 640 "$KEY"
+```
+
+For the Let's Encrypt path, `chgrp` follows the link to the current key, and
+certbot keeps the group and its read bit on the keys it writes at renewal.
+nginx reads the key only at start, so restart the portal after a renewal
+(`docker compose restart portal`). Docker Desktop does not apply host
+ownership inside containers, so the key is readable there without this step.
 
 When using self-signed certs, Docker clients require `--insecure-registry` or the CA must be trusted on each host.
 
@@ -159,7 +184,7 @@ TLS_CONF=./config/tls.conf
 
 ## Private CA Certificates
 
-The core, jobservice, registryctl, registry and exporter images trust the public CA bundle plus every PEM file in `/etc/harbor/ca` and `/harbor_cust_cert`. To reach an OIDC provider, LDAP server, S3 endpoint or replication target signed by a private CA, put the CA certificate in `config/ca/` and mount it with a `docker-compose.override.yaml` next to `docker-compose.yaml`, which `docker compose` loads automatically:
+The core, jobservice, registry and exporter images trust the public CA bundle plus every PEM file in `/etc/harbor/ca` and `/harbor_cust_cert`. To reach an OIDC provider, LDAP server, S3 endpoint or replication target signed by a private CA, put the CA certificate in `config/ca/` and mount it with a `docker-compose.override.yaml` next to `docker-compose.yaml`, which `docker compose` loads automatically:
 
 ```yaml
 x-ca: &ca
@@ -168,7 +193,6 @@ x-ca: &ca
 services:
   core: *ca
   jobservice: *ca
-  registryctl: *ca
   registry: *ca
   exporter: *ca
   trivy-adapter:
