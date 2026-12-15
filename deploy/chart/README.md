@@ -816,7 +816,7 @@ Kubernetes: `>=1.28.0-0`
 | core.configureUserSettings | string | `""` | Initial user settings JSON applied on first boot |
 | core.defaultProjectName | string | `nil` | Project that receives pushes and pulls without a project in the path (DEFAULT_PROJECT_NAME). Applied on every start and locked in the UI; a missing project is created as private. "" turns the fallback off; null leaves it to the UI. |
 | core.deploymentStrategy | object | {} | Deployment strategy. Unset renders RollingUpdate with maxSurge/maxUnavailable 25%; unset rollingUpdate keys default to 25%. `type: Recreate` must not set `rollingUpdate`. Releases from older charts: see Troubleshooting before switching to Recreate. |
-| core.existingSecret | string | `""` | Use existing secret for Core secret |
+| core.existingSecret | string | `""` | Use existing secret for Core secret. Requires `existingSecretSecretKey`: the chart never uses the core secret as the encryption key. |
 | core.existingSecretKey | string | `"secret"` | Key in existing secret containing the Core secret |
 | core.existingXsrfSecret | string | `""` | Existing secret for XSRF key |
 | core.existingXsrfSecretKey | string | `"CSRF_KEY"` | Key in existing XSRF secret |
