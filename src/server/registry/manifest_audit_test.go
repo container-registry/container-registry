@@ -169,3 +169,125 @@ func TestAuditPullByTagConsumesTheHint(t *testing.T) {
 	assert.True(t, audit)
 	assert.Empty(t, tag, "the HEAD hint went with the GET by tag")
 }
+
+func TestAuditPullTagHintNamesEveryPullInFlight(t *testing.T) {
+	for _, n := range []int{2, 128} {
+		t.Run(fmt.Sprintf("%d pulls", n), func(t *testing.T) {
+			sharedCache(t)
+			repo := fmt.Sprintf("lib/inflight%d", n)
+			index := &artifact.Artifact{RepositoryName: repo, Digest: indexDigest, ManifestMediaType: indexType}
+			child := &artifact.Artifact{RepositoryName: repo, Digest: amd64Digest, ManifestMediaType: imageType}
+			remote := "10.0.0.5:1"
+			// every HEAD lands before any GET, as when N nodes behind one NAT resolve at once
+			var wg sync.WaitGroup
+			for i := range n {
+				wg.Go(func() {
+					auditPull(manifestRequest(http.MethodHead, repo, "1.0", remote, fmt.Sprintf("head-%d", i)), index, "1.0", nil)
+				})
+			}
+			wg.Wait()
+			// GETs in a fixed order keep the result independent of scheduling
+			var tagged, childTagged int
+			for i := range n {
+				jti := fmt.Sprintf("pull-%d", i)
+				if tag, _, _ := auditPull(manifestRequest(http.MethodGet, repo, indexDigest, remote, jti), index, indexDigest, indexBody); tag == "1.0" {
+					tagged++
+				}
+				if _, link, _ := auditPull(manifestRequest(http.MethodGet, repo, amd64Digest, remote, jti), child, amd64Digest, nil); link != nil && link.Tag == "1.0" {
+					childTagged++
+				}
+			}
+			assert.Equal(t, n, tagged, "every index row names its tag")
+			assert.Equal(t, n, childTagged, "every child row names the tag")
+		})
+	}
+}
+
+func TestAuditPullTwoTagsOnOneIndex(t *testing.T) {
+	sharedCache(t)
+	index := &artifact.Artifact{RepositoryName: "lib/twotags", Digest: indexDigest, ManifestMediaType: indexType}
+	remote := "10.0.0.6:1"
+	// v1 and v2 name the same index, pulled at once by one user+IP: nothing ties a HEAD to its GET
+	_, _, _ = auditPull(manifestRequest(http.MethodHead, "lib/twotags", "v1", remote, "h1"), index, "v1", nil)
+	_, _, _ = auditPull(manifestRequest(http.MethodHead, "lib/twotags", "v2", remote, "h2"), index, "v2", nil)
+	for _, jti := range []string{"p1", "p2"} {
+		tag, _, _ := auditPull(manifestRequest(http.MethodGet, "lib/twotags", indexDigest, remote, jti), index, indexDigest, indexBody)
+		assert.Contains(t, []string{"v1", "v2"}, tag, "a row names a tag of this digest, maybe the other pull's")
+	}
+}
+
+func TestAuditPullChildSharedByTwoIndexes(t *testing.T) {
+	sharedCache(t)
+	const index2Digest = "sha256:4444444444444444444444444444444444444444444444444444444444444444"
+	index1 := &artifact.Artifact{RepositoryName: "lib/shared", Digest: indexDigest, ManifestMediaType: indexType}
+	index2 := &artifact.Artifact{RepositoryName: "lib/shared", Digest: index2Digest, ManifestMediaType: indexType}
+	child := &artifact.Artifact{RepositoryName: "lib/shared", Digest: amd64Digest, ManifestMediaType: imageType}
+	index2Body := []byte(`{"manifests":[{"digest":"` + amd64Digest + `","platform":{"os":"linux","architecture":"amd64","variant":"v3"}}]}`)
+	get := func(art *artifact.Artifact, body []byte) *pulllink.Link {
+		_, link, _ := auditPull(manifestRequest(http.MethodGet, "lib/shared", art.Digest, "10.0.0.7:1", "tok"), art, art.Digest, body)
+		return link
+	}
+
+	// each child GET names the index fetched last before it on the token
+	get(index1, indexBody)
+	assert.Equal(t, indexDigest, get(child, nil).IndexDigest)
+	get(index2, index2Body)
+	link := get(child, nil)
+	assert.Equal(t, index2Digest, link.IndexDigest)
+	assert.Equal(t, "linux/amd64/v3", link.Platform, "platform comes from the same index as the digest")
+
+	// both indexes first, one child GET: it names the later index, never a blend of the two
+	get(index1, indexBody)
+	get(index2, index2Body)
+	assert.Equal(t, &pulllink.Link{IndexDigest: index2Digest, Platform: "linux/amd64/v3"}, get(child, nil))
+}
+
+func TestAuditPullChildNeverTakesAnotherRepoOrToken(t *testing.T) {
+	sharedCache(t)
+	index := &artifact.Artifact{RepositoryName: "lib/a", Digest: indexDigest, ManifestMediaType: indexType}
+	_, _, _ = auditPull(manifestRequest(http.MethodGet, "lib/a", indexDigest, "10.0.0.8:1", "tok"), index, indexDigest, indexBody)
+
+	childB := &artifact.Artifact{RepositoryName: "lib/b", Digest: amd64Digest, ManifestMediaType: imageType}
+	_, link, _ := auditPull(manifestRequest(http.MethodGet, "lib/b", amd64Digest, "10.0.0.8:1", "tok"), childB, amd64Digest, nil)
+	assert.Nil(t, link, "same token, other repo")
+	childA := &artifact.Artifact{RepositoryName: "lib/a", Digest: amd64Digest, ManifestMediaType: imageType}
+	_, link, _ = auditPull(manifestRequest(http.MethodGet, "lib/a", amd64Digest, "10.0.0.8:1", "other"), childA, amd64Digest, nil)
+	assert.Nil(t, link, "same repo, other token")
+}
+
+func TestAuditPullRowsCarryTheTagsOfTheHeads(t *testing.T) {
+	for _, tc := range []struct {
+		rounds     int
+		headsFirst bool
+	}{{1, true}, {43, true}, {43, false}} {
+		t.Run(fmt.Sprintf("%d pulls, heads first %v", 3*tc.rounds, tc.headsFirst), func(t *testing.T) {
+			sharedCache(t)
+			index := &artifact.Artifact{RepositoryName: "lib/multiset", Digest: indexDigest, ManifestMediaType: indexType}
+			var heads []string
+			for range tc.rounds {
+				heads = append(heads, "v1", "v1", "latest")
+			}
+			head := func(i int) {
+				auditPull(manifestRequest(http.MethodHead, "lib/multiset", heads[i], "10.0.0.10:1", fmt.Sprintf("head-%d", i)), index, heads[i], nil)
+			}
+			rows := make([]string, len(heads))
+			var wg sync.WaitGroup
+			if tc.headsFirst {
+				for i := range heads {
+					wg.Go(func() { head(i) })
+				}
+				wg.Wait()
+			}
+			for i := range heads {
+				wg.Go(func() {
+					if !tc.headsFirst {
+						head(i)
+					}
+					rows[i], _, _ = auditPull(manifestRequest(http.MethodGet, "lib/multiset", indexDigest, "10.0.0.10:1", fmt.Sprintf("pull-%d", i)), index, indexDigest, indexBody)
+				})
+			}
+			wg.Wait()
+			assert.ElementsMatch(t, heads, rows, "rows carry exactly the tags the HEADs resolved")
+		})
+	}
+}
