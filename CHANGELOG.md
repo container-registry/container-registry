@@ -6,6 +6,13 @@ This changelog mirrors [GitHub Releases](https://github.com/container-registry/h
 
 ---
 
+## [2.15.17](https://github.com/container-registry/container-registry/compare/v2.15.16...v2.15.17) (2026-12-15)
+
+
+### Bug Fixes
+
+* Return No Scan Report When Nothing Is Scannable (backport [#1746](https://github.com/container-registry/container-registry/issues/1746)) ([#1748](https://github.com/container-registry/container-registry/issues/1748)) ([aa950d2](https://github.com/container-registry/container-registry/commit/aa950d200cc5dbb935d8beee72689f70dd8da03c))
+
 ## [2.15.16](https://github.com/container-registry/container-registry/compare/v2.15.15...v2.15.16) (2026-12-02)
 
 
