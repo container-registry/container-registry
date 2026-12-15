@@ -12,6 +12,5 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package collapse carries the audit decisions that let one client
-// operation be audited once.
+// Package collapse links the requests of one client pull for its audit.
 package collapse

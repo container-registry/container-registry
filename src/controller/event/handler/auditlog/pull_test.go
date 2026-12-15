@@ -27,7 +27,6 @@ import (
 	"github.com/goharbor/harbor/src/controller/event"
 	"github.com/goharbor/harbor/src/lib/config"
 	"github.com/goharbor/harbor/src/lib/errors"
-	"github.com/goharbor/harbor/src/pkg/auditext/collapse"
 	am "github.com/goharbor/harbor/src/pkg/auditext/model"
 	"github.com/goharbor/harbor/src/pkg/robot"
 	robotModel "github.com/goharbor/harbor/src/pkg/robot/model"
@@ -37,21 +36,11 @@ import (
 	testinguser "github.com/goharbor/harbor/src/testing/pkg/user"
 )
 
-func TestSkippedPullIsNotAudited(t *testing.T) {
-	mgr := mockManager(t)
-	ctx := collapse.NewRequestMarks().Into(context.Background())
-	collapse.SkipPullAudit(ctx)
-	pull := &event.PullArtifactEvent{ArtifactEvent: artifactEvent("lib/app", "sha256:child")}
-	assert.NoError(t, (&Handler{}).Handle(ctx, pull))
-	mgr.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
-}
-
 func TestPullIsAudited(t *testing.T) {
 	mgr := mockManager(t)
 	mgr.On("Create", mock.Anything, mock.Anything).Return(int64(1), nil)
-	ctx := collapse.NewRequestMarks().Into(context.Background())
 	pull := &event.PullArtifactEvent{ArtifactEvent: artifactEvent("lib/app", "sha256:index")}
-	assert.NoError(t, (&Handler{}).Handle(ctx, pull))
+	assert.NoError(t, (&Handler{}).Handle(context.Background(), pull))
 	mgr.AssertNumberOfCalls(t, "Create", 1)
 }
 
