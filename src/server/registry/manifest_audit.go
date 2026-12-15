@@ -28,22 +28,19 @@ import (
 )
 
 const (
-	// pullWindowTTL bounds how long a tag HEAD or an index GET shapes the
-	// audit of the manifest requests that follow it in the same pull.
+	// pullWindowTTL bounds how long a tag HEAD names the digest GET that follows it.
 	pullWindowTTL = time.Minute
 	// pullWindowMaxEntries caps the memory the window may hold.
 	pullWindowMaxEntries = 50000
 )
 
-// pulls collapses one client pull into one audit entry.
+// pulls hands the tag of a HEAD to the digest GET of the same pull.
 var pulls = collapse.NewWindow(pullWindowTTL, pullWindowMaxEntries)
 
-// auditPull decides whether a successful manifest request fires a pull event.
-// Docker and containerd resolve a tag with HEAD and then GET the digest, so
-// the tag from that HEAD is handed back for the GET. A platform manifest
-// fetched after its index GET still fires the event (webhooks, pull time),
-// but marks the request so the audit handler does not log it twice.
-func auditPull(req *http.Request, art *artifact.Artifact, reference string, body []byte) (tag string, audit bool) {
+// auditPull decides whether a successful manifest request fires a pull event:
+// every GET does. Docker and containerd resolve a tag with HEAD and then GET
+// the digest, so the tag from that HEAD is handed back for the GET.
+func auditPull(req *http.Request, art *artifact.Artifact, reference string) (tag string, audit bool) {
 	if req.UserAgent() == common.UserAgent {
 		return "", false
 	}
@@ -58,20 +55,12 @@ func auditPull(req *http.Request, art *artifact.Artifact, reference string, body
 		return "", false
 	}
 	if !byTag {
-		if _, ok := pulls.Get(client + "|child|" + art.Digest); ok {
-			collapse.SkipPullAudit(req.Context())
-		}
 		// the hint belongs to the one GET that follows its HEAD
 		tag, _ = pulls.Take(client + "|tag|" + art.Digest)
 	} else {
 		// a GET by tag carries its tag; drop the hint so a later digest pull
 		// does not inherit it
 		pulls.Take(client + "|tag|" + art.Digest)
-	}
-	if art.IsImageIndex() {
-		for _, child := range collapse.IndexChildren(body) {
-			pulls.Put(client+"|child|"+child, "")
-		}
 	}
 	return tag, true
 }

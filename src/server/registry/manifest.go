@@ -126,7 +126,7 @@ func getManifest(w http.ResponseWriter, req *http.Request) {
 	}
 
 	// fire event, ignore the HEAD request and pulling request from replication service
-	headTag, audit := auditPull(req, &art.Artifact, reference, buffer.Buffer())
+	headTag, audit := auditPull(req, &art.Artifact, reference)
 	if !audit {
 		return
 	}
