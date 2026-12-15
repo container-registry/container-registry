@@ -28,6 +28,7 @@ import (
 	"github.com/goharbor/harbor/src/controller/event/metadata/commonevent"
 	"github.com/goharbor/harbor/src/controller/event/model"
 	"github.com/goharbor/harbor/src/lib/config"
+	"github.com/goharbor/harbor/src/pkg/auditext/fact"
 	"github.com/goharbor/harbor/src/pkg/notifier/event"
 )
 
@@ -144,7 +145,8 @@ func (e *Resolver) Resolve(ce *commonevent.Metadata, event *event.Event) error {
 		}
 	}
 
-	evt.OperationDescription = fmt.Sprintf("%s %s with name: %s", evt.Operation, e.ResourceType, evt.ResourceName)
+	// operation and resource type are columns, so they stay literal
+	evt.Describe(fact.Text{}.Lit(evt.Operation+" "+e.ResourceType+" with name: ").Fact(e.ResourceType+".name", evt.ResourceName))
 
 	if !slices.Contains(e.SucceedCodes, ce.ResponseCode) {
 		evt.IsSuccessful = false
