@@ -14,7 +14,10 @@
 
 package event
 
-import "github.com/goharbor/harbor/src/pkg/auditext/fact"
+import (
+	"github.com/goharbor/harbor/src/pkg/auditext/fact"
+	"github.com/goharbor/harbor/src/pkg/auditext/pulllink"
+)
 
 // op is the resolver's constant operation word, never a value from the event.
 func projectText(op, project string) fact.Text {
@@ -36,4 +39,23 @@ func robotText(op, robot string) fact.Text {
 // scanText shows the scanner; the repository and digest are in the resource.
 func scanText(scanner, repository, digest string) fact.Text {
 	return fact.Text{}.Fact("scanner.name", scanner).Carry("artifact.repository", repository).Carry("artifact.digest", digest)
+}
+
+// pullText says whether the manifest came through an index on the same token or directly.
+func pullText(repository, digest string, tags []string, link *pulllink.Link) fact.Text {
+	t := fact.Text{}.Lit("pull artifact: ").Fact("artifact.repository", repository).Lit("@").Fact("artifact.digest", digest)
+	if len(tags) > 0 {
+		t = t.Carry("artifact.tag", tags[0])
+	}
+	if link == nil {
+		return t.Lit(" (direct)").Carry("pull.via", "direct")
+	}
+	t = t.Lit(" (via index ").Fact("artifact.index.digest", link.IndexDigest)
+	if link.Tag != "" {
+		t = t.Lit(" tag ").Fact("artifact.index.tag", link.Tag)
+	}
+	if link.Platform != "" {
+		t = t.Lit(", ").Fact("artifact.platform", link.Platform)
+	}
+	return t.Lit(", same token)").Carry("pull.via", "index")
 }

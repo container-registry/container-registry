@@ -35,6 +35,7 @@ import (
 	lib_http "github.com/goharbor/harbor/src/lib/http"
 	"github.com/goharbor/harbor/src/lib/log"
 	"github.com/goharbor/harbor/src/pkg"
+	"github.com/goharbor/harbor/src/pkg/auditext/pulllink"
 	"github.com/goharbor/harbor/src/pkg/notification"
 	securitymiddleware "github.com/goharbor/harbor/src/server/middleware/security"
 	"github.com/goharbor/harbor/src/server/router"
@@ -109,6 +110,13 @@ func getManifest(w http.ResponseWriter, req *http.Request) {
 	if !fromCache {
 		proxy.ServeHTTP(buffer, req)
 	}
+	// link the pull before the client can ask for what an index names
+	var headTag string
+	var link *pulllink.Link
+	audit := false
+	if buffer.Success() {
+		headTag, link, audit = auditPull(req, &art.Artifact, reference, buffer.Buffer())
+	}
 	// flush data
 	if _, err = buffer.Flush(); err != nil {
 		log.Errorf("failed to flush: %v", err)
@@ -126,7 +134,6 @@ func getManifest(w http.ResponseWriter, req *http.Request) {
 	}
 
 	// fire event, ignore the HEAD request and pulling request from replication service
-	headTag, audit := auditPull(req, &art.Artifact, reference)
 	if !audit {
 		return
 	}
@@ -136,6 +143,7 @@ func getManifest(w http.ResponseWriter, req *http.Request) {
 		Operator:      operator.FromContext(req.Context()),
 		ClientAddress: securitymiddleware.GetClientIP(req),
 		UserAgent:     securitymiddleware.GetUserAgent(req),
+		Link:          link,
 	}
 	// the reference is tag
 	if _, err = digest.Parse(reference); err != nil {
