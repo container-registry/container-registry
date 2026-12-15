@@ -23,6 +23,7 @@ import (
 	"github.com/goharbor/harbor/src/lib/selector"
 	"github.com/goharbor/harbor/src/pkg/artifact"
 	"github.com/goharbor/harbor/src/pkg/auditext/model"
+	"github.com/goharbor/harbor/src/pkg/auditext/pulllink"
 	proModels "github.com/goharbor/harbor/src/pkg/project/models"
 	robotModel "github.com/goharbor/harbor/src/pkg/robot/model"
 	v1 "github.com/goharbor/harbor/src/pkg/scan/rest/v1"
@@ -210,17 +211,21 @@ func (p *PushArtifactEvent) String() string {
 // PullArtifactEvent is the pulling artifact event
 type PullArtifactEvent struct {
 	*ArtifactEvent
+	// Link is set when an index GET on the same token named this manifest.
+	Link *pulllink.Link
 }
 
 // ResolveToAuditLog ...
 func (p *PullArtifactEvent) ResolveToAuditLog() (*model.AuditLogExt, error) {
+	desc := pullText(p.Artifact.RepositoryName, p.Artifact.Digest, p.Tags, p.Link)
 	auditLog := &model.AuditLogExt{
 		ProjectID:            p.Artifact.ProjectID,
 		OpTime:               p.OccurAt,
 		Operation:            rbac.ActionPull.String(),
 		Username:             p.Operator,
 		IsSuccessful:         true,
-		OperationDescription: fmt.Sprintf("pull artifact: %s@%s", p.Artifact.RepositoryName, p.Artifact.Digest),
+		OperationDescription: desc.String(),
+		OperationFacts:       desc,
 		ResourceType:         ResourceTypeArtifact,
 		ClientAddress:        p.ClientAddress,
 		UserAgent:            p.UserAgent}
