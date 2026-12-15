@@ -159,6 +159,7 @@ jobs:
           permission-contents: read
 
       - name: Build the megamerge
+        id: megamerge
         env:
           PATCHES_TOKEN: ${{ steps.app-token.outputs.token }}
         # The declared commercial patches plus the dev overlay that carries
@@ -190,6 +191,11 @@ jobs:
             E2E_TMP_CLONE=. \
             E2E_IMAGE_REPO="${REGISTRY_ADDRESS}/${REGISTRY_PROJECT}/" \
             ${GODOG_TAGS:+TAGS="${GODOG_TAGS}"}
+
+      - name: Run the conformance checks
+        # Overlay-defined Go checks with no Harbor stack; nightly only, even after a failed suite.
+        if: ${{ !cancelled() && steps.megamerge.outcome == 'success' && env.SUITE == 'nightly' }}
+        run: task e2e:conformance
 
       - name: Render the report
         # always(): a failing run is exactly when the report is worth having.
