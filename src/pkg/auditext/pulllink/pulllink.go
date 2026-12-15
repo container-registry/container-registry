@@ -20,7 +20,10 @@ package pulllink
 import (
 	"context"
 	"encoding/json"
+	"sync"
 	"time"
+
+	"github.com/redis/go-redis/v9"
 
 	"github.com/goharbor/harbor/src/lib/cache"
 	"github.com/goharbor/harbor/src/lib/log"
@@ -39,19 +42,63 @@ type Link struct {
 // Store returns the cache shared by all core instances, nil when none is set up.
 var Store = cache.Default
 
-// NoteTag remembers that client resolved tag to digest with a HEAD.
-func NoteTag(ctx context.Context, client, digest, tag string) {
-	save(ctx, "pull:tag:"+client+"|"+digest, tag)
+// tagQueue is the redis client inside the shared cache: Cache has no atomic take, its list ops do.
+type tagQueue interface {
+	TxPipelined(ctx context.Context, fn func(redis.Pipeliner) error) ([]redis.Cmder, error)
+	LPop(ctx context.Context, key string) *redis.StringCmd
 }
 
-// TakeTag returns the tag client resolved to digest and forgets it, so it names one GET.
-func TakeTag(ctx context.Context, client, digest string) string {
-	var tag string
-	key := "pull:tag:" + client + "|" + digest
-	if c := Store(); c != nil && c.Fetch(ctx, key, &tag) == nil {
-		_ = c.Delete(ctx, key)
+// memMu makes a take atomic on a memory cache, which only this process sees.
+var memMu sync.Mutex
+
+// NoteTag queues the tag client resolved to digest with a HEAD, one entry per HEAD.
+func NoteTag(ctx context.Context, client, digest, tag string) {
+	key := tagKey(client, digest)
+	var err error
+	switch c := Store().(type) {
+	case nil:
+		return
+	case tagQueue:
+		_, err = c.TxPipelined(ctx, func(p redis.Pipeliner) error {
+			p.RPush(ctx, key, tag)
+			p.Expire(ctx, key, ttl)
+			return nil
+		})
+	default:
+		memMu.Lock()
+		defer memMu.Unlock()
+		var tags []string
+		_ = c.Fetch(ctx, key, &tags)
+		err = c.Save(ctx, key, append(tags, tag), ttl)
 	}
-	return tag
+	if err != nil {
+		log.G(ctx).Debugf("pull audit tag not saved: %v", err)
+	}
+}
+
+// TakeTag returns one tag a HEAD queued for client and digest, so each HEAD names one GET.
+func TakeTag(ctx context.Context, client, digest string) string {
+	key := tagKey(client, digest)
+	switch c := Store().(type) {
+	case nil:
+		return ""
+	case tagQueue:
+		tag, _ := c.LPop(ctx, key).Result()
+		return tag
+	default:
+		memMu.Lock()
+		defer memMu.Unlock()
+		var tags []string
+		if c.Fetch(ctx, key, &tags) != nil || len(tags) == 0 {
+			return ""
+		}
+		_ = c.Save(ctx, key, tags[1:], ttl)
+		return tags[0]
+	}
+}
+
+func tagKey(client, digest string) string {
+	return "cache:pull:tag:" + client + "|" + digest
 }
 
 // NoteIndex links each manifest an index names to that index for the rest of the token's pull.
