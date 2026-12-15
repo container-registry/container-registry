@@ -24,6 +24,7 @@ import (
 	"github.com/goharbor/harbor/src/pkg/auditext/fact"
 	"github.com/goharbor/harbor/src/pkg/auditext/fact/facttest"
 	"github.com/goharbor/harbor/src/pkg/auditext/model"
+	"github.com/goharbor/harbor/src/pkg/auditext/pulllink"
 	robotModel "github.com/goharbor/harbor/src/pkg/robot/model"
 	v1 "github.com/goharbor/harbor/src/pkg/scan/rest/v1"
 )
@@ -59,6 +60,13 @@ func TestTopicEvents_DescriptionFactsCarried(t *testing.T) {
 		"scan": func(in input) (*model.AuditLogExt, error) {
 			return (&ScanImageEvent{Scanner: in.scanner, Artifact: &v1.Artifact{Repository: in.repo, Digest: in.digest}}).ResolveToAuditLog()
 		},
+		"pull direct": func(in input) (*model.AuditLogExt, error) {
+			return (&PullArtifactEvent{ArtifactEvent: &ArtifactEvent{Artifact: art(in), Tags: []string{in.tag}}}).ResolveToAuditLog()
+		},
+		"pull via index": func(in input) (*model.AuditLogExt, error) {
+			link := &pulllink.Link{IndexDigest: in.digest + "0", Tag: in.tag, Platform: in.project}
+			return (&PullArtifactEvent{ArtifactEvent: &ArtifactEvent{Artifact: art(in)}, Link: link}).ResolveToAuditLog()
+		},
 		"create robot": func(in input) (*model.AuditLogExt, error) {
 			return (&CreateRobotEvent{Robot: &robotModel.Robot{Name: in.robot}}).ResolveToAuditLog()
 		},
@@ -93,6 +101,22 @@ func TestTopicEvents_DescriptionUnchanged(t *testing.T) {
 		{Key: "artifact.repository", Value: "library/nginx"},
 		{Key: "artifact.digest", Value: "sha256:aaa"},
 	}, scan.OperationFacts.Facts())
+
+	pull, err := (&PullArtifactEvent{ArtifactEvent: &ArtifactEvent{Artifact: a}}).ResolveToAuditLog()
+	require.NoError(t, err)
+	assert.Equal(t, "pull artifact: library/nginx@sha256:aaa (direct)", pull.OperationDescription)
+	link := &pulllink.Link{IndexDigest: "sha256:iii", Tag: "1.25", Platform: "linux/arm64"}
+	pull, err = (&PullArtifactEvent{ArtifactEvent: &ArtifactEvent{Artifact: a}, Link: link}).ResolveToAuditLog()
+	require.NoError(t, err)
+	assert.Equal(t, "pull artifact: library/nginx@sha256:aaa (via index sha256:iii tag 1.25, linux/arm64, same token)", pull.OperationDescription)
+	assert.Equal(t, []fact.Fact{
+		{Key: "artifact.repository", Value: "library/nginx"},
+		{Key: "artifact.digest", Value: "sha256:aaa"},
+		{Key: "artifact.index.digest", Value: "sha256:iii"},
+		{Key: "artifact.index.tag", Value: "1.25"},
+		{Key: "artifact.platform", Value: "linux/arm64"},
+		{Key: "pull.via", Value: "index"},
+	}, pull.OperationFacts.Facts())
 
 	robot, err := (&DeleteRobotEvent{Robot: &robotModel.Robot{Name: "robot$ci"}}).ResolveToAuditLog()
 	require.NoError(t, err)
