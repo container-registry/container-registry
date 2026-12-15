@@ -41,6 +41,7 @@ func IndexChildren(body []byte) []string {
 
 type entry struct {
 	value   string
+	uses    []time.Time // expiry of each pending use, oldest first
 	expires time.Time
 }
 
@@ -65,6 +66,52 @@ func (w *Window) Put(key, value string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	now := w.now()
+	w.makeRoom(key, now)
+	w.entries[key] = entry{value: value, expires: now.Add(w.ttl)}
+}
+
+// maxPendingUses bounds the uses one key may hold.
+const maxPendingUses = 32
+
+// Add records one more pending use of key, live for the window's TTL.
+func (w *Window) Add(key string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	now := w.now()
+	w.makeRoom(key, now)
+	uses := append(liveUses(w.entries[key].uses, now), now.Add(w.ttl))
+	if len(uses) > maxPendingUses {
+		uses = uses[len(uses)-maxPendingUses:]
+	}
+	w.entries[key] = entry{uses: uses, expires: now.Add(w.ttl)}
+}
+
+// Use spends the oldest live pending use of key and reports whether there was one.
+func (w *Window) Use(key string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	e := w.entries[key]
+	uses := liveUses(e.uses, w.now())
+	if len(uses) == 0 {
+		delete(w.entries, key)
+		return false
+	}
+	if e.uses = uses[1:]; len(e.uses) == 0 {
+		delete(w.entries, key)
+	} else {
+		w.entries[key] = e
+	}
+	return true
+}
+
+func liveUses(uses []time.Time, now time.Time) []time.Time {
+	for len(uses) > 0 && now.After(uses[0]) {
+		uses = uses[1:]
+	}
+	return uses
+}
+
+func (w *Window) makeRoom(key string, now time.Time) {
 	if _, exists := w.entries[key]; !exists && len(w.entries) >= w.max {
 		for k, e := range w.entries {
 			if now.After(e.expires) {
@@ -76,7 +123,6 @@ func (w *Window) Put(key, value string) {
 			clear(w.entries)
 		}
 	}
-	w.entries[key] = entry{value: value, expires: now.Add(w.ttl)}
 }
 
 // Get returns the live value under key.

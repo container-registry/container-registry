@@ -100,3 +100,23 @@ func TestAuditPullByTagConsumesTheHint(t *testing.T) {
 	assert.True(t, audit)
 	assert.Empty(t, tag, "the HEAD hint went with the GET by tag")
 }
+
+func TestAuditPullChildByDigestOncePerIndexPull(t *testing.T) {
+	index := &artifact.Artifact{RepositoryName: "lib/repeat", Digest: indexDigest, ManifestMediaType: "application/vnd.oci.image.index.v1+json"}
+	child := &artifact.Artifact{RepositoryName: "lib/repeat", Digest: amd64Digest, ManifestMediaType: "application/vnd.oci.image.manifest.v1+json"}
+	body := []byte(`{"manifests":[{"digest":"` + amd64Digest + `"}]}`)
+	skipped := func() bool {
+		req := withMarks(manifestRequest(http.MethodGet, "lib/repeat", amd64Digest, "10.0.0.5:4000"))
+		_, audit := auditPull(req, child, amd64Digest, nil)
+		assert.True(t, audit)
+		return collapse.PullAuditSkipped(req.Context())
+	}
+
+	// two index pulls in the window, then three pulls of the platform manifest
+	for range 2 {
+		_, _ = auditPull(manifestRequest(http.MethodGet, "lib/repeat", "1.0", "10.0.0.5:4000"), index, "1.0", body)
+	}
+	assert.True(t, skipped(), "part of the first index pull")
+	assert.True(t, skipped(), "part of the second index pull")
+	assert.False(t, skipped(), "a pull of its own")
+}
