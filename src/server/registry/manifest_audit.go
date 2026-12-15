@@ -16,51 +16,57 @@ package registry
 
 import (
 	"net/http"
-	"time"
 
 	"github.com/opencontainers/go-digest"
 
 	"github.com/goharbor/harbor/src/common"
+	"github.com/goharbor/harbor/src/common/security"
 	"github.com/goharbor/harbor/src/controller/event/operator"
 	"github.com/goharbor/harbor/src/pkg/artifact"
-	"github.com/goharbor/harbor/src/pkg/auditext/collapse"
+	"github.com/goharbor/harbor/src/pkg/auditext/pulllink"
 	securitymiddleware "github.com/goharbor/harbor/src/server/middleware/security"
 )
 
-const (
-	// pullWindowTTL bounds how long a tag HEAD names the digest GET that follows it.
-	pullWindowTTL = time.Minute
-	// pullWindowMaxEntries caps the memory the window may hold.
-	pullWindowMaxEntries = 50000
-)
-
-// pulls hands the tag of a HEAD to the digest GET of the same pull.
-var pulls = collapse.NewWindow(pullWindowTTL, pullWindowMaxEntries)
-
 // auditPull decides whether a successful manifest request fires a pull event:
 // every GET does. Docker and containerd resolve a tag with HEAD and then GET
-// the digest, so the tag from that HEAD is handed back for the GET.
-func auditPull(req *http.Request, art *artifact.Artifact, reference string) (tag string, audit bool) {
+// the digest, so the tag from that HEAD is handed back for the GET. An index
+// GET links what it names to its token, so their rows can name the index.
+func auditPull(req *http.Request, art *artifact.Artifact, reference string, body []byte) (tag string, link *pulllink.Link, audit bool) {
 	if req.UserAgent() == common.UserAgent {
-		return "", false
+		return "", nil, false
 	}
-	client := operator.FromContext(req.Context()) + "|" + securitymiddleware.GetClientIP(req) + "|" + art.RepositoryName
+	ctx := req.Context()
+	client := operator.FromContext(ctx) + "|" + securitymiddleware.GetClientIP(req) + "|" + art.RepositoryName
 	_, byDigest := digest.Parse(reference)
 	byTag := byDigest != nil
 
 	if req.Method == http.MethodHead {
 		if byTag {
-			pulls.Put(client+"|tag|"+art.Digest, reference)
+			pulllink.NoteTag(ctx, client, art.Digest, reference)
 		}
-		return "", false
+		return "", nil, false
 	}
-	if !byTag {
-		// the hint belongs to the one GET that follows its HEAD
-		tag, _ = pulls.Take(client + "|tag|" + art.Digest)
-	} else {
-		// a GET by tag carries its tag; drop the hint so a later digest pull
-		// does not inherit it
-		pulls.Take(client + "|tag|" + art.Digest)
+	// the hint names only the next GET, which may itself be by tag
+	tag = pulllink.TakeTag(ctx, client, art.Digest)
+	pulled := tag
+	if byTag {
+		tag, pulled = "", reference
 	}
-	return tag, true
+	token := tokenID(req)
+	if l, ok := pulllink.Find(ctx, token, art.RepositoryName, art.Digest); ok {
+		link = &l
+	}
+	if art.IsImageIndex() {
+		pulllink.NoteIndex(ctx, token, art.RepositoryName, art.Digest, pulled, body)
+	}
+	return tag, link, true
+}
+
+// tokenID returns the jti of the bearer token behind req, empty for basic auth.
+func tokenID(req *http.Request) string {
+	sc, _ := security.FromContext(req.Context())
+	if t, ok := sc.(interface{ TokenID() string }); ok {
+		return t.TokenID()
+	}
+	return ""
 }
