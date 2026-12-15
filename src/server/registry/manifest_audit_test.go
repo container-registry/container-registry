@@ -15,15 +15,17 @@
 package registry
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 
 	"github.com/goharbor/harbor/src/common"
 	"github.com/goharbor/harbor/src/pkg/artifact"
-	"github.com/goharbor/harbor/src/pkg/auditext/collapse"
 )
 
 const (
@@ -38,65 +40,78 @@ func manifestRequest(method, repo, reference, remote string) *http.Request {
 	return req
 }
 
-func withMarks(req *http.Request) *http.Request {
-	return req.WithContext(collapse.NewRequestMarks().Into(req.Context()))
-}
-
 func TestAuditPullDockerFlow(t *testing.T) {
 	index := &artifact.Artifact{RepositoryName: "lib/app", Digest: indexDigest, ManifestMediaType: "application/vnd.oci.image.index.v1+json"}
 	child := &artifact.Artifact{RepositoryName: "lib/app", Digest: amd64Digest, ManifestMediaType: "application/vnd.oci.image.manifest.v1+json"}
-	body := []byte(`{"manifests":[{"digest":"` + amd64Digest + `"}]}`)
 
 	// HEAD by tag is never audited but remembers the tag
-	_, audit := auditPull(manifestRequest(http.MethodHead, "lib/app", "1.0", "10.0.0.1:4000"), index, "1.0", nil)
+	_, audit := auditPull(manifestRequest(http.MethodHead, "lib/app", "1.0", "10.0.0.1:4000"), index, "1.0")
 	assert.False(t, audit)
 
 	// GET of the index by digest is audited under the tag, from another connection
-	tag, audit := auditPull(manifestRequest(http.MethodGet, "lib/app", indexDigest, "10.0.0.1:4001"), index, indexDigest, body)
+	tag, audit := auditPull(manifestRequest(http.MethodGet, "lib/app", indexDigest, "10.0.0.1:4001"), index, indexDigest)
 	assert.True(t, audit)
 	assert.Equal(t, "1.0", tag)
 
-	// the platform manifest still fires its event, but is marked as part of that pull
-	req := withMarks(manifestRequest(http.MethodGet, "lib/app", amd64Digest, "10.0.0.1:4002"))
-	_, audit = auditPull(req, child, amd64Digest, nil)
+	// the platform manifest after its index is a row of its own
+	_, audit = auditPull(manifestRequest(http.MethodGet, "lib/app", amd64Digest, "10.0.0.1:4002"), child, amd64Digest)
 	assert.True(t, audit)
-	assert.True(t, collapse.PullAuditSkipped(req.Context()))
+	_, audit = auditPull(manifestRequest(http.MethodGet, "lib/app", amd64Digest, "10.0.0.1:4003"), child, amd64Digest)
+	assert.True(t, audit, "and so is every repeat")
+}
 
-	// another client pulling the same platform manifest is audited
-	req = withMarks(manifestRequest(http.MethodGet, "lib/app", amd64Digest, "10.0.0.2:4000"))
-	_, audit = auditPull(req, child, amd64Digest, nil)
-	assert.True(t, audit)
-	assert.False(t, collapse.PullAuditSkipped(req.Context()))
+func TestAuditPullConcurrentMultiArch(t *testing.T) {
+	const n = 128
+	index := &artifact.Artifact{RepositoryName: "lib/race", Digest: indexDigest, ManifestMediaType: "application/vnd.oci.image.index.v1+json"}
+	child := &artifact.Artifact{RepositoryName: "lib/race", Digest: amd64Digest, ManifestMediaType: "application/vnd.oci.image.manifest.v1+json"}
+	var rows atomic.Int64
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Go(func() {
+			remote := fmt.Sprintf("10.0.0.9:%d", 1000+i)
+			auditPull(manifestRequest(http.MethodHead, "lib/race", "1.0", remote), index, "1.0")
+			for _, r := range []struct {
+				art *artifact.Artifact
+				ref string
+			}{{index, indexDigest}, {child, amd64Digest}} {
+				if _, audit := auditPull(manifestRequest(http.MethodGet, "lib/race", r.ref, remote), r.art, r.ref); audit {
+					rows.Add(1)
+				}
+			}
+		})
+	}
+	wg.Wait()
+	assert.Equal(t, int64(2*n), rows.Load(), "one row per manifest GET")
 }
 
 func TestAuditPullUsesATagHintOnce(t *testing.T) {
 	art := &artifact.Artifact{RepositoryName: "lib/once", Digest: otherDigest, ManifestMediaType: "application/vnd.oci.image.manifest.v1+json"}
-	_, _ = auditPull(manifestRequest(http.MethodHead, "lib/once", "2.0", "10.0.0.3:4000"), art, "2.0", nil)
-	tag, _ := auditPull(manifestRequest(http.MethodGet, "lib/once", otherDigest, "10.0.0.3:4001"), art, otherDigest, nil)
+	_, _ = auditPull(manifestRequest(http.MethodHead, "lib/once", "2.0", "10.0.0.3:4000"), art, "2.0")
+	tag, _ := auditPull(manifestRequest(http.MethodGet, "lib/once", otherDigest, "10.0.0.3:4001"), art, otherDigest)
 	assert.Equal(t, "2.0", tag)
 	// a later pull by digest alone is not the tag pull
-	tag, audit := auditPull(manifestRequest(http.MethodGet, "lib/once", otherDigest, "10.0.0.3:4002"), art, otherDigest, nil)
+	tag, audit := auditPull(manifestRequest(http.MethodGet, "lib/once", otherDigest, "10.0.0.3:4002"), art, otherDigest)
 	assert.True(t, audit)
 	assert.Empty(t, tag)
 }
 
 func TestAuditPullByTagAndReplication(t *testing.T) {
 	art := &artifact.Artifact{RepositoryName: "lib/single", Digest: otherDigest, ManifestMediaType: "application/vnd.oci.image.manifest.v1+json"}
-	tag, audit := auditPull(manifestRequest(http.MethodGet, "lib/single", "2.0", "10.0.0.3:1"), art, "2.0", nil)
+	tag, audit := auditPull(manifestRequest(http.MethodGet, "lib/single", "2.0", "10.0.0.3:1"), art, "2.0")
 	assert.True(t, audit)
 	assert.Empty(t, tag, "a pull by tag carries its tag already")
 
 	req := manifestRequest(http.MethodGet, "lib/single", "2.0", "10.0.0.3:1")
 	req.Header.Set("User-Agent", common.UserAgent)
-	_, audit = auditPull(req, art, "2.0", nil)
+	_, audit = auditPull(req, art, "2.0")
 	assert.False(t, audit)
 }
 
 func TestAuditPullByTagConsumesTheHint(t *testing.T) {
 	art := &artifact.Artifact{RepositoryName: "lib/bytag", Digest: otherDigest, ManifestMediaType: "application/vnd.oci.image.manifest.v1+json"}
-	_, _ = auditPull(manifestRequest(http.MethodHead, "lib/bytag", "3.0", "10.0.0.4:4000"), art, "3.0", nil)
-	_, _ = auditPull(manifestRequest(http.MethodGet, "lib/bytag", "3.0", "10.0.0.4:4001"), art, "3.0", nil)
-	tag, audit := auditPull(manifestRequest(http.MethodGet, "lib/bytag", otherDigest, "10.0.0.4:4002"), art, otherDigest, nil)
+	_, _ = auditPull(manifestRequest(http.MethodHead, "lib/bytag", "3.0", "10.0.0.4:4000"), art, "3.0")
+	_, _ = auditPull(manifestRequest(http.MethodGet, "lib/bytag", "3.0", "10.0.0.4:4001"), art, "3.0")
+	tag, audit := auditPull(manifestRequest(http.MethodGet, "lib/bytag", otherDigest, "10.0.0.4:4002"), art, otherDigest)
 	assert.True(t, audit)
 	assert.Empty(t, tag, "the HEAD hint went with the GET by tag")
 }

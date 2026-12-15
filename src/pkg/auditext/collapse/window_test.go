@@ -68,9 +68,3 @@ func TestWindowRefreshAtCapacityKeepsOtherKeys(t *testing.T) {
 		assert.True(t, ok, k)
 	}
 }
-
-func TestIndexChildren(t *testing.T) {
-	index := []byte(`{"schemaVersion":2,"manifests":[{"digest":"sha256:aa"},{"digest":"sha256:bb"},{"mediaType":"x"}]}`)
-	assert.Equal(t, []string{"sha256:aa", "sha256:bb"}, IndexChildren(index))
-	assert.Nil(t, IndexChildren([]byte("not json")))
-}
