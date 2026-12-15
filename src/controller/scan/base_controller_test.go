@@ -514,6 +514,22 @@ func (suite *ControllerTestSuite) TestScanControllerGetReport() {
 	assert.Equal(suite.T(), 1, len(rep))
 }
 
+// TestScanControllerGetReportNothingScannable covers an unhealthy scanner and an artifact with no scannable part.
+func (suite *ControllerTestSuite) TestScanControllerGetReportNothingScannable() {
+	mock.OnAnything(suite.ar, "HasUnscannableLayer").Return(true, nil).Once()
+	mock.OnAnything(suite.ar, "Walk").Return(nil).Run(func(args mock.Arguments) {
+		walkFn := args.Get(2).(func(*artifact.Artifact) error)
+		walkFn(suite.artifact)
+	}).Once()
+	mock.OnAnything(suite.accessoryMgr, "List").Return(nil, nil).Once()
+
+	ctx := orm.NewContext(nil, &ormtesting.FakeOrmer{})
+	rep, err := suite.c.GetReport(ctx, suite.artifact, []string{v1.MimeTypeNativeReport})
+	suite.Require().NoError(err)
+	suite.Empty(rep)
+	suite.c.manager.(*reporttesting.Manager).AssertNotCalled(suite.T(), "List", mock.Anything, reportQuery(suite.registration.UUID, []string{}, []string{v1.MimeTypeNativeReport}))
+}
+
 // TestScanControllerGetScanLog ...
 func (suite *ControllerTestSuite) TestScanControllerGetScanLog() {
 	mock.OnAnything(suite.ar, "HasUnscannableLayer").Return(false, nil).Once()
