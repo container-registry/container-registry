@@ -76,8 +76,11 @@ func (d *dao) UpdateUsernameForUserResource(ctx context.Context, username string
 	if err != nil {
 		return err
 	}
-	_, err = o.Raw("UPDATE audit_log_ext SET resource = ?, op_desc = REPLACE(op_desc, ?, ?) WHERE resource_type = ? AND resource = ?",
-		usernameReplace, username, usernameReplace, rbac.ResourceUser.String(), username).Exec()
+	// mask the name only where the summary names the target, "<type> <name>", so a project or repository named like the user stays
+	_, err = o.Raw(`UPDATE audit_log_ext SET resource = ?,
+		op_desc = left(replace(op_desc, ' ' || resource_type || ' ' || ?, ' ' || resource_type || ' ' || ?), 1024)
+		WHERE resource = ? AND (resource_type = ? OR (resource_type = ? AND (op_desc LIKE '% (user in project %' OR op_desc LIKE '% (user from project %')))`,
+		usernameReplace, username, usernameReplace, username, rbac.ResourceUser.String(), rbac.ResourceMember.String()).Exec()
 	return err
 }
 
