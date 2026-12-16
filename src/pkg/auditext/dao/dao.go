@@ -84,6 +84,20 @@ func (d *dao) UpdateUsernameForUserResource(ctx context.Context, username string
 	return err
 }
 
+func (d *dao) UpdateUsernameForUserResource(ctx context.Context, username string, usernameReplace string) error {
+	o, err := orm.FromContext(ctx)
+	if err != nil {
+		return err
+	}
+	// replace the name only where op_desc names the user, so a project named like the user keeps its name
+	_, err = o.Raw(`UPDATE audit_log_ext SET resource = ?,
+		op_desc = left(replace(replace(op_desc, 'user with name: ' || ?, 'user with name: ' || ?), 'user member ' || ?, 'user member ' || ?), 1024)
+		WHERE resource = ? AND (resource_type = ? OR (resource_type = ? AND op_desc LIKE '% user member %'))`,
+		usernameReplace, username, usernameReplace, username, usernameReplace, username,
+		rbac.ResourceUser.String(), rbac.ResourceMember.String()).Exec()
+	return err
+}
+
 // Count ...
 func (d *dao) Count(ctx context.Context, query *q.Query) (int64, error) {
 	qs, err := orm.QuerySetterForCount(ctx, &model.AuditLogExt{}, query)
