@@ -30,6 +30,7 @@ import (
 
 	gooidc "github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
+	"golang.org/x/sync/singleflight"
 
 	"github.com/goharbor/harbor/src/common"
 	"github.com/goharbor/harbor/src/common/models"
@@ -59,8 +60,10 @@ type claimsProvider interface {
 }
 
 type providerHelper struct {
+	// held by the request rechecking a cached provider
 	sync.Mutex
-	instance atomic.Pointer[providerEntry]
+	instance  atomic.Pointer[providerEntry]
+	discovery singleflight.Group
 }
 
 // providerEntry is a discovered provider and the settings it was discovered with.
@@ -77,44 +80,55 @@ var EndpointsClaims struct {
 	RevokeURL     string `json:"revocation_endpoint"`
 }
 
-// get returns the provider, rediscovered when older than providerRecheck so setting changes take effect.  One
-// request rediscovers at a time while the others keep the cached provider, and a failed rediscovery keeps it
-// when the endpoint is unchanged: a slow or unavailable discovery endpoint must not fail requests whose tokens
-// the cached document can still serve.
+// get returns the provider, rediscovered when older than providerRecheck so setting changes take effect.  While
+// the settings are unchanged, one request rediscovers at a time and the others keep the cached provider, which
+// also stays when the rediscovery fails: a slow or unavailable discovery endpoint must not fail requests whose
+// tokens the cached document can still serve.  Without a usable cached provider, requests share one discovery.
 func (p *providerHelper) get(ctx context.Context) (*gooidc.Provider, error) {
 	e := p.instance.Load()
 	if e != nil && time.Since(e.checked) <= providerRecheck {
 		return e.provider, nil
 	}
-	if e != nil && !p.TryLock() {
-		// a provider discovered with other settings must not be used, wait for the rediscovery instead
+	if e != nil {
 		if s, err := oidcSettingFn(ctx); err == nil && s.Endpoint == e.endpoint && s.VerifyCert == e.verifyCert {
-			return e.provider, nil
+			return p.recheck(ctx, e), nil
 		}
-		p.Lock()
-	} else if e == nil {
-		p.Lock()
+	}
+	ch := p.discovery.DoChan("", func() (any, error) {
+		if err := p.create(ctx); err != nil {
+			return nil, err
+		}
+		return p.instance.Load().provider, nil
+	})
+	select {
+	case res := <-ch:
+		if res.Err != nil {
+			return nil, res.Err
+		}
+		return res.Val.(*gooidc.Provider), nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// recheck rediscovers the provider of e unless another request already does, and returns the cached provider
+// when that fails.
+func (p *providerHelper) recheck(ctx context.Context, e *providerEntry) *gooidc.Provider {
+	if !p.TryLock() {
+		return e.provider
 	}
 	defer p.Unlock()
-	if e = p.instance.Load(); e != nil && time.Since(e.checked) <= providerRecheck {
-		return e.provider, nil
+	if cur := p.instance.Load(); cur != e {
+		return cur.provider
 	}
-	err := p.create(ctx)
-	if err == nil {
-		return p.instance.Load().provider, nil
+	if err := p.create(ctx); err != nil {
+		log.Warningf("Failed to refresh the OIDC discovery document, using the one fetched before, error: %v", err)
+		stale := *e
+		stale.checked = time.Now()
+		p.instance.Store(&stale)
+		return e.provider
 	}
-	if e == nil {
-		return nil, err
-	}
-	s, serr := oidcSettingFn(ctx)
-	if serr != nil || s.Endpoint != e.endpoint || s.VerifyCert != e.verifyCert {
-		return nil, err
-	}
-	log.Warningf("Failed to refresh the OIDC discovery document, using the one fetched before, error: %v", err)
-	stale := *e
-	stale.checked = time.Now()
-	p.instance.Store(&stale)
-	return e.provider, nil
+	return p.instance.Load().provider
 }
 
 func (p *providerHelper) create(ctx context.Context) error {
@@ -626,13 +640,9 @@ func RevokeOIDCRefreshToken(revokeURL, refreshToken, clientID, clientSecret stri
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.SetBasicAuth(clientID, clientSecret)
-	var client *http.Client
+	client := &http.Client{Timeout: oidcClientTimeout}
 	if !verifyCert {
-		client = &http.Client{
-			Transport: insecureTransport,
-		}
-	} else {
-		client = &http.Client{}
+		client.Transport = insecureTransport
 	}
 	resp, err := client.Do(req)
 	if err != nil {
