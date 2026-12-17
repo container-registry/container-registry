@@ -60,10 +60,15 @@ func newDiscoveryServer(t *testing.T) *discoveryServer {
 	return d
 }
 
+// settingReads counts the reads of the OIDC settings, each request reads them once before it discovers
+var settingReads atomic.Int32
+
 func setupProvider(t *testing.T, endpoint *atomic.Value) *providerHelper {
 	t.Helper()
 	oldSetting, oldRecheck := oidcSettingFn, providerRecheck
+	settingReads.Store(0)
 	oidcSettingFn = func(context.Context) (*cfgModels.OIDCSetting, error) {
+		settingReads.Add(1)
 		return &cfgModels.OIDCSetting{Endpoint: endpoint.Load().(string), VerifyCert: true}, nil
 	}
 	t.Cleanup(func() { oidcSettingFn, providerRecheck = oldSetting, oldRecheck })
@@ -209,8 +214,10 @@ func TestProviderSharesColdStartDiscovery(t *testing.T) {
 	for range n - 1 {
 		go func() { _, err := p.get(context.Background()); errs <- err }()
 	}
-	// the waiters must have joined the discovery in flight before it ends
-	time.Sleep(50 * time.Millisecond)
+	// each waiter reads the settings right before it joins the discovery in flight, which does not end before
+	// unblock
+	require.Eventually(t, func() bool { return settingReads.Load() == n }, 5*time.Second, time.Millisecond)
+	time.Sleep(10 * time.Millisecond)
 	unblock()
 	for range n {
 		assert.Error(t, <-errs)
@@ -235,5 +242,39 @@ func TestProviderWaiterReturnsWhenRequestCanceled(t *testing.T) {
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
 	// the discovery outlives the canceled request, let it finish before the cleanups restore the settings
 	unblock()
-	_, _, _ = p.discovery.Do("", func() (any, error) { return nil, nil })
+	key := discoveryKey(&cfgModels.OIDCSetting{Endpoint: d.URL, VerifyCert: true})
+	_, _, _ = p.discovery.Do(key, func() (any, error) { return nil, nil })
+}
+
+func TestProviderSettingsChangeDuringDiscoveryGetsOwnProvider(t *testing.T) {
+	first := newDiscoveryServer(t)
+	started, release := make(chan struct{}), make(chan struct{})
+	var once, releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(unblock)
+	first.onRequest = func() {
+		once.Do(func() { close(started) })
+		<-release
+	}
+	second := newDiscoveryServer(t)
+	var endpoint atomic.Value
+	endpoint.Store(first.URL)
+	p := setupProvider(t, &endpoint)
+
+	firstDone := make(chan *gooidc.Provider, 1)
+	go func() {
+		got, err := p.get(context.Background())
+		assert.NoError(t, err)
+		firstDone <- got
+	}()
+	<-started
+	endpoint.Store(second.URL)
+	got, err := p.get(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, second.URL+"/token", got.Endpoint().TokenURL, "a request must get the provider of its own settings")
+	unblock()
+	assert.Equal(t, first.URL+"/token", (<-firstDone).Endpoint().TokenURL)
+	cur, err := p.get(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, second.URL+"/token", cur.Endpoint().TokenURL, "the late discovery of the old settings must not replace the current provider")
 }
