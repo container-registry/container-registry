@@ -19,10 +19,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	gooidc "github.com/coreos/go-oidc/v3/oidc"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -144,4 +146,43 @@ func TestProviderDiscoveryIsBounded(t *testing.T) {
 	_, err := p.get(context.Background())
 	assert.Error(t, err)
 	assert.Less(t, time.Since(start), 5*time.Second)
+}
+
+func TestProviderWaitsForRediscoveryAfterSettingsChange(t *testing.T) {
+	d := newDiscoveryServer(t)
+	var endpoint atomic.Value
+	endpoint.Store(d.URL)
+	p := setupProvider(t, &endpoint)
+	first, err := p.get(context.Background())
+	require.NoError(t, err)
+
+	providerRecheck = 0
+	moved := newDiscoveryServer(t)
+	started, release := make(chan struct{}), make(chan struct{})
+	var once, releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(unblock)
+	moved.onRequest = func() {
+		once.Do(func() { close(started) })
+		<-release
+	}
+	endpoint.Store(moved.URL)
+	results := make(chan *gooidc.Provider, 2)
+	get := func() {
+		got, err := p.get(context.Background())
+		assert.NoError(t, err)
+		results <- got
+	}
+	go get()
+	<-started
+	go get()
+	select {
+	case got := <-results:
+		t.Fatalf("a request got a provider while the changed endpoint was being discovered, the old one: %v", got == first)
+	case <-time.After(50 * time.Millisecond):
+	}
+	unblock()
+	for range 2 {
+		assert.NotSame(t, first, <-results, "a provider for the previous endpoint must not be used")
+	}
 }
