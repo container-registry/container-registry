@@ -86,10 +86,14 @@ func (p *providerHelper) get(ctx context.Context) (*gooidc.Provider, error) {
 	if e != nil && time.Since(e.checked) <= providerRecheck {
 		return e.provider, nil
 	}
-	if e == nil {
+	if e != nil && !p.TryLock() {
+		// a provider discovered with other settings must not be used, wait for the rediscovery instead
+		if s, err := oidcSettingFn(ctx); err == nil && s.Endpoint == e.endpoint && s.VerifyCert == e.verifyCert {
+			return e.provider, nil
+		}
 		p.Lock()
-	} else if !p.TryLock() {
-		return e.provider, nil
+	} else if e == nil {
+		p.Lock()
 	}
 	defer p.Unlock()
 	if e = p.instance.Load(); e != nil && time.Since(e.checked) <= providerRecheck {
