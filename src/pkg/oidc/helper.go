@@ -23,6 +23,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -30,6 +31,7 @@ import (
 
 	gooidc "github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
+	"golang.org/x/sync/singleflight"
 
 	"github.com/goharbor/harbor/src/common"
 	"github.com/goharbor/harbor/src/common/models"
@@ -59,55 +61,133 @@ type claimsProvider interface {
 }
 
 type providerHelper struct {
+	// held by the request rechecking a cached provider
 	sync.Mutex
-	instance     atomic.Value
-	creationTime time.Time
+	instance  atomic.Pointer[providerEntry]
+	discovery singleflight.Group
 }
 
-var EndpointsClaims struct {
+// providerEntry is a discovered provider and the settings it was discovered with.
+type providerEntry struct {
+	provider   *gooidc.Provider
+	endpoint   string
+	verifyCert bool
+	// checked is when discovery last ran for this entry, successfully or not
+	checked time.Time
+	claims  endpointsClaims
+}
+
+type endpointsClaims struct {
 	EndSessionURL string `json:"end_session_endpoint"`
 	RevokeURL     string `json:"revocation_endpoint"`
 }
 
-func (p *providerHelper) get(ctx context.Context) (*gooidc.Provider, error) {
-	if p.instance.Load() != nil {
-		if time.Since(p.creationTime) > 3*time.Second {
-			if err := p.create(ctx); err != nil {
-				return nil, err
-			}
-		}
-	} else {
-		p.Lock()
-		defer p.Unlock()
-		if p.instance.Load() == nil {
-			if err := p.create(ctx); err != nil {
-				return nil, err
-			}
-		}
-	}
+// claimsMu serializes the writes of EndpointsClaims by concurrent discoveries
+var claimsMu sync.Mutex
 
-	return p.instance.Load().(*gooidc.Provider), nil
+func (e *providerEntry) publishClaims() {
+	claimsMu.Lock()
+	defer claimsMu.Unlock()
+	EndpointsClaims = e.claims
 }
 
-func (p *providerHelper) create(ctx context.Context) error {
-	s, err := config.OIDCSetting(ctx)
+var EndpointsClaims endpointsClaims
+
+// get returns the provider, rediscovered when older than providerRecheck so setting changes take effect.  While
+// the settings are unchanged, one request rediscovers at a time and the others keep the cached provider, which
+// also stays when the rediscovery fails: a slow or unavailable discovery endpoint must not fail requests whose
+// tokens the cached document can still serve.  Without a usable cached provider, requests share one discovery.
+func (p *providerHelper) get(ctx context.Context) (*gooidc.Provider, error) {
+	e := p.instance.Load()
+	if e != nil && time.Since(e.checked) <= providerRecheck {
+		return e.provider, nil
+	}
+	s, err := oidcSettingFn(ctx)
 	if err != nil {
 		log.Errorf("Failed to get OIDC configuration, error: %v", err)
-		return err
+		return nil, err
 	}
-	c := clientCtx(ctx, s.VerifyCert)
+	if e != nil && e.matches(s) {
+		return p.recheck(ctx, e, s), nil
+	}
+	// keyed by the settings: a request must not receive a provider discovered for other settings
+	ch := p.discovery.DoChan(discoveryKey(s), func() (any, error) {
+		ne, err := discover(ctx, s)
+		if err != nil {
+			return nil, err
+		}
+		// a discovery for settings that changed meanwhile must not replace the provider of the current ones
+		if cur, err := oidcSettingFn(ctx); err == nil && ne.matches(cur) {
+			p.instance.Store(ne)
+			ne.publishClaims()
+		}
+		return ne.provider, nil
+	})
+	select {
+	case res := <-ch:
+		if res.Err != nil {
+			return nil, res.Err
+		}
+		return res.Val.(*gooidc.Provider), nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// recheck rediscovers the provider of e unless another request already does, and returns the cached provider
+// when that fails.  Both outcomes are stored only while e is still the cached entry, so a newer provider
+// stored by a concurrent discovery is kept.
+func (p *providerHelper) recheck(ctx context.Context, e *providerEntry, s *cfgModels.OIDCSetting) *gooidc.Provider {
+	if !p.TryLock() {
+		return e.provider
+	}
+	defer p.Unlock()
+	if cur := p.instance.Load(); cur != e {
+		return cur.provider
+	}
+	ne, err := discover(ctx, s)
+	if err != nil {
+		log.Warningf("Failed to refresh the OIDC discovery document, using the one fetched before, error: %v", err)
+		stale := *e
+		stale.checked = time.Now()
+		p.instance.CompareAndSwap(e, &stale)
+		return e.provider
+	}
+	if p.instance.CompareAndSwap(e, ne) {
+		ne.publishClaims()
+	}
+	return ne.provider
+}
+
+func discoveryKey(s *cfgModels.OIDCSetting) string {
+	return s.Endpoint + "\x00" + strconv.FormatBool(s.VerifyCert)
+}
+
+func (e *providerEntry) matches(s *cfgModels.OIDCSetting) bool {
+	return e.endpoint == s.Endpoint && e.verifyCert == s.VerifyCert
+}
+
+func discover(ctx context.Context, s *cfgModels.OIDCSetting) (*providerEntry, error) {
+	// detached: the provider outlives this request
+	c := clientCtx(context.WithoutCancel(ctx), s.VerifyCert)
 	provider, err := gooidc.NewProvider(c, s.Endpoint)
 	if err != nil {
-		return fmt.Errorf("failed to create OIDC provider, error: %v", err)
+		return nil, fmt.Errorf("failed to create OIDC provider, error: %v", err)
 	}
-	err = provider.Claims(&EndpointsClaims)
-	if err != nil {
-		return err
+	e := &providerEntry{provider: provider, endpoint: s.Endpoint, verifyCert: s.VerifyCert, checked: time.Now()}
+	if err := provider.Claims(&e.claims); err != nil {
+		return nil, err
 	}
-	p.instance.Store(provider)
-	p.creationTime = time.Now()
-	return nil
+	return e, nil
 }
+
+var (
+	oidcSettingFn   = config.OIDCSetting
+	providerRecheck = 3 * time.Second
+	// oidcClientTimeout bounds every call to the IdP: discovery, JWKS, token and userinfo.  Without it a hung IdP
+	// holds each OIDC CLI request open, because userinfo is called on every one.
+	oidcClientTimeout = 30 * time.Second
+)
 
 var provider = &providerHelper{}
 
@@ -252,13 +332,9 @@ func verifyTokenWithConfig(ctx context.Context, rawIDToken string, conf *gooidc.
 }
 
 func clientCtx(ctx context.Context, verifyCert bool) context.Context {
-	var client *http.Client
+	client := &http.Client{Timeout: oidcClientTimeout}
 	if !verifyCert {
-		client = &http.Client{
-			Transport: insecureTransport,
-		}
-	} else {
-		client = &http.Client{}
+		client.Transport = insecureTransport
 	}
 	return gooidc.ClientContext(ctx, client)
 }
@@ -546,13 +622,9 @@ func RevokeOIDCRefreshToken(revokeURL, refreshToken, clientID, clientSecret stri
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.SetBasicAuth(clientID, clientSecret)
-	var client *http.Client
+	client := &http.Client{Timeout: oidcClientTimeout}
 	if !verifyCert {
-		client = &http.Client{
-			Transport: insecureTransport,
-		}
-	} else {
-		client = &http.Client{}
+		client.Transport = insecureTransport
 	}
 	resp, err := client.Do(req)
 	if err != nil {
