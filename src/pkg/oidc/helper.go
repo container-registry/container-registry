@@ -23,6 +23,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -73,12 +74,24 @@ type providerEntry struct {
 	verifyCert bool
 	// checked is when discovery last ran for this entry, successfully or not
 	checked time.Time
+	claims  endpointsClaims
 }
 
-var EndpointsClaims struct {
+type endpointsClaims struct {
 	EndSessionURL string `json:"end_session_endpoint"`
 	RevokeURL     string `json:"revocation_endpoint"`
 }
+
+// claimsMu serializes the writes of EndpointsClaims by concurrent discoveries
+var claimsMu sync.Mutex
+
+func (e *providerEntry) publishClaims() {
+	claimsMu.Lock()
+	defer claimsMu.Unlock()
+	EndpointsClaims = e.claims
+}
+
+var EndpointsClaims endpointsClaims
 
 // get returns the provider, rediscovered when older than providerRecheck so setting changes take effect.  While
 // the settings are unchanged, one request rediscovers at a time and the others keep the cached provider, which
@@ -89,16 +102,26 @@ func (p *providerHelper) get(ctx context.Context) (*gooidc.Provider, error) {
 	if e != nil && time.Since(e.checked) <= providerRecheck {
 		return e.provider, nil
 	}
-	if e != nil {
-		if s, err := oidcSettingFn(ctx); err == nil && s.Endpoint == e.endpoint && s.VerifyCert == e.verifyCert {
-			return p.recheck(ctx, e), nil
-		}
+	s, err := oidcSettingFn(ctx)
+	if err != nil {
+		log.Errorf("Failed to get OIDC configuration, error: %v", err)
+		return nil, err
 	}
-	ch := p.discovery.DoChan("", func() (any, error) {
-		if err := p.create(ctx); err != nil {
+	if e != nil && e.matches(s) {
+		return p.recheck(ctx, e, s), nil
+	}
+	// keyed by the settings: a request must not receive a provider discovered for other settings
+	ch := p.discovery.DoChan(discoveryKey(s), func() (any, error) {
+		ne, err := discover(ctx, s)
+		if err != nil {
 			return nil, err
 		}
-		return p.instance.Load().provider, nil
+		// a discovery for settings that changed meanwhile must not replace the provider of the current ones
+		if cur, err := oidcSettingFn(ctx); err == nil && ne.matches(cur) {
+			p.instance.Store(ne)
+			ne.publishClaims()
+		}
+		return ne.provider, nil
 	})
 	select {
 	case res := <-ch:
@@ -112,8 +135,9 @@ func (p *providerHelper) get(ctx context.Context) (*gooidc.Provider, error) {
 }
 
 // recheck rediscovers the provider of e unless another request already does, and returns the cached provider
-// when that fails.
-func (p *providerHelper) recheck(ctx context.Context, e *providerEntry) *gooidc.Provider {
+// when that fails.  Both outcomes are stored only while e is still the cached entry, so a newer provider
+// stored by a concurrent discovery is kept.
+func (p *providerHelper) recheck(ctx context.Context, e *providerEntry, s *cfgModels.OIDCSetting) *gooidc.Provider {
 	if !p.TryLock() {
 		return e.provider
 	}
@@ -121,34 +145,40 @@ func (p *providerHelper) recheck(ctx context.Context, e *providerEntry) *gooidc.
 	if cur := p.instance.Load(); cur != e {
 		return cur.provider
 	}
-	if err := p.create(ctx); err != nil {
+	ne, err := discover(ctx, s)
+	if err != nil {
 		log.Warningf("Failed to refresh the OIDC discovery document, using the one fetched before, error: %v", err)
 		stale := *e
 		stale.checked = time.Now()
-		p.instance.Store(&stale)
+		p.instance.CompareAndSwap(e, &stale)
 		return e.provider
 	}
-	return p.instance.Load().provider
+	if p.instance.CompareAndSwap(e, ne) {
+		ne.publishClaims()
+	}
+	return ne.provider
 }
 
-func (p *providerHelper) create(ctx context.Context) error {
-	s, err := oidcSettingFn(ctx)
-	if err != nil {
-		log.Errorf("Failed to get OIDC configuration, error: %v", err)
-		return err
-	}
+func discoveryKey(s *cfgModels.OIDCSetting) string {
+	return s.Endpoint + "\x00" + strconv.FormatBool(s.VerifyCert)
+}
+
+func (e *providerEntry) matches(s *cfgModels.OIDCSetting) bool {
+	return e.endpoint == s.Endpoint && e.verifyCert == s.VerifyCert
+}
+
+func discover(ctx context.Context, s *cfgModels.OIDCSetting) (*providerEntry, error) {
 	// detached: the provider outlives this request
 	c := clientCtx(context.WithoutCancel(ctx), s.VerifyCert)
 	provider, err := gooidc.NewProvider(c, s.Endpoint)
 	if err != nil {
-		return fmt.Errorf("failed to create OIDC provider, error: %v", err)
+		return nil, fmt.Errorf("failed to create OIDC provider, error: %v", err)
 	}
-	err = provider.Claims(&EndpointsClaims)
-	if err != nil {
-		return err
+	e := &providerEntry{provider: provider, endpoint: s.Endpoint, verifyCert: s.VerifyCert, checked: time.Now()}
+	if err := provider.Claims(&e.claims); err != nil {
+		return nil, err
 	}
-	p.instance.Store(&providerEntry{provider: provider, endpoint: s.Endpoint, verifyCert: s.VerifyCert, checked: time.Now()})
-	return nil
+	return e, nil
 }
 
 var (
