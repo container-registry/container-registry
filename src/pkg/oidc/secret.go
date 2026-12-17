@@ -173,7 +173,16 @@ func (dm *defaultManager) refresh(ctx context.Context, username string, oidcUser
 			}
 		}
 		// a canceled request must not fail the requests sharing its refresh
-		return dm.refreshAndStore(context.WithoutCancel(ctx), username, oidcUser, token, key)
+		dctx := context.WithoutCancel(ctx)
+		// another core instance may have refreshed and stored a newer token since this request read it, its
+		// refresh token is then already used
+		rctx, cancel := context.WithTimeout(dctx, persistTimeout)
+		rotated := dm.rotatedToken(rctx, username, oidcUser.Token, key)
+		cancel()
+		if rotated != nil {
+			return rotated, nil
+		}
+		return dm.refreshAndStore(dctx, username, oidcUser, token, key)
 	})
 	var res singleflight.Result
 	select {
@@ -221,16 +230,17 @@ func (dm *defaultManager) refreshAndStore(ctx context.Context, username string, 
 	encToken, _ := utils.ReversibleEncrypt(string(tb), key)
 	result := refreshResult{from: sha256.Sum256([]byte(oidcUser.Token)), to: encToken}
 	refreshedTokens.Store(username, result)
-	// only requests that read the replaced token before this refresh finished need the result, readers after
-	// that get the new token from the database
-	time.AfterFunc(refreshResultTTL, func() { refreshedTokens.CompareAndDelete(username, result) })
 	oidcUser.Token = encToken
 	// the shared refresh runs without the request deadline, a stalled database would hold it open
 	uctx, cancel := context.WithTimeout(ctx, persistTimeout)
 	defer cancel()
 	// only updates the token column of the record
 	if err := dm.metaDao.Update(uctx, oidcUser, "token"); err != nil {
+		// the result stays, dropped once its token expires: it is the only copy of the new refresh token
 		log.Errorf("Failed to persist token, user id: %d, error: %v", oidcUser.UserID, err)
+	} else {
+		// once stored, only requests that read the replaced token before this refresh need the result
+		time.AfterFunc(refreshResultTTL, func() { refreshedTokens.CompareAndDelete(username, result) })
 	}
 	log.Debug("Token refreshed and persisted")
 	return refreshed, nil
@@ -333,7 +343,8 @@ var (
 	// refreshedTokens maps a username to the last successful refresh: the stored token ciphertext it replaced
 	// and the encrypted token it stored.  A request that read the replaced ciphertext before the refresh
 	// finished gets the stored token instead of sending a refresh token the IdP may already have rotated.
-	// Entries are encrypted like the database column and dropped after refreshResultTTL.
+	// Entries are encrypted like the database column, dropped refreshResultTTL after the token was stored, or
+	// once the token expired when storing it failed.
 	refreshedTokens   sync.Map
 	refreshGroup      singleflight.Group
 	refreshTimeout    = 30 * time.Second
