@@ -1,0 +1,147 @@
+// Copyright Project Harbor Authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//    http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package oidc
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	cfgModels "github.com/goharbor/harbor/src/lib/config/models"
+)
+
+// discoveryServer serves a discovery document while healthy is true and answers 503 otherwise.  Each request
+// first runs onRequest, if set.
+type discoveryServer struct {
+	*httptest.Server
+	healthy   atomic.Bool
+	requests  atomic.Int32
+	onRequest func()
+}
+
+func newDiscoveryServer(t *testing.T) *discoveryServer {
+	t.Helper()
+	d := &discoveryServer{}
+	d.healthy.Store(true)
+	d.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		d.requests.Add(1)
+		if d.onRequest != nil {
+			d.onRequest()
+		}
+		if !d.healthy.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"issuer":%q,"authorization_endpoint":"%[1]s/auth","token_endpoint":"%[1]s/token","jwks_uri":"%[1]s/keys"}`, d.URL)
+	}))
+	t.Cleanup(d.Close)
+	return d
+}
+
+func setupProvider(t *testing.T, endpoint *atomic.Value) *providerHelper {
+	t.Helper()
+	oldSetting, oldRecheck := oidcSettingFn, providerRecheck
+	oidcSettingFn = func(context.Context) (*cfgModels.OIDCSetting, error) {
+		return &cfgModels.OIDCSetting{Endpoint: endpoint.Load().(string), VerifyCert: true}, nil
+	}
+	t.Cleanup(func() { oidcSettingFn, providerRecheck = oldSetting, oldRecheck })
+	return &providerHelper{}
+}
+
+func TestProviderKeepsCachedDocumentWhenDiscoveryFails(t *testing.T) {
+	d := newDiscoveryServer(t)
+	var endpoint atomic.Value
+	endpoint.Store(d.URL)
+	p := setupProvider(t, &endpoint)
+	first, err := p.get(context.Background())
+	require.NoError(t, err)
+
+	providerRecheck = 0
+	d.healthy.Store(false)
+	got, err := p.get(context.Background())
+	require.NoError(t, err)
+	assert.Same(t, first, got)
+	assert.Equal(t, int32(2), d.requests.Load())
+}
+
+func TestProviderFailsWhenChangedEndpointCannotBeDiscovered(t *testing.T) {
+	d := newDiscoveryServer(t)
+	var endpoint atomic.Value
+	endpoint.Store(d.URL)
+	p := setupProvider(t, &endpoint)
+	_, err := p.get(context.Background())
+	require.NoError(t, err)
+
+	providerRecheck = 0
+	down := newDiscoveryServer(t)
+	down.healthy.Store(false)
+	endpoint.Store(down.URL)
+	_, err = p.get(context.Background())
+	assert.Error(t, err, "a provider for the previous endpoint must not be used")
+}
+
+func TestProviderServesCachedDocumentDuringSlowRediscovery(t *testing.T) {
+	d := newDiscoveryServer(t)
+	var endpoint atomic.Value
+	endpoint.Store(d.URL)
+	p := setupProvider(t, &endpoint)
+	first, err := p.get(context.Background())
+	require.NoError(t, err)
+
+	providerRecheck = 0
+	started, release := make(chan struct{}), make(chan struct{})
+	d.onRequest = func() {
+		close(started)
+		<-release
+	}
+	done := make(chan error)
+	go func() {
+		_, err := p.get(context.Background())
+		done <- err
+	}()
+	<-started
+	got, err := p.get(context.Background())
+	require.NoError(t, err)
+	assert.Same(t, first, got, "other requests must not wait for the rediscovery")
+	close(release)
+	require.NoError(t, <-done)
+	assert.Equal(t, int32(2), d.requests.Load(), "only one request rediscovers")
+}
+
+func TestProviderDiscoveryIsBounded(t *testing.T) {
+	d := newDiscoveryServer(t)
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	d.onRequest = func() { <-release }
+	var endpoint atomic.Value
+	endpoint.Store(d.URL)
+	p := setupProvider(t, &endpoint)
+	old := oidcClientTimeout
+	oidcClientTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { oidcClientTimeout = old })
+
+	start := time.Now()
+	_, err := p.get(context.Background())
+	assert.Error(t, err)
+	assert.Less(t, time.Since(start), 5*time.Second)
+}
