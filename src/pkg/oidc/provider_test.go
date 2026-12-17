@@ -186,3 +186,54 @@ func TestProviderWaitsForRediscoveryAfterSettingsChange(t *testing.T) {
 		assert.NotSame(t, first, <-results, "a provider for the previous endpoint must not be used")
 	}
 }
+
+func TestProviderSharesColdStartDiscovery(t *testing.T) {
+	d := newDiscoveryServer(t)
+	started, release := make(chan struct{}), make(chan struct{})
+	var once, releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(unblock)
+	d.onRequest = func() {
+		once.Do(func() { close(started) })
+		<-release
+	}
+	d.healthy.Store(false)
+	var endpoint atomic.Value
+	endpoint.Store(d.URL)
+	p := setupProvider(t, &endpoint)
+
+	const n = 5
+	errs := make(chan error, n)
+	go func() { _, err := p.get(context.Background()); errs <- err }()
+	<-started
+	for range n - 1 {
+		go func() { _, err := p.get(context.Background()); errs <- err }()
+	}
+	// the waiters must have joined the discovery in flight before it ends
+	time.Sleep(50 * time.Millisecond)
+	unblock()
+	for range n {
+		assert.Error(t, <-errs)
+	}
+	assert.Equal(t, int32(1), d.requests.Load(), "requests without a cached provider must share one discovery")
+}
+
+func TestProviderWaiterReturnsWhenRequestCanceled(t *testing.T) {
+	d := newDiscoveryServer(t)
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(unblock)
+	d.onRequest = func() { <-release }
+	var endpoint atomic.Value
+	endpoint.Store(d.URL)
+	p := setupProvider(t, &endpoint)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	_, err := p.get(ctx)
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
+	// the discovery outlives the canceled request, let it finish before the cleanups restore the settings
+	unblock()
+	_, _, _ = p.discovery.Do("", func() (any, error) { return nil, nil })
+}
