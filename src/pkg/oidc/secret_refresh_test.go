@@ -579,3 +579,28 @@ func TestTransientAndRejectedMatchOAuth2Errors(t *testing.T) {
 	assert.True(t, isTokenRejected(refresh(respond(http.StatusBadRequest, `{"error":"invalid_request","error_description":"Refresh token expired."}`))))
 	assert.False(t, isTokenRejected(refresh(respond(http.StatusBadRequest, `{"error":"invalid_request"}`))))
 }
+
+func TestTokenRejectionIgnoresServerErrors(t *testing.T) {
+	for _, code := range []int{http.StatusInternalServerError, http.StatusServiceUnavailable} {
+		resp := &http.Response{StatusCode: code}
+		assert.False(t, isTokenRejected(&oauth2.RetrieveError{Response: resp, ErrorCode: "invalid_grant"}), code)
+		assert.False(t, isTokenRejected(&oauth2.RetrieveError{Response: resp, ErrorCode: "invalid_request", ErrorDescription: "Refresh token expired."}), code)
+	}
+	assert.True(t, isTokenRejected(&oauth2.RetrieveError{Response: &http.Response{StatusCode: http.StatusBadRequest}, ErrorCode: "invalid_grant"}))
+}
+
+func TestVerifySecretEvictsRefreshResult(t *testing.T) {
+	old := refreshResultTTL
+	refreshResultTTL = 10 * time.Millisecond
+	t.Cleanup(func() { refreshResultTTL = old })
+	dm, dao, _ := setupStoredToken(t, "uma", expiredToken())
+	dao.On("Update", mock.Anything, mock.Anything, "token").Return(nil)
+	refreshTokenFn = func(context.Context, *Token) (*Token, error) { return refreshedToken("new-id-token"), nil }
+
+	_, err := dm.VerifySecret(context.Background(), "uma", "Secret123")
+	require.NoError(t, err)
+	_, ok := refreshedTokens.Load("uma")
+	require.True(t, ok)
+	require.Eventually(t, func() bool { _, ok := refreshedTokens.Load("uma"); return !ok }, time.Second, time.Millisecond,
+		"a refresh result must not stay in memory once stale readers are done")
+}

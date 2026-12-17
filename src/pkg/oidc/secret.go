@@ -219,7 +219,11 @@ func (dm *defaultManager) refreshAndStore(ctx context.Context, username string, 
 		return nil, fmt.Errorf("failed to encode the refreshed token, error: %v", err)
 	}
 	encToken, _ := utils.ReversibleEncrypt(string(tb), key)
-	refreshedTokens.Store(username, refreshResult{from: sha256.Sum256([]byte(oidcUser.Token)), to: encToken})
+	result := refreshResult{from: sha256.Sum256([]byte(oidcUser.Token)), to: encToken}
+	refreshedTokens.Store(username, result)
+	// only requests that read the replaced token before this refresh finished need the result, readers after
+	// that get the new token from the database
+	time.AfterFunc(refreshResultTTL, func() { refreshedTokens.CompareAndDelete(username, result) })
 	oidcUser.Token = encToken
 	// the shared refresh runs without the request deadline, a stalled database would hold it open
 	uctx, cancel := context.WithTimeout(ctx, persistTimeout)
@@ -275,7 +279,8 @@ func isTransient(err error) bool {
 // invalid_request answers, such as fosite's for concurrent refreshes, may succeed on a retry.
 func isTokenRejected(err error) bool {
 	var re *oauth2.RetrieveError
-	if !errors.As(err, &re) {
+	// x/oauth2 parses the error code of any status, a 5xx carrying one is still an IdP failure
+	if !errors.As(err, &re) || re.Response != nil && re.Response.StatusCode >= http.StatusInternalServerError {
 		return false
 	}
 	switch re.ErrorCode {
@@ -328,11 +333,12 @@ var (
 	// refreshedTokens maps a username to the last successful refresh: the stored token ciphertext it replaced
 	// and the encrypted token it stored.  A request that read the replaced ciphertext before the refresh
 	// finished gets the stored token instead of sending a refresh token the IdP may already have rotated.
-	// Entries are encrypted like the database column and dropped once the stored token has expired.
+	// Entries are encrypted like the database column and dropped after refreshResultTTL.
 	refreshedTokens   sync.Map
 	refreshGroup      singleflight.Group
 	refreshTimeout    = 30 * time.Second
 	refreshRetryDelay = 500 * time.Millisecond
+	refreshResultTTL  = time.Minute
 	persistTimeout    = 30 * time.Second
 )
 
