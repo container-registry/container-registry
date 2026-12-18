@@ -98,6 +98,43 @@ func (suite *ClientTestSuite) TestClientGetScanReportNotReady() {
 	assert.Equal(suite.T(), 10, err.(*ReportNotReadyError).RetryAfter)
 }
 
+func TestRefreshInterval(t *testing.T) {
+	tests := []struct {
+		name   string
+		header string
+		want   int
+	}{
+		{name: "missing", header: "", want: defaultRefreshInterval},
+		{name: "within int8", header: "10", want: 10},
+		{name: "int8 max", header: "127", want: 127},
+		{name: "above int8", header: "128", want: 128},
+		{name: "adapter backoff", header: "300", want: 300},
+		{name: "at cap", header: "1800", want: maxRefreshInterval},
+		{name: "above cap", header: "1801", want: maxRefreshInterval},
+		{name: "malformed", header: "soon", want: defaultRefreshInterval},
+		{name: "zero", header: "0", want: defaultRefreshInterval},
+		{name: "negative", header: "-5", want: defaultRefreshInterval},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, refreshInterval(tt.header))
+		})
+	}
+}
+
+func TestReportResponseHandlerRefreshAfterAboveInt8(t *testing.T) {
+	rec := httptest.NewRecorder()
+	rec.Header().Set(refreshAfterHeader, "300")
+	rec.WriteHeader(http.StatusFound)
+	resp := rec.Result()
+	t.Cleanup(func() { _ = resp.Body.Close() })
+
+	_, err := reportResponseHandler()(resp.StatusCode, resp)
+	var notReady *ReportNotReadyError
+	require.ErrorAs(t, err, &notReady)
+	assert.Equal(t, 300, notReady.RetryAfter)
+}
+
 // TearDownSuite clears the test suite env
 func (suite *ClientTestSuite) TearDownSuite() {
 	suite.testServer.Close()
