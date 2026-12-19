@@ -44,10 +44,33 @@ func armoredKey(t *testing.T, private bool) string {
 	return buf.String()
 }
 
+// publicPrimarySecretSubkey armors a public primary key followed by its
+// subkey as a secret-key packet, as a secret-subkey export would.
+func publicPrimarySecretSubkey(t *testing.T) string {
+	t.Helper()
+	e, err := openpgp.NewEntity("test", "", "test@example.com", nil)
+	require.NoError(t, err)
+	var buf bytes.Buffer
+	w, err := armor.Encode(&buf, openpgp.PublicKeyType, nil)
+	require.NoError(t, err)
+	require.NoError(t, e.PrimaryKey.Serialize(w))
+	for _, id := range e.Identities {
+		require.NoError(t, id.UserId.Serialize(w))
+		require.NoError(t, id.SelfSignature.Serialize(w))
+	}
+	for _, sk := range e.Subkeys {
+		require.NoError(t, sk.PrivateKey.Serialize(w))
+		require.NoError(t, sk.Sig.Serialize(w))
+	}
+	require.NoError(t, w.Close())
+	return buf.String()
+}
+
 func TestValidateSigningKeys(t *testing.T) {
 	assert.NoError(t, ValidateSigningKeys(""))
 	assert.NoError(t, ValidateSigningKeys(" \n"))
 	assert.NoError(t, ValidateSigningKeys(armoredKey(t, false)))
 	assert.Error(t, ValidateSigningKeys("not a key"))
 	assert.Error(t, ValidateSigningKeys(armoredKey(t, true)))
+	assert.Error(t, ValidateSigningKeys(publicPrimarySecretSubkey(t)))
 }

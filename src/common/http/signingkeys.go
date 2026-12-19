@@ -34,6 +34,11 @@ func ValidateSigningKeys(armored string) error {
 		if k.PrivateKey != nil {
 			return errors.New("invalid signing keys: must not contain a private key")
 		}
+		for _, sk := range k.Subkeys {
+			if sk.PrivateKey != nil {
+				return errors.New("invalid signing keys: must not contain a private key")
+			}
+		}
 	}
 	return nil
 }
