@@ -77,10 +77,22 @@ func (h *HookMetaData) Resolve(evt *Event) error {
 	return nil
 }
 
+// ContextMetadata is Metadata that also reads the context of the request
+// that produced it. Build prefers it over Resolve.
+type ContextMetadata interface {
+	ResolveContext(ctx context.Context, event *Event) error
+}
+
 // Build an event by metadata
-func (e *Event) Build(_ context.Context, metadata ...Metadata) error {
+func (e *Event) Build(ctx context.Context, metadata ...Metadata) error {
 	for _, md := range metadata {
-		if err := md.Resolve(e); err != nil {
+		var err error
+		if cm, ok := md.(ContextMetadata); ok {
+			err = cm.ResolveContext(ctx, e)
+		} else {
+			err = md.Resolve(e)
+		}
+		if err != nil {
 			log.Debugf("failed to resolve event metadata: %v", md)
 			return errors.Wrap(err, "failed to resolve event metadata")
 		}
