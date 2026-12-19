@@ -856,3 +856,17 @@ BEGIN
             WHERE rp.role_type = 'project-role' AND rp.role_id = 1 AND rp.permission_policy_id = pp.id);
 END
 $$;
+
+-- Registry endpoints: armored OpenPGP public keys the endpoint's content is signed with.
+-- Guarded on the catalog so a repeat run takes no ACCESS EXCLUSIVE lock on registry.
+DO $$
+BEGIN
+    IF to_regclass('registry') IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM pg_attribute
+        WHERE attrelid = to_regclass('registry')
+          AND attname = 'signing_keys' AND NOT attisdropped
+    ) THEN
+        ALTER TABLE registry ADD COLUMN signing_keys TEXT;
+    END IF;
+END
+$$;
