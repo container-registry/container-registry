@@ -69,6 +69,7 @@ func TestAuthoritativeSchemaAgainstPostgreSQL(t *testing.T) {
 		"CREATE TABLE execution (id SERIAL PRIMARY KEY, revision INTEGER)",
 		"CREATE TABLE role_permission (id BIGSERIAL PRIMARY KEY, role_type VARCHAR(255), role_id BIGINT, permission_policy_id BIGINT)",
 		"CREATE TABLE permission_policy (id BIGSERIAL PRIMARY KEY, scope VARCHAR(255), resource VARCHAR(255), action VARCHAR(255), effect VARCHAR(255))",
+		"CREATE TABLE registry (id SERIAL PRIMARY KEY)",
 	}
 	for _, statement := range legacyDependencies {
 		if _, err := schemaPool.DB().ExecContext(ctx, statement); err != nil {
@@ -209,6 +210,9 @@ func TestAuthoritativeSchemaAgainstPostgreSQL(t *testing.T) {
 		},
 		"audit_log_ext": {
 			"client_address", "user_agent",
+		},
+		"registry": {
+			"signing_keys",
 		},
 	}
 	for table, tableColumns := range columns {

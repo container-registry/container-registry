@@ -8153,6 +8153,10 @@ definitions:
         type: string
         description: The PEM-encoded CA certificate for this registry endpoint. If provided, this CA will be used to verify the registry's certificate instead of the system CA pool.
         x-nullable: true
+      signing_keys:
+        type: string
+        description: Armored OpenPGP public keys that the content of this registry endpoint is signed with.
+        x-nullable: true
       description:
         type: string
         description: Description of the registry.
@@ -8201,6 +8205,10 @@ definitions:
       ca_certificate:
         type: string
         description: The PEM-encoded CA certificate for this registry endpoint.
+        x-nullable: true
+      signing_keys:
+        type: string
+        description: Armored OpenPGP public keys that the content of this registry endpoint is signed with.
         x-nullable: true
   RegistryPing:
     type: object

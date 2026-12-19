@@ -856,3 +856,6 @@ BEGIN
             WHERE rp.role_type = 'project-role' AND rp.role_id = 1 AND rp.permission_policy_id = pp.id);
 END
 $$;
+
+-- Registry endpoints: armored OpenPGP public keys the endpoint's content is signed with.
+ALTER TABLE registry ADD COLUMN IF NOT EXISTS signing_keys TEXT;

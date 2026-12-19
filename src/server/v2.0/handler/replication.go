@@ -528,6 +528,9 @@ func convertRegistry(registry *model.Registry) *models.Registry {
 	if len(registry.CACertificate) > 0 {
 		r.CaCertificate = &registry.CACertificate
 	}
+	if len(registry.SigningKeys) > 0 {
+		r.SigningKeys = &registry.SigningKeys
+	}
 	return r
 }
 
