@@ -1,0 +1,19 @@
+suite: install notes
+templates:
+  - templates/NOTES.txt
+set:
+  externalURL: https://harbor.example.com
+  database.host: postgres.example.com
+  harborAdminPassword: Harbor12345
+tests:
+  - it: upstream image source prints the deprecation notice
+    set:
+      image.source: upstream
+    asserts:
+      - matchRegexRaw:
+          pattern: "DEPRECATED: image.source: upstream .* will be\\nremoved in the chart for Harbor 2.18"
+
+  - it: 8gcr image source prints no deprecation notice
+    asserts:
+      - notMatchRegexRaw:
+          pattern: DEPRECATED
