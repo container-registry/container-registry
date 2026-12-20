@@ -462,8 +462,8 @@ func TestExecutionRevisionGuardResolvesThroughSearchPath(t *testing.T) {
 	}
 }
 
-// A relation named execution that is not a table must not take the schema
-// apply down with it. to_regclass resolves any relation, so an index of that
+// A relation named execution or registry that is not a table must not take
+// the schema apply down with it. to_regclass resolves any relation, so an index of that
 // name earlier in search_path shadows the table; the guard declines rather
 // than sending ALTER TABLE at an index, which would abort the whole file.
 func TestExecutionRevisionGuardIgnoresNonTableRelations(t *testing.T) {
@@ -497,6 +497,7 @@ func TestExecutionRevisionGuardIgnoresNonTableRelations(t *testing.T) {
 	for _, statement := range []string{
 		"CREATE TABLE decoy (id BIGSERIAL PRIMARY KEY, revision INTEGER)",
 		"CREATE INDEX execution ON decoy (revision)",
+		"CREATE INDEX registry ON decoy (id)",
 		"CREATE TABLE robot (id BIGSERIAL PRIMARY KEY)",
 		"CREATE TABLE audit_log_ext (id BIGSERIAL PRIMARY KEY)",
 		"CREATE TABLE project (project_id SERIAL PRIMARY KEY, name VARCHAR(255), deleted BOOLEAN NOT NULL DEFAULT false)",

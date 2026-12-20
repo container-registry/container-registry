@@ -861,7 +861,11 @@ $$;
 -- Guarded on the catalog so a repeat run takes no ACCESS EXCLUSIVE lock on registry.
 DO $$
 BEGIN
-    IF to_regclass('registry') IS NOT NULL AND NOT EXISTS (
+    -- relkind skips a non-table relation named registry earlier in search_path.
+    IF EXISTS (
+        SELECT 1 FROM pg_class
+        WHERE oid = to_regclass('registry') AND relkind IN ('r', 'p')
+    ) AND NOT EXISTS (
         SELECT 1 FROM pg_attribute
         WHERE attrelid = to_regclass('registry')
           AND attname = 'signing_keys' AND NOT attisdropped
