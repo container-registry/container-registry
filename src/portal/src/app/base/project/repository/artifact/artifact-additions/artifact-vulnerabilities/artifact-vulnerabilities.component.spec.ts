@@ -201,10 +201,15 @@ describe('ArtifactVulnerabilitiesComponent', () => {
         expect(component.cvssScore(item)).toEqual(9.8);
         expect(component.cvssSources(item)).toEqual('nvd: 9.8, redhat: 8.1');
         expect(component.cvssVector(item)).toEqual('CVSS:3.1/AV:N/AC:L');
-        item.preferred_cvss = { score_v3: 7.5, vector_v3: '' };
+        item.preferred_cvss = { score_v3: 7.5, vector_v3: 'CVSS:3.1/AV:P' };
         expect(component.cvssScore(item)).toEqual(7.5);
+        expect(component.cvssVector(item)).toEqual('CVSS:3.1/AV:P');
+        item.preferred_cvss = { score_v3: 0, vector_v3: '' };
+        expect(component.cvssScore(item)).toEqual(0);
         expect(
-            describeCvss3Vector('CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/X:Y')
+            describeCvss3Vector(
+                'CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:L/A:N/X:Y'
+            )
         ).toEqual([
             'Attack vector: Network',
             'Attack complexity: Low',
@@ -212,6 +217,11 @@ describe('ArtifactVulnerabilitiesComponent', () => {
             'User interaction: Required',
             'Scope: Unchanged',
             'Confidentiality: High',
+            'Integrity: Low',
+            'Availability: None',
         ]);
+        expect(
+            describeCvss3Vector('toString:x/constructor:y/AV:toString')
+        ).toEqual([]);
     });
 });

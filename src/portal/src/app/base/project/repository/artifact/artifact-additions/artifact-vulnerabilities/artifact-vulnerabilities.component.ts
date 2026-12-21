@@ -66,7 +66,14 @@ export function describeCvss3Vector(vector: string): string[] {
     return (vector || '')
         .split('/')
         .map(part => part.split(':'))
-        .filter(([metric, value]) => CVSS3_METRICS[metric]?.[1][value])
+        .filter(
+            ([metric, value]) =>
+                Object.prototype.hasOwnProperty.call(CVSS3_METRICS, metric) &&
+                Object.prototype.hasOwnProperty.call(
+                    CVSS3_METRICS[metric][1],
+                    value
+                )
+        )
         .map(
             ([metric, value]) =>
                 `${CVSS3_METRICS[metric][0]}: ${CVSS3_METRICS[metric][1][value]}`
@@ -254,8 +261,9 @@ export class ArtifactVulnerabilitiesComponent implements OnInit, OnDestroy {
     }
 
     cvssScore(v: VulnerabilityItem): string | number {
-        if (v?.preferred_cvss?.score_v3) {
-            return v.preferred_cvss.score_v3;
+        const preferred = v?.preferred_cvss?.score_v3;
+        if (preferred !== undefined && preferred !== null && preferred !== '') {
+            return preferred;
         }
         const scores = this.cvssBySource(v)
             .map(item => item.score)
