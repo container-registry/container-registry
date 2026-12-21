@@ -60,7 +60,8 @@ export class GlobalSearchComponent implements OnInit, OnDestroy {
     // To indicate if the result panel is opened
     isResPanelOpened: boolean = false;
     placeholderText: string;
-    shortcutText = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K';
+    isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+    shortcutText = this.isMac ? '⌘K' : 'Ctrl K';
     @ViewChild('globalSearchBox') searchBox: ElementRef<HTMLInputElement>;
     private _searchTerm = '';
     constructor(
@@ -126,8 +127,14 @@ export class GlobalSearchComponent implements OnInit, OnDestroy {
     // Ctrl+K / Cmd+K jumps to the search box from anywhere
     @HostListener('document:keydown', ['$event'])
     focusOnShortcut(event: KeyboardEvent): void {
+        // Cmd+K on Mac (Ctrl+K deletes to end of line there), Ctrl+K elsewhere
+        const modifier = this.isMac
+            ? event.metaKey && !event.ctrlKey
+            : event.ctrlKey && !event.metaKey;
         if (
-            (event.ctrlKey || event.metaKey) &&
+            modifier &&
+            !event.shiftKey &&
+            !event.altKey &&
             event.key?.toLowerCase() === 'k' &&
             this.searchBox
         ) {

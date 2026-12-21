@@ -83,21 +83,35 @@ describe('GlobalSearchComponent', () => {
     it('should create', () => {
         expect(component).toBeTruthy();
     });
-    it('should focus the search box on Ctrl+K or Cmd+K only', () => {
+    it('should focus the search box on the platform shortcut only', () => {
         const input: HTMLInputElement =
             fixture.nativeElement.querySelector('#search_input');
-        document.dispatchEvent(
-            new KeyboardEvent('keydown', { key: 'j', ctrlKey: true })
-        );
-        expect(document.activeElement).not.toBe(input);
-        const event = new KeyboardEvent('keydown', {
-            key: 'k',
-            metaKey: true,
-            cancelable: true,
+        const press = (init: KeyboardEventInit) => {
+            const event = new KeyboardEvent('keydown', {
+                key: 'k',
+                cancelable: true,
+                ...init,
+            });
+            document.dispatchEvent(event);
+            return event;
+        };
+        [false, true].forEach(isMac => {
+            component.isMac = isMac;
+            const own = isMac ? { metaKey: true } : { ctrlKey: true };
+            const other = isMac ? { ctrlKey: true } : { metaKey: true };
+            input.blur();
+            expect(press(other).defaultPrevented).toBeFalse();
+            expect(
+                press({ ...own, shiftKey: true }).defaultPrevented
+            ).toBeFalse();
+            expect(
+                press({ ...own, altKey: true }).defaultPrevented
+            ).toBeFalse();
+            expect(press({ ...own, key: 'j' }).defaultPrevented).toBeFalse();
+            expect(document.activeElement).not.toBe(input);
+            expect(press(own).defaultPrevented).toBeTrue();
+            expect(document.activeElement).toBe(input);
         });
-        document.dispatchEvent(event);
-        expect(document.activeElement).toBe(input);
-        expect(event.defaultPrevented).toBeTrue();
         expect(
             fixture.nativeElement.querySelector('.search-shortcut')
         ).toBeTruthy();
