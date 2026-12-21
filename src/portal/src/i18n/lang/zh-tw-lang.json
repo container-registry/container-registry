@@ -1149,7 +1149,8 @@
             "HIGH": "高",
             "MEDIUM": "中",
             "LOW": "低",
-            "NONE": "無"
+            "NONE": "無",
+            "UNKNOWN": "Unknown"
         },
         "SINGULAR": "個弱點",
         "OVERALL_SEVERITY": "弱點嚴重性：",

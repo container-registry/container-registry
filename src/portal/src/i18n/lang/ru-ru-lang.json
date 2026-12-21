@@ -2391,7 +2391,8 @@
       "HIGH": "Высокая",
       "MEDIUM": "Средняя",
       "LOW": "Низкая",
-      "NONE": "Нет"
+      "NONE": "Нет",
+      "UNKNOWN": "Unknown"
     },
     "SINGULAR": "уязвимость",
     "OVERALL_SEVERITY": "Степень Уязвимости:",

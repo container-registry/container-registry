@@ -1147,7 +1147,8 @@
             "HIGH": "높은",
             "MEDIUM": "중간",
             "LOW": "낮음",
-            "NONE": "없음"
+            "NONE": "없음",
+            "UNKNOWN": "Unknown"
         },
         "SINGULAR": "취약점",
         "OVERALL_SEVERITY": "취약점 심각도:",

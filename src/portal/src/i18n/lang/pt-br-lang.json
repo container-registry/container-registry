@@ -1150,7 +1150,8 @@
             "HIGH": "Alta",
             "MEDIUM": "Média",
             "LOW": "Baixa",
-            "NONE": "Nenhuma"
+            "NONE": "Nenhuma",
+            "UNKNOWN": "Unknown"
         },
         "SINGULAR": "vulnerabilidade",
         "OVERALL_SEVERITY": "Severidade:",
