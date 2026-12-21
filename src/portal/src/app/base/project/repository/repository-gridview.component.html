@@ -195,6 +195,29 @@
                                 ('REPOSITORY.NO_INFO' | translate)
                         }}
                     </div>
+                    <repository-latest
+                        #latest
+                        [projectName]="projectName"
+                        [repoName]="
+                            item.name.substr(projectName.length + 1)
+                        "></repository-latest>
+                    <ng-container *ngIf="latest.latest">
+                        <div class="form-group">
+                            <label>{{ 'REPOSITORY.LATEST' | translate }}</label>
+                            <div [title]="latest.latest.digest">
+                                {{ latest.label }}
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label>{{ 'REPOSITORY.PUSHED' | translate }}</label>
+                            <div>
+                                {{
+                                    latest.latest.push_time
+                                        | harborDatetime : 'short'
+                                }}
+                            </div>
+                        </div>
+                    </ng-container>
                     <div class="form-group">
                         <label>{{
                             'REPOSITORY.ARTIFACTS_COUNT' | translate
