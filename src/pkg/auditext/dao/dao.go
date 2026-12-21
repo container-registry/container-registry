@@ -16,6 +16,7 @@ package dao
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 
@@ -86,7 +87,7 @@ func (d *dao) UpdateUsernameForUserResource(ctx context.Context, username string
 
 // Count ...
 func (d *dao) Count(ctx context.Context, query *q.Query) (int64, error) {
-	qs, err := orm.QuerySetterForCount(ctx, &model.AuditLogExt{}, query)
+	qs, err := orm.QuerySetterForCount(ctx, &model.AuditLogExt{}, withColumns(query))
 	if err != nil {
 		return 0, err
 	}
@@ -96,7 +97,7 @@ func (d *dao) Count(ctx context.Context, query *q.Query) (int64, error) {
 // List ...
 func (d *dao) List(ctx context.Context, query *q.Query) ([]*model.AuditLogExt, error) {
 	audit := []*model.AuditLogExt{}
-	qs, err := orm.QuerySetter(ctx, &model.AuditLogExt{}, query)
+	qs, err := orm.QuerySetter(ctx, &model.AuditLogExt{}, withColumns(query))
 	if err != nil {
 		return nil, err
 	}
@@ -226,4 +227,32 @@ func permitEventTypes(includeEventTypes []string) []string {
 		}
 	}
 	return filterEvents
+}
+
+// apiColumns maps the names the API returns for a log to the columns q filters on.
+var apiColumns = map[string]string{"operation_result": "op_result", "operation_description": "op_desc"}
+
+// withColumns lets q filter by the names the API returns, which differ from the column names.
+func withColumns(query *q.Query) *q.Query {
+	if query == nil {
+		return nil
+	}
+	var keywords map[string]any
+	for key, value := range query.Keywords {
+		column, ok := apiColumns[key]
+		if !ok {
+			continue
+		}
+		if keywords == nil {
+			keywords = maps.Clone(query.Keywords)
+		}
+		delete(keywords, key)
+		keywords[column] = value
+	}
+	if keywords == nil {
+		return query
+	}
+	renamed := *query
+	renamed.Keywords = keywords
+	return &renamed
 }
