@@ -256,4 +256,11 @@ describe('functions in utils.ts should work', () => {
                 '"",""'
         );
     });
+
+    it('function toCsv() should neutralize every formula prefix', () => {
+        ['=1', '+1', '-1', '@SUM(A1)', '\t=1', '\r=1'].forEach(cell => {
+            expect(toCsv([[cell]])).toBe(`"'${cell}"`);
+        });
+        expect(toCsv([['pkg-1']])).toBe('"pkg-1"');
+    });
 });
