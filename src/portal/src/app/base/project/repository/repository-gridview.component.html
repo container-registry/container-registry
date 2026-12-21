@@ -216,7 +216,9 @@
                     </div>
                 </div>
                 <div class="card-footer">
-                    <clr-dropdown [clrCloseMenuOnItemClick]="false">
+                    <clr-dropdown
+                        *ngIf="hasSignedIn"
+                        [clrCloseMenuOnItemClick]="false">
                         <button
                             type="button"
                             class="btn btn-link"

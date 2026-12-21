@@ -40,6 +40,8 @@ import { Repository as NewRepository } from '../../../../../ng-swagger-gen/model
 import { SharedTestingModule } from '../../../shared/shared.module';
 import { GridViewComponent } from './gridview/grid-view.component';
 
+import { SessionService } from '../../../shared/services/session.service';
+
 describe('RepositoryComponentGridview (inline template)', () => {
     let compRepo: RepositoryGridviewComponent;
     let fixtureRepo: ComponentFixture<RepositoryGridviewComponent>;
@@ -244,6 +246,28 @@ describe('RepositoryComponentGridview (inline template)', () => {
         const listView =
             fixtureRepo.nativeElement.querySelector('clr-datagrid');
         expect(listView).toBeTruthy();
+    });
+
+    it('shows Delete only to signed-in users', async () => {
+        const deleteButton = () =>
+            fixtureRepo.nativeElement.querySelector('clr-dg-action-bar button');
+        await fixtureRepo.whenStable();
+        expect(compRepo.hasSignedIn).toBeFalse();
+        expect(deleteButton()).toBeNull();
+        fixtureRepo.destroy();
+        spyOn(TestBed.inject(SessionService), 'getCurrentUser').and.returnValue(
+            { username: 'admin' } as any
+        );
+        fixtureRepo = TestBed.createComponent(RepositoryGridviewComponent);
+        compRepo = fixtureRepo.componentInstance;
+        compRepo.projectId = 1;
+        compRepo.projectName = 'library';
+        compRepo.mode = '';
+        fixtureRepo.detectChanges();
+        await fixtureRepo.whenStable();
+        fixtureRepo.detectChanges();
+        expect(compRepo.hasSignedIn).toBeTrue();
+        expect(deleteButton()).toBeTruthy();
     });
 
     describe('empty project push guide', () => {

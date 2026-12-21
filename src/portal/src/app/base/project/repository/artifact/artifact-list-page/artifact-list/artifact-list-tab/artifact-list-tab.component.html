@@ -54,9 +54,7 @@
                         <span>{{ 'SBOM.GENERATE' | translate }}</span>
                     </button>
 
-                    <clr-dropdown
-                        class="btn btn-link"
-                        *ngIf="!depth && !isAnonymous">
+                    <clr-dropdown class="btn btn-link" *ngIf="!depth">
                         <span
                             clrDropdownTrigger
                             id="artifact-list-action"
@@ -69,6 +67,7 @@
                             clrPosition="bottom-left"
                             *clrIfOpen>
                             <button
+                                *ngIf="!isAnonymous"
                                 clrDropdownItem
                                 id="stop-scan"
                                 [clrLoading]="stopBtnState"
@@ -83,6 +82,7 @@
                                 }}</span>
                             </button>
                             <button
+                                *ngIf="!isAnonymous"
                                 clrDropdownItem
                                 id="stop-sbom-btn"
                                 [clrLoading]="stopBtnState"
@@ -99,6 +99,7 @@
                                 <span>{{ 'SBOM.STOP' | translate }}</span>
                             </button>
                             <div
+                                *ngIf="!isAnonymous"
                                 class="dropdown-divider"
                                 role="separator"
                                 aria-hidden="true"></div>
@@ -114,10 +115,11 @@
                                 {{ 'REPOSITORY.COPY_DIGEST_ID' | translate }}
                             </div>
                             <div
+                                *ngIf="!isAnonymous"
                                 class="dropdown-divider"
                                 role="separator"
                                 aria-hidden="true"></div>
-                            <clr-dropdown>
+                            <clr-dropdown *ngIf="!isAnonymous">
                                 <button
                                     id="artifact-list-add-labels"
                                     class="action-dropdown-item"
@@ -155,6 +157,7 @@
                                 </clr-dropdown-menu>
                             </clr-dropdown>
                             <div
+                                *ngIf="!isAnonymous"
                                 id="artifact-list-copy"
                                 class="action-dropdown-item"
                                 aria-label="retag"

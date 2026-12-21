@@ -24,7 +24,7 @@ import { MessageHandlerService } from '../services/message-handler.service';
 import { SearchTriggerService } from '../components/global-search/search-trigger.service';
 import { AuthCheckGuard } from './auth-user-activate.service';
 import { AppConfig } from '../../services/app-config';
-import { Observable, throwError } from 'rxjs';
+import { Observable, of, throwError } from 'rxjs';
 import { UN_LOGGED_PARAM, YES } from '../../account/sign-in/sign-in.service';
 import { CommonRoutes, LANDING_PAGE } from '../entities/shared.const';
 
@@ -203,6 +203,19 @@ describe('AuthCheckGuard', () => {
                 expect(router.navigate).not.toHaveBeenCalled();
                 done();
             });
+        });
+
+        it('should load a signed-in session on public browsing links', done => {
+            sessionService.retrieveUser.and.returnValue(of({} as any));
+            const route = createRouteSnapshot({ [UN_LOGGED_PARAM]: YES });
+            const state = createStateSnapshot(CommonRoutes.HARBOR_DEFAULT);
+            (guard.canActivate(route, state) as Observable<boolean>).subscribe(
+                canActivate => {
+                    expect(canActivate).toBeTrue();
+                    expect(sessionService.retrieveUser).toHaveBeenCalled();
+                    done();
+                }
+            );
         });
 
         it('should allow access when publicAndNotLogged=yes query param is set', done => {

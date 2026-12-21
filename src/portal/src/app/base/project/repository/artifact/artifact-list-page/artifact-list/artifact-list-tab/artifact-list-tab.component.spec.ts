@@ -561,9 +561,21 @@ describe('ArtifactListTabComponent', () => {
         expect(fixture.nativeElement.querySelector('#scan-btn')).toBeTruthy();
         signedInUser = null;
         fixture.detectChanges();
-        ['#scan-btn', '#generate-sbom-btn', '#artifact-list-action'].forEach(
-            id => expect(fixture.nativeElement.querySelector(id)).toBeNull()
+        ['#scan-btn', '#generate-sbom-btn'].forEach(id =>
+            expect(fixture.nativeElement.querySelector(id)).toBeNull()
         );
+        comp.projectId = 1;
+        fixture.nativeElement.querySelector('#artifact-list-action').click();
+        fixture.detectChanges();
+        await fixture.whenStable();
+        const menu = document.body;
+        expect(menu.querySelector('#artifact-list-copy-digest')).toBeTruthy();
+        [
+            '#stop-scan',
+            '#stop-sbom-btn',
+            '#artifact-list-add-labels',
+            '#artifact-list-copy',
+        ].forEach(id => expect(menu.querySelector(id)).toBeNull());
         signedInUser = { username: 'admin' };
     });
 });
