@@ -243,4 +243,45 @@ describe('ArtifactSbomComponent', () => {
             '"alpine-keys","2.4-r1","MIT","pkg:apk/alpine/alpine-keys@2.4-r1?arch=x86_64&distro=3.15.5"'
         );
     });
+
+    it('should show the package type and expand to its purl', async () => {
+        component.artifact = {};
+        fixture.detectChanges();
+        await fixture.whenStable();
+        fixture.detectChanges();
+        const rows = component.packageRows();
+        expect(rows[1].type).toEqual('apk');
+        expect(component.packageRows()).toBe(rows);
+        const original = component.artifactSbom;
+        component.artifactSbom = {
+            ...component.artifactSbom,
+            sbomPackage: {
+                packages: [
+                    {
+                        name: 'x',
+                        externalRefs: [
+                            {
+                                referenceType: 'purl',
+                                referenceLocator: 'pkg://golang/x@1',
+                            },
+                        ],
+                    },
+                ],
+            },
+        };
+        expect(component.packageRows()[0].type).toEqual('golang');
+        component.artifactSbom = original;
+        fixture.detectChanges();
+        const row: HTMLElement =
+            fixture.nativeElement.querySelectorAll('clr-dg-row')[1];
+        expect(row.textContent).toContain('apk');
+        row.querySelector<HTMLButtonElement>(
+            '.datagrid-expandable-caret-button'
+        ).click();
+        fixture.detectChanges();
+        await fixture.whenStable();
+        expect(row.textContent).toContain(
+            'pkg:apk/alpine/alpine-keys@2.4-r1?arch=x86_64&distro=3.15.5'
+        );
+    });
 });

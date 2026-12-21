@@ -55,6 +55,9 @@
                 class="version-medium"
                 >{{ 'SBOM.GRID.COLUMN_VERSION' | translate }}</clr-dg-column
             >
+            <clr-dg-column [clrDgField]="'type'">{{
+                'SBOM.GRID.COLUMN_TYPE' | translate
+            }}</clr-dg-column>
             <clr-dg-column>{{
                 'SBOM.GRID.COLUMN_LICENSE' | translate
             }}</clr-dg-column>
@@ -66,14 +69,30 @@
                     {{ 'SBOM.CHART.TOOLTIPS_TITLE_ZERO' | translate }}
                 </ng-template>
             </clr-dg-placeholder>
-            <clr-dg-row *clrDgItems="let res of artifactSbomPackages()">
+            <clr-dg-row *clrDgItems="let res of packageRows()">
                 <clr-dg-cell class="package-medium">{{
                     res.name ?? ''
                 }}</clr-dg-cell>
                 <clr-dg-cell class="version-medium">{{
                     res.versionInfo ?? ''
                 }}</clr-dg-cell>
+                <clr-dg-cell>{{ res.type }}</clr-dg-cell>
                 <clr-dg-cell>{{ res.licenseConcluded ?? '' }}</clr-dg-cell>
+                <clr-dg-row-detail *clrIfExpanded>
+                    <div class="package-detail">
+                        <div *ngIf="res.purl">
+                            purl: <code>{{ res.purl }}</code>
+                        </div>
+                        <div *ngIf="res.supplier">
+                            {{ 'SBOM.GRID.SUPPLIER' | translate }}:
+                            {{ res.supplier }}
+                        </div>
+                        <div *ngIf="res.sourceInfo">
+                            {{ 'SBOM.GRID.SOURCE' | translate }}:
+                            {{ res.sourceInfo }}
+                        </div>
+                    </div>
+                </clr-dg-row-detail>
             </clr-dg-row>
 
             <clr-dg-footer>

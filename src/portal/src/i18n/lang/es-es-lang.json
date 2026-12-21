@@ -1093,6 +1093,9 @@
             "COLUMN_PACKAGES": "Paquetes",
             "COLUMN_VERSION": "Version Actual",
             "COLUMN_LICENSE": "Licencia",
+            "COLUMN_TYPE": "Type",
+            "SUPPLIER": "Supplier",
+            "SOURCE": "Source",
             "COLUMN_DESCRIPTION": "Descripción",
             "FOOT_ITEMS": "Items",
             "FOOT_OF": "De"

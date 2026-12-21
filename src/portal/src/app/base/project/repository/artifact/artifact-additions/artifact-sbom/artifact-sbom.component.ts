@@ -56,6 +56,11 @@ import {
     ScanTypes,
 } from '../../../../../../shared/entities/shared.const';
 
+export interface SbomPackageRow extends ArtifactSbomPackageItem {
+    purl?: string;
+    type: string;
+}
+
 @Component({
     selector: 'hbr-artifact-sbom',
     templateUrl: './artifact-sbom.component.html',
@@ -84,6 +89,8 @@ export class ArtifactSbomComponent implements OnInit, OnChanges, OnDestroy {
         PageSizeMapKeys.ARTIFACT_SBOM_COMPONENT,
         25
     );
+    private rowsSource: ArtifactSbom;
+    private rows: SbomPackageRow[] = [];
     clrPageSizeOptions: number[] = PAGE_SIZE_OPTIONS;
     readonly severityText = severityText;
     constructor(
@@ -247,17 +254,12 @@ export class ArtifactSbomComponent implements OnInit, OnChanges, OnDestroy {
         const rows: Array<Array<string | number>> = [
             ['name', 'version', 'license', 'purl'],
         ];
-        this.artifactSbomPackages().forEach(item => {
-            const refs = (item.externalRefs || []) as Array<{
-                referenceType?: string;
-                referenceLocator?: string;
-            }>;
+        this.packageRows().forEach(item => {
             rows.push([
                 item.name,
                 item.versionInfo,
                 item.licenseConcluded,
-                refs.find(ref => ref.referenceType === 'purl')
-                    ?.referenceLocator,
+                item.purl,
             ]);
         });
         downloadCsv(rows, `${this.artifactSbom.sbomName}.csv`);
@@ -271,6 +273,28 @@ export class ArtifactSbomComponent implements OnInit, OnChanges, OnDestroy {
             this.downloadSbomBtnState !== ClrLoadingState.LOADING &&
             this.artifactSbom !== undefined
         );
+    }
+
+    // packages plus their purl and its type (apk, golang, npm...), kept per SBOM so rows stay stable
+    packageRows(): SbomPackageRow[] {
+        if (this.rowsSource !== this.artifactSbom) {
+            this.rowsSource = this.artifactSbom;
+            this.rows = this.artifactSbomPackages().map(item => {
+                const refs = (item.externalRefs || []) as Array<{
+                    referenceType?: string;
+                    referenceLocator?: string;
+                }>;
+                const purl = refs.find(
+                    ref => ref.referenceType === 'purl'
+                )?.referenceLocator;
+                return {
+                    ...item,
+                    purl,
+                    type: purl?.match(/^pkg:\/*([^/]+)\//)?.[1] ?? '',
+                };
+            });
+        }
+        return this.rows;
     }
 
     artifactSbomPackages(): ArtifactSbomPackageItem[] {

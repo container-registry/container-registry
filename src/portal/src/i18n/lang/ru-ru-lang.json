@@ -2334,6 +2334,9 @@
       "COLUMN_PACKAGES": "Пакеты",
       "COLUMN_VERSION": "Текущая версия",
       "COLUMN_LICENSE": "Лицензия",
+      "COLUMN_TYPE": "Type",
+      "SUPPLIER": "Supplier",
+      "SOURCE": "Source",
       "COLUMN_DESCRIPTION": "Описание",
       "FOOT_ITEMS": "Элементов",
       "FOOT_OF": "из"
