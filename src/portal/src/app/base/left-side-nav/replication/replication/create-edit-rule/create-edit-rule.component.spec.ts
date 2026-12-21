@@ -236,6 +236,9 @@ describe('CreateEditRuleComponent (inline template)', () => {
         listRegistries() {
             return of(mockEndpoints).pipe(delay(0));
         },
+        listRegistryProviderInfos() {
+            return of({ harbor: {}, deb: { proxy_only: true } }).pipe(delay(0));
+        },
         getRegistryInfo() {
             return of(mockRegistryInfo).pipe(delay(0));
         },
@@ -320,6 +323,30 @@ describe('CreateEditRuleComponent (inline template)', () => {
         comp.openCreateEditRule();
         expect(comp.preservedFields).toEqual({});
         tick(5000);
+    }));
+
+    it('Should leave proxy-only registries out of the rule form', fakeAsync(() => {
+        const all = [
+            ...mockEndpoints,
+            { ...mockEndpoints[0], id: 99, type: 'deb' },
+        ];
+        spyOn(
+            TestBed.inject(RegistryService) as any,
+            'listRegistriesResponse'
+        ).and.returnValue(
+            of(
+                new HttpResponse({
+                    headers: new HttpHeaders({
+                        'x-total-count': `${all.length}`,
+                    }),
+                    body: all,
+                })
+            )
+        );
+        comp.getAllRegistries();
+        tick();
+        expect(comp.sourceList.map(r => r.id)).not.toContain(99);
+        expect(comp.targetList.length).toEqual(mockEndpoints.length);
     }));
 
     it('List all Registries Response', fakeAsync(() => {
