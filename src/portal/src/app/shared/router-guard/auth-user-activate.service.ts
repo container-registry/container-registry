@@ -52,7 +52,7 @@ export class AuthCheckGuard {
         return new Observable(observer => {
             // if the url has the queryParam `publicAndNotLogged=yes`, then skip auth check
             const queryParams = route.queryParams;
-            // public browsing: load a signed-in user's session if there is one, but never block on it
+            // public browsing: wait for a signed-in session if there is one, continue without it on failure
             if (queryParams && queryParams[UN_LOGGED_PARAM] === YES) {
                 if (this.authService.getCurrentUser()) {
                     return observer.next(true);

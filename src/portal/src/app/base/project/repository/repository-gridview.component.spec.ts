@@ -270,6 +270,32 @@ describe('RepositoryComponentGridview (inline template)', () => {
         expect(deleteButton()).toBeTruthy();
     });
 
+    it('shows card actions only to signed-in users', async () => {
+        const currentUser = spyOn(
+            TestBed.inject(SessionService),
+            'getCurrentUser'
+        );
+        const cardActions = async (user: any) => {
+            fixtureRepo.destroy();
+            currentUser.and.returnValue(user);
+            fixtureRepo = TestBed.createComponent(RepositoryGridviewComponent);
+            compRepo = fixtureRepo.componentInstance;
+            compRepo.projectId = 1;
+            compRepo.projectName = 'library';
+            compRepo.mode = '';
+            compRepo.isCardView = true;
+            fixtureRepo.detectChanges();
+            // the card grid polls, so wait in real time instead of whenStable
+            await new Promise(resolve => setTimeout(resolve, 300));
+            fixtureRepo.detectChanges();
+            return fixtureRepo.nativeElement.querySelectorAll(
+                '.card-footer clr-dropdown'
+            ).length;
+        };
+        expect(await cardActions({ username: 'admin' })).toBeGreaterThan(0);
+        expect(await cardActions(null)).toEqual(0);
+    });
+
     describe('empty project push guide', () => {
         async function createEmpty(cardView: boolean = false): Promise<void> {
             fixtureRepo.destroy();
