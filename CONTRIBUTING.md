@@ -26,7 +26,14 @@ Thank you for contributing! This guide explains how to open PRs and merge them c
 - [Adding Release Notes to Your PR](#adding-release-notes-to-your-pr)
 - [Local Development Setup](#local-development-setup)
 
+<<<<<<< HEAD
 ---
+=======
+#Get code
+cd $GOPATH/src/github.com/goharbor
+git clone git@github.com:goharbor/harbor.git
+cd harbor
+>>>>>>> 3a25ef68d (docs: fix fork setup checkout directory in contributing.md (#24206))
 
 ## Workflow Overview
 
