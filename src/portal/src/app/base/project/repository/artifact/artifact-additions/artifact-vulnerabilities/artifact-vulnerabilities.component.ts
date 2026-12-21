@@ -31,6 +31,7 @@ import {
 } from '../../../../../../shared/services';
 import { ErrorHandler } from '../../../../../../shared/units/error-handler';
 import {
+    downloadCsv,
     getPageSizeFromLocalStorage,
     PageSizeMapKeys,
     setPageSizeToLocalStorage,
@@ -225,6 +226,40 @@ export class ArtifactVulnerabilitiesComponent implements OnInit, OnDestroy {
 
     refresh(): void {
         this.getVulnerabilities();
+    }
+
+    exportCsv() {
+        const rows: Array<Array<string | number>> = [
+            [
+                'id',
+                'severity',
+                'cvss3',
+                'status',
+                'package',
+                'version',
+                'fix_version',
+                'links',
+            ],
+        ];
+        this.scanningResults.forEach(v =>
+            rows.push([
+                v.id,
+                v.severity,
+                v.preferred_cvss?.score_v3,
+                v.status,
+                v.package,
+                v.version,
+                v.fix_version,
+                (v.links || []).join(' '),
+            ])
+        );
+        downloadCsv(
+            rows,
+            `${this.repoName}@${this.digest}-vulnerabilities.csv`.replace(
+                /[/:]/g,
+                '_'
+            )
+        );
     }
 
     scanNow() {

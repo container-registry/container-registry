@@ -509,6 +509,34 @@ export function downloadFile(fileData) {
 }
 
 /**
+ * Build CSV text from rows. Cells starting with a formula character are
+ * prefixed with a quote so spreadsheets do not evaluate them.
+ */
+export function toCsv(rows: Array<Array<string | number>>): string {
+    return rows
+        .map(row =>
+            row
+                .map(cell => {
+                    let value =
+                        cell === null || cell === undefined ? '' : `${cell}`;
+                    if (/^[=+\-@\t\r]/.test(value)) {
+                        value = `'${value}`;
+                    }
+                    return `"${value.replace(/"/g, '""')}"`;
+                })
+                .join(',')
+        )
+        .join('\r\n');
+}
+
+export function downloadCsv(rows: Array<Array<string | number>>, filename) {
+    downloadFile({
+        data: new Blob([toCsv(rows)], { type: 'text/csv;charset=utf-8' }),
+        filename,
+    });
+}
+
+/**
  * Download the Json Object as a Json file to local.
  * @param data Json Object
  * @param filename Json filename
