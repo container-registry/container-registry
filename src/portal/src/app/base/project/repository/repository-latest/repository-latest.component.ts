@@ -11,7 +11,7 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
-import { Component, Input, OnInit } from '@angular/core';
+import { Component, Input, OnChanges } from '@angular/core';
 import { ArtifactService } from 'ng-swagger-gen/services/artifact.service';
 import { Artifact } from 'ng-swagger-gen/models/artifact';
 import { dbEncodeURIComponent } from '../../../../shared/units/utils';
@@ -21,14 +21,17 @@ import { dbEncodeURIComponent } from '../../../../shared/units/utils';
     selector: 'repository-latest',
     template: '',
 })
-export class RepositoryLatestComponent implements OnInit {
+export class RepositoryLatestComponent implements OnChanges {
     @Input() projectName: string;
     @Input() repoName: string;
     latest: Artifact;
 
     constructor(private artifactService: ArtifactService) {}
 
-    ngOnInit(): void {
+    // the grid reuses cards by position, so reload whenever the repository changes
+    ngOnChanges(): void {
+        this.latest = undefined;
+        const repoName = this.repoName;
         this.artifactService
             .listArtifacts({
                 projectName: this.projectName,
@@ -38,8 +41,17 @@ export class RepositoryLatestComponent implements OnInit {
                 pageSize: 1,
             })
             .subscribe({
-                next: list => (this.latest = list?.[0]),
-                error: () => (this.latest = null),
+                next: list => {
+                    // drop an answer that arrives after the card moved on
+                    if (repoName === this.repoName) {
+                        this.latest = list?.[0];
+                    }
+                },
+                error: () => {
+                    if (repoName === this.repoName) {
+                        this.latest = null;
+                    }
+                },
             });
     }
 

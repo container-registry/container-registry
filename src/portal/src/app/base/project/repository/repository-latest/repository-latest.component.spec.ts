@@ -38,7 +38,7 @@ describe('RepositoryLatestComponent', () => {
         component = fixture.componentInstance;
         component.projectName = 'demo';
         component.repoName = 'team/app';
-        fixture.detectChanges();
+        component.ngOnChanges();
     });
 
     it('should ask for the newest artifact only', () => {
@@ -56,5 +56,14 @@ describe('RepositoryLatestComponent', () => {
         expect(component.label).toEqual('sha256:12345678');
         component.latest = { tags: [{ name: 'v1' }] };
         expect(component.label).toEqual('v1');
+    });
+
+    it('should reload when the card shows another repository', () => {
+        artifactService.listArtifacts.calls.reset();
+        component.repoName = 'other';
+        component.ngOnChanges();
+        expect(artifactService.listArtifacts).toHaveBeenCalledWith(
+            jasmine.objectContaining({ repositoryName: 'other' })
+        );
     });
 });
