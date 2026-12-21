@@ -350,6 +350,43 @@ describe('ArtifactListTabComponent', () => {
         expect(el.textContent.trim()).toEqual('sha256:4875cda3');
     });
 
+    it('should show the platforms of an image index on its row', async () => {
+        const index = {
+            ...mockArtifacts[0],
+            references: [
+                {
+                    child_digest: 'sha256:a',
+                    platform: { os: 'linux', architecture: 'amd64' },
+                },
+                {
+                    child_digest: 'sha256:b',
+                    platform: {
+                        os: 'linux',
+                        architecture: 'arm',
+                        variant: 'v7',
+                    },
+                },
+                {
+                    child_digest: 'sha256:c',
+                    platform: { os: 'windows', architecture: 'amd64' },
+                },
+                { child_digest: 'sha256:d' },
+            ],
+        };
+        expect(comp.platformsOf(index)).toEqual([
+            'amd64',
+            'arm/v7',
+            'windows/amd64',
+        ]);
+        comp.artifactList = [index];
+        fixture.detectChanges();
+        await fixture.whenStable();
+        const chips = fixture.nativeElement.querySelectorAll(
+            '.platform-chips .label'
+        );
+        expect(chips.length).toEqual(3);
+    });
+
     it('should open copy digest modal', async () => {
         await fixture.whenStable();
         comp.selectedRow = [mockArtifacts[0]];

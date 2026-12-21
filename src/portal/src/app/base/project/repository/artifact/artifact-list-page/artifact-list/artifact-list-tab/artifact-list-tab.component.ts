@@ -1031,6 +1031,18 @@ export class ArtifactListTabComponent implements OnInit, OnDestroy {
         return null;
     }
 
+    // os/arch of each image an index points to, without the usual linux/
+    platformsOf(artifact: Artifact): string[] {
+        return (artifact?.references || [])
+            .map(ref => ref.platform)
+            .filter(p => p?.architecture)
+            .map(p =>
+                [p.os === 'linux' ? '' : p.os, p.architecture, p.variant]
+                    .filter(Boolean)
+                    .join('/')
+            );
+    }
+
     goIntoIndexArtifact(artifact: Artifact) {
         let depth: string = '';
         if (this.depth) {
