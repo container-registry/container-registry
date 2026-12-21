@@ -223,6 +223,15 @@
                         clrVerticalNavIcon></clr-icon>
                     {{ 'SIDE_NAV.HARBOR_API_MANAGEMENT' | translate }}
                 </a>
+                <a
+                    rel="noopener noreferrer"
+                    clrVerticalNavLink
+                    target="_blank"
+                    id="docs-link"
+                    href="https://container-registry.com/docs/">
+                    <clr-icon shape="book" clrVerticalNavIcon></clr-icon>
+                    {{ 'SIDE_NAV.DOCUMENTATION' | translate }}
+                </a>
             </div>
         </clr-vertical-nav>
         <hbr-operation-model *ngIf="isUserExisting"></hbr-operation-model>

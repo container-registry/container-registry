@@ -189,7 +189,8 @@
         "DISTRIBUTIONS": {
             "NAME": "배포",
             "INSTANCES": "인스턴스"
-        }
+        },
+        "DOCUMENTATION": "Documentation"
     },
     "USER": {
         "ADD_ACTION": "새 사용자",
@@ -1161,7 +1162,8 @@
         "REPORTED_BY": "{{scanner}}로 보고 됨",
         "NO_SCANNER": "스캐너 없음",
         "TRIGGER_STOP_SUCCESS": "트리거 중지 스캔이 성공적으로 수행되었습니다",
-        "STOP_NOW": "스캔 중지"
+        "STOP_NOW": "스캔 중지",
+        "NOT_SCANNED_HELP": "No scan report exists for this artifact yet. Not scanned does not mean it has no vulnerabilities: scan it to find out."
     },
     "PUSH_IMAGE": {
         "TITLE": "푸시 명령어",

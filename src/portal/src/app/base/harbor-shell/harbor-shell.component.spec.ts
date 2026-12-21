@@ -277,4 +277,11 @@ describe('HarborShellComponent', () => {
         featureEnabled.and.callFake(key => key === 'enable_model_sync');
         expect(component.modelSyncEnabled).toBeTrue();
     });
+
+    it('should link to the documentation in a new tab', () => {
+        const link: HTMLAnchorElement =
+            fixture.nativeElement.querySelector('#docs-link');
+        expect(link.href).toEqual('https://container-registry.com/docs/');
+        expect(link.target).toEqual('_blank');
+    });
 });
