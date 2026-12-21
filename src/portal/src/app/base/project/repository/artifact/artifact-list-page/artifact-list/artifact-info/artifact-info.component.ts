@@ -67,9 +67,14 @@ export function overviewFromArtifact(artifact: Artifact): AnnotationOverview {
         links,
         from: artifact?.tags?.[0]?.name || artifact?.digest?.slice(0, 15),
     };
-    return overview.title || overview.description || links.length
-        ? overview
-        : null;
+    const hasContent =
+        overview.title ||
+        overview.description ||
+        overview.version ||
+        overview.licenses ||
+        overview.vendor ||
+        links.length;
+    return hasContent ? overview : null;
 }
 
 @Component({
@@ -165,7 +170,7 @@ export class ArtifactInfoComponent implements OnInit {
                 switchMap(list => {
                     const latest = list?.[0];
                     const child = latest?.references?.[0]?.child_digest;
-                    if (!child || overviewFromArtifact(latest)) {
+                    if (!child) {
                         return of(latest);
                     }
                     return this.artifactService
@@ -182,7 +187,9 @@ export class ArtifactInfoComponent implements OnInit {
                                     ...(latest.annotations || {}),
                                 },
                                 tags: latest.tags,
-                            }))
+                            })),
+                            // the index alone still gives an overview when its image cannot be read
+                            catchError(() => of(latest))
                         );
                 }),
                 catchError(() => of(null))

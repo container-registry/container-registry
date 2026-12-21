@@ -31,6 +31,7 @@ describe('ArtifactInfoComponent', () => {
     };
     const index = {
         digest: 'sha256:index',
+        annotations: { 'org.opencontainers.image.title': 'nginx-index' },
         tags: [{ name: '1.0' }],
         references: [{ child_digest: 'sha256:child' }],
     };
@@ -95,7 +96,7 @@ describe('ArtifactInfoComponent', () => {
     it('should build an overview from the image annotations when there is no description', async () => {
         await fixture.whenStable();
         fixture.detectChanges();
-        expect(compRepo.overview.title).toEqual('nginx');
+        expect(compRepo.overview.title).toEqual('nginx-index');
         expect(compRepo.overview.from).toEqual('1.0');
         expect(compRepo.overview.links).toEqual([
             { key: 'source', url: 'https://github.com/nginx/nginx' },
@@ -108,5 +109,10 @@ describe('ArtifactInfoComponent', () => {
 
     it('should not build an overview without useful annotations', () => {
         expect(overviewFromArtifact({ annotations: { a: 'b' } })).toBeNull();
+        expect(
+            overviewFromArtifact({
+                annotations: { 'org.opencontainers.image.version': '1.2' },
+            }).version
+        ).toEqual('1.2');
     });
 });
