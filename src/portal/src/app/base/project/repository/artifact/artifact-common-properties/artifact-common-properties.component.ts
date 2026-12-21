@@ -39,6 +39,22 @@ const CONFIG_ORDER = [
     'Labels',
 ];
 
+function isEmptyObject(value: any): boolean {
+    return (
+        value !== null &&
+        typeof value === 'object' &&
+        !Array.isArray(value) &&
+        !Object.keys(value).length
+    );
+}
+
+function cellText(value: any): string {
+    if (Array.isArray(value)) {
+        return value.join(' ');
+    }
+    return typeof value === 'object' ? JSON.stringify(value) : `${value}`;
+}
+
 // Turns an OCI image config into one readable row per field.
 export function configRows(
     config: { [key: string]: any } = {}
@@ -55,8 +71,9 @@ export function configRows(
                 return { key, value: value.join(sep) };
             }
             if (typeof value === 'object') {
+                // ExposedPorts and Volumes map names to {}, so only the names carry meaning
                 const lines = Object.keys(value).map(k =>
-                    key === 'Labels' ? `${k}=${value[k]}` : k
+                    isEmptyObject(value[k]) ? k : `${k}=${cellText(value[k])}`
                 );
                 return { key, value: lines.join('\n') };
             }
@@ -78,6 +95,7 @@ export class ArtifactCommonPropertiesComponent implements OnChanges {
 
     ngOnChanges(changes: SimpleChanges) {
         if (changes && changes['artifactDetails']) {
+            this.configProperties = [];
             if (this.artifactDetails) {
                 Object.assign(
                     this.commonProperties,

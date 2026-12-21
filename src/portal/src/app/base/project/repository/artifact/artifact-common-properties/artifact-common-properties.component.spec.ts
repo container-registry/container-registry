@@ -112,4 +112,27 @@ describe('ArtifactCommonPropertiesComponent', () => {
             { key: 'ArgsEscaped', value: 'true' },
         ]);
     });
+
+    it('configRows should show the settings of a Healthcheck', () => {
+        expect(
+            configRows({
+                Healthcheck: { Test: ['CMD', 'true'], Interval: 30 },
+            })
+        ).toEqual([
+            { key: 'Healthcheck', value: 'Test=CMD true\nInterval=30' },
+        ]);
+    });
+
+    it('should drop the config rows of a previous artifact', () => {
+        component.artifactDetails = { extra_attrs: { config: { User: '1' } } };
+        component.ngOnChanges({
+            artifactDetails: new SimpleChange(undefined, {}, true),
+        });
+        expect(component.configProperties.length).toEqual(1);
+        component.artifactDetails = { extra_attrs: { os: 'linux' } };
+        component.ngOnChanges({
+            artifactDetails: new SimpleChange({}, {}, false),
+        });
+        expect(component.configProperties).toEqual([]);
+    });
 });
