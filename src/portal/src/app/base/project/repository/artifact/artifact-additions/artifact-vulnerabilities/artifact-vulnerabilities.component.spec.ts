@@ -211,7 +211,7 @@ describe('ArtifactVulnerabilitiesComponent', () => {
         expect(component.visibleResults.map(v => v.id)).toEqual(['456']);
     });
 
-    it('should keep the summary for a clean scan and explain an empty filter', async () => {
+    it('should explain when the filters hide every row', async () => {
         fixture.detectChanges();
         await fixture.whenStable();
         component.toggleSeverity('high');
@@ -221,9 +221,23 @@ describe('ArtifactVulnerabilitiesComponent', () => {
             fixture.nativeElement.querySelector('clr-dg-placeholder')
                 .textContent
         ).toContain('VULNERABILITY.NO_FILTER_MATCH');
-        component.scanningResults = [];
-        component.applyFilters();
+    });
+
+    it('should keep the summary for a scan without findings', async () => {
+        const additionsService = TestBed.inject(AdditionsService);
+        spyOn(additionsService, 'getDetailByLink').and.returnValue(
+            of({
+                keyForTest: {
+                    scanner: { name: 'Trivy', version: '1' },
+                    vulnerabilities: [],
+                },
+            }) as any
+        );
+        component.refresh();
         fixture.detectChanges();
+        await fixture.whenStable();
+        fixture.detectChanges();
+        expect(component.scanningResults).toEqual([]);
         expect(
             fixture.nativeElement.querySelector('.vul-summary')
         ).toBeTruthy();
