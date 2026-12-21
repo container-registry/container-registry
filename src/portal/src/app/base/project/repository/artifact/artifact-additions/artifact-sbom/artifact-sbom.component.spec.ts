@@ -252,6 +252,26 @@ describe('ArtifactSbomComponent', () => {
         const rows = component.packageRows();
         expect(rows[1].type).toEqual('apk');
         expect(component.packageRows()).toBe(rows);
+        const original = component.artifactSbom;
+        component.artifactSbom = {
+            ...component.artifactSbom,
+            sbomPackage: {
+                packages: [
+                    {
+                        name: 'x',
+                        externalRefs: [
+                            {
+                                referenceType: 'purl',
+                                referenceLocator: 'pkg://golang/x@1',
+                            },
+                        ],
+                    },
+                ],
+            },
+        };
+        expect(component.packageRows()[0].type).toEqual('golang');
+        component.artifactSbom = original;
+        fixture.detectChanges();
         const row: HTMLElement =
             fixture.nativeElement.querySelectorAll('clr-dg-row')[1];
         expect(row.textContent).toContain('apk');

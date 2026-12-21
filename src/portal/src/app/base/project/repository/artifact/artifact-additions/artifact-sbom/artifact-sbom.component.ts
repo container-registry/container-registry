@@ -277,10 +277,9 @@ export class ArtifactSbomComponent implements OnInit, OnChanges, OnDestroy {
 
     // packages plus their purl and its type (apk, golang, npm...), kept per SBOM so rows stay stable
     packageRows(): SbomPackageRow[] {
-        const packages = this.artifactSbomPackages();
         if (this.rowsSource !== this.artifactSbom) {
             this.rowsSource = this.artifactSbom;
-            this.rows = packages.map(item => {
+            this.rows = this.artifactSbomPackages().map(item => {
                 const refs = (item.externalRefs || []) as Array<{
                     referenceType?: string;
                     referenceLocator?: string;
@@ -291,7 +290,7 @@ export class ArtifactSbomComponent implements OnInit, OnChanges, OnDestroy {
                 return {
                     ...item,
                     purl,
-                    type: purl?.match(/^pkg:([^/]+)\//)?.[1] ?? '',
+                    type: purl?.match(/^pkg:\/*([^/]+)\//)?.[1] ?? '',
                 };
             });
         }
