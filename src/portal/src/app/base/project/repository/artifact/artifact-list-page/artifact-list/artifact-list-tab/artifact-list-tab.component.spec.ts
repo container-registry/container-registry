@@ -378,6 +378,7 @@ describe('ArtifactListTabComponent', () => {
             'arm/v7',
             'windows/amd64',
         ]);
+        expect(comp.platformsOf(index)).toBe(comp.platformsOf(index));
         comp.artifactList = [index];
         fixture.detectChanges();
         await fixture.whenStable();

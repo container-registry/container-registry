@@ -1031,9 +1031,23 @@ export class ArtifactListTabComponent implements OnInit, OnDestroy {
         return null;
     }
 
-    // os/arch of each image an index points to, without the usual linux/
+    private platformCache = new WeakMap<Artifact, string[]>();
+
+    // os/arch of each image an index points to, without the usual linux/; cached per artifact object
     platformsOf(artifact: Artifact): string[] {
-        return (artifact?.references || [])
+        if (!artifact) {
+            return [];
+        }
+        let platforms = this.platformCache.get(artifact);
+        if (!platforms) {
+            platforms = this.listPlatforms(artifact);
+            this.platformCache.set(artifact, platforms);
+        }
+        return platforms;
+    }
+
+    private listPlatforms(artifact: Artifact): string[] {
+        return (artifact.references || [])
             .map(ref => ref.platform)
             .filter(p => p?.architecture)
             .map(p =>
