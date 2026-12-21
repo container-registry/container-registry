@@ -35,6 +35,7 @@ import { ErrorHandler } from '../../../../../../shared/units/error-handler';
 import { SessionService } from '../../../../../../shared/services/session.service';
 import { SessionUser } from '../../../../../../shared/entities/session-user';
 import { delay } from 'rxjs/operators';
+import { HarborDatetimePipe } from '../../../../../../shared/pipes/harbor-datetime.pipe';
 
 describe('ArtifactVulnerabilitiesComponent', () => {
     let component: ArtifactVulnerabilitiesComponent;
@@ -121,7 +122,10 @@ describe('ArtifactVulnerabilitiesComponent', () => {
                     },
                 }),
             ],
-            declarations: [ArtifactVulnerabilitiesComponent],
+            declarations: [
+                ArtifactVulnerabilitiesComponent,
+                HarborDatetimePipe,
+            ],
             providers: [
                 ErrorHandler,
                 SystemInfoService,
@@ -176,5 +180,26 @@ describe('ArtifactVulnerabilitiesComponent', () => {
         const scanBtn: HTMLButtonElement =
             fixture.nativeElement.querySelector('#scan-btn');
         expect(scanBtn.innerText).toContain('VULNERABILITY.SCAN_NOW');
+    });
+
+    it('should summarize the scan and filter rows by severity and fix', async () => {
+        fixture.detectChanges();
+        await fixture.whenStable();
+        fixture.detectChanges();
+        const summary: HTMLElement =
+            fixture.nativeElement.querySelector('.vul-summary');
+        expect(summary).toBeTruthy();
+        expect(component.fixableCount).toEqual(2);
+        expect(component.severityCounts).toEqual([
+            { severity: 'low', count: 1 },
+            { severity: 'high', count: 1 },
+        ]);
+        component.toggleSeverity('high');
+        expect(component.visibleResults.map(v => v.id)).toEqual(['123']);
+        component.toggleSeverity('high');
+        mockedVulnerabilities[0].fix_version = '';
+        component.toggleOnlyFixable();
+        expect(component.visibleResults.map(v => v.id)).toEqual(['456']);
+        mockedVulnerabilities[0].fix_version = '1.1.1';
     });
 });

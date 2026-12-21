@@ -1164,7 +1164,10 @@
         "REPORTED_BY": "Reportado por {{scanner}}",
         "NO_SCANNER": "NO SCANNER",
         "TRIGGER_STOP_SUCCESS": "Trigger deteniendo scan satisfactorio",
-        "STOP_NOW": "Detener Scan Vulnerabilidad"
+        "STOP_NOW": "Detener Scan Vulnerabilidad",
+        "SCANNED_AT": "Scanned {{time}} by {{scanner}}",
+        "FIX_SUMMARY": "{{fixable}} of {{total}} have a fix",
+        "ONLY_FIXABLE": "Has fix"
     },
     "PUSH_IMAGE": {
         "TITLE": "Comando Push",

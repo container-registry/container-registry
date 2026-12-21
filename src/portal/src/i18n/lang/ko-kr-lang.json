@@ -1161,7 +1161,10 @@
         "REPORTED_BY": "{{scanner}}로 보고 됨",
         "NO_SCANNER": "스캐너 없음",
         "TRIGGER_STOP_SUCCESS": "트리거 중지 스캔이 성공적으로 수행되었습니다",
-        "STOP_NOW": "스캔 중지"
+        "STOP_NOW": "스캔 중지",
+        "SCANNED_AT": "Scanned {{time}} by {{scanner}}",
+        "FIX_SUMMARY": "{{fixable}} of {{total}} have a fix",
+        "ONLY_FIXABLE": "Has fix"
     },
     "PUSH_IMAGE": {
         "TITLE": "푸시 명령어",

@@ -1163,7 +1163,10 @@
         "REPORTED_BY": "{{scanner}} 回報",
         "NO_SCANNER": "沒有掃描器",
         "TRIGGER_STOP_SUCCESS": "已成功觸發停止掃描。",
-        "STOP_NOW": "停止弱點掃描"
+        "STOP_NOW": "停止弱點掃描",
+        "SCANNED_AT": "Scanned {{time}} by {{scanner}}",
+        "FIX_SUMMARY": "{{fixable}} of {{total}} have a fix",
+        "ONLY_FIXABLE": "Has fix"
     },
     "PUSH_IMAGE": {
         "TITLE": "推送指令",

@@ -2405,7 +2405,10 @@
     "REPORTED_BY": "Отчет от {{scanner}}",
     "NO_SCANNER": "НЕТ СКАНЕРА",
     "TRIGGER_STOP_SUCCESS": "Успешно вызвана остановка сканирования",
-    "STOP_NOW": "Остановить Сканирование Уязвимостей"
+    "STOP_NOW": "Остановить Сканирование Уязвимостей",
+    "SCANNED_AT": "Scanned {{time}} by {{scanner}}",
+    "FIX_SUMMARY": "{{fixable}} of {{total}} have a fix",
+    "ONLY_FIXABLE": "Has fix"
   },
   "PUSH_IMAGE": {
     "TITLE": "Команда Отправки",
