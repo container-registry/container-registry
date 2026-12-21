@@ -97,6 +97,9 @@ func retentionHour(m map[string]any) (int, error) {
 			if err != nil {
 				return 0, errors.BadRequestError(fmt.Errorf("audit_retention_hour should be integer format"))
 			}
+			if ret < 0 {
+				return 0, errors.BadRequestError(fmt.Errorf("audit_retention_hour should not be negative"))
+			}
 			if int(ret) > common.MaxAuditRetentionHour {
 				return 0, errors.BadRequestError(fmt.Errorf("audit_retention_hour should be less than %d", common.MaxAuditRetentionHour))
 			}
