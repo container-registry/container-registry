@@ -1111,7 +1111,8 @@
         "DOWNLOAD": "下载软件物料清单",
         "Details": "软件物料清单详情",
         "STOP": "停止生成软件物料清单",
-        "TRIGGER_STOP_SUCCESS": "成功触发停止执行"
+        "TRIGGER_STOP_SUCCESS": "成功触发停止执行",
+        "EXPORT_CSV": "Export CSV"
     },
     "VULNERABILITY": {
         "STATE": {

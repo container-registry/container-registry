@@ -30,6 +30,17 @@
                             }}</span>
                         </button>
                     </div>
+                    <div class="ml-05">
+                        <button
+                            id="sbom-csv-btn"
+                            (click)="exportCsv()"
+                            type="button"
+                            class="btn btn-secondary"
+                            [disabled]="!artifactSbomPackages().length">
+                            <clr-icon shape="download" size="16"></clr-icon>
+                            &nbsp;{{ 'SBOM.EXPORT_CSV' | translate }}
+                        </button>
+                    </div>
                 </div>
             </clr-dg-action-bar>
             <clr-dg-column

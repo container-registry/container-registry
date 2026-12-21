@@ -1111,7 +1111,8 @@
         "DOWNLOAD": "Télécharger le SBOM",
         "Details": "Détails du SBOM",
         "STOP": "Arrêter la génération du SBOM",
-        "TRIGGER_STOP_SUCCESS": "Arrêt de la génération du SBOM réussi"
+        "TRIGGER_STOP_SUCCESS": "Arrêt de la génération du SBOM réussi",
+        "EXPORT_CSV": "Export CSV"
     },
     "VULNERABILITY": {
         "STATE": {

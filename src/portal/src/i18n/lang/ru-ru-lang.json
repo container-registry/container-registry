@@ -2353,7 +2353,8 @@
     "DOWNLOAD": "Скачать SBOM",
     "Details": "Подробности SBOM",
     "STOP": "Остановить генерацию SBOM",
-    "TRIGGER_STOP_SUCCESS": "Генерация SBOM успешно остановлена"
+    "TRIGGER_STOP_SUCCESS": "Генерация SBOM успешно остановлена",
+    "EXPORT_CSV": "Export CSV"
   },
   "VULNERABILITY": {
     "STATE": {

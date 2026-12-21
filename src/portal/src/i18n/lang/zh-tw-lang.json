@@ -1111,7 +1111,8 @@
         "DOWNLOAD": "下載 SBOM",
         "Details": "SBOM 詳細資訊",
         "STOP": "停止產生 SBOM",
-        "TRIGGER_STOP_SUCCESS": "已成功觸發停止產生 SBOM。"
+        "TRIGGER_STOP_SUCCESS": "已成功觸發停止產生 SBOM。",
+        "EXPORT_CSV": "Export CSV"
     },
     "VULNERABILITY": {
         "STATE": {

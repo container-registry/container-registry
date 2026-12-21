@@ -29,6 +29,7 @@ import {
 import { ErrorHandler } from '../../../../../../shared/units/error-handler';
 import {
     dbEncodeURIComponent,
+    downloadCsv,
     downloadJson,
     getPageSizeFromLocalStorage,
     PageSizeMapKeys,
@@ -240,6 +241,26 @@ export class ArtifactSbomComponent implements OnInit, OnChanges, OnDestroy {
             );
         }
         this.downloadSbomBtnState = ClrLoadingState.DEFAULT;
+    }
+
+    exportCsv() {
+        const rows: Array<Array<string | number>> = [
+            ['name', 'version', 'license', 'purl'],
+        ];
+        this.artifactSbomPackages().forEach(item => {
+            const refs = (item.externalRefs || []) as Array<{
+                referenceType?: string;
+                referenceLocator?: string;
+            }>;
+            rows.push([
+                item.name,
+                item.versionInfo,
+                item.licenseConcluded,
+                refs.find(ref => ref.referenceType === 'purl')
+                    ?.referenceLocator,
+            ]);
+        });
+        downloadCsv(rows, `${this.artifactSbom.sbomName}.csv`);
     }
 
     canDownloadSbom(): boolean {
