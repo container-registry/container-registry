@@ -227,15 +227,11 @@ func testTokenRequestsUseAuthStyle(t *testing.T, methods []string, wantBasic int
 	}, &encrypt.PresetKeyProvider{Key: "naa4JtarA1Zsc3uY"})
 	p, err := gooidc.NewProvider(context.Background(), srv.URL)
 	require.NoError(t, err)
-	oldInstance, oldTime := provider.instance.Load(), provider.creationTime
-	provider.instance.Store(p)
-	provider.creationTime = time.Now()
+	oldInstance := provider.instance.Load()
+	provider.instance.Store(&providerEntry{provider: p, endpoint: "https://accounts.google.com", verifyCert: true, checked: time.Now()})
 	oldStyle := authStyle.Swap(nil)
 	t.Cleanup(func() {
-		if oldInstance != nil {
-			provider.instance.Store(oldInstance)
-		}
-		provider.creationTime = oldTime
+		provider.instance.Store(oldInstance)
 		authStyle.Store(oldStyle)
 	})
 
