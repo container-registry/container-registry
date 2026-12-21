@@ -24,7 +24,51 @@
                 <span class="spinner spinner-inline"></span>
             </div>
             <ng-container *ngIf="!loading">
-                <div *ngIf="!imageInfo" class="no-info-div">
+                <div *ngIf="!imageInfo && overview" class="info-div overview">
+                    <h4 *ngIf="overview.title">{{ overview.title }}</h4>
+                    <p *ngIf="overview.description">
+                        {{ overview.description }}
+                    </p>
+                    <p
+                        class="overview-facts"
+                        *ngIf="
+                            overview.version ||
+                            overview.licenses ||
+                            overview.vendor
+                        ">
+                        <span *ngIf="overview.version"
+                            >{{ 'REPOSITORY.OVERVIEW_VERSION' | translate }}:
+                            {{ overview.version }}</span
+                        >
+                        <span *ngIf="overview.licenses"
+                            >{{ 'REPOSITORY.OVERVIEW_LICENSES' | translate }}:
+                            {{ overview.licenses }}</span
+                        >
+                        <span *ngIf="overview.vendor"
+                            >{{ 'REPOSITORY.OVERVIEW_VENDOR' | translate }}:
+                            {{ overview.vendor }}</span
+                        >
+                    </p>
+                    <p class="overview-links" *ngIf="overview.links.length">
+                        <a
+                            *ngFor="let link of overview.links"
+                            [href]="link.url"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            >{{
+                                'REPOSITORY.OVERVIEW_' + link.key.toUpperCase()
+                                    | translate
+                            }}</a
+                        >
+                    </p>
+                    <p class="overview-note">
+                        {{
+                            'REPOSITORY.OVERVIEW_FROM'
+                                | translate : { artifact: overview.from }
+                        }}
+                    </p>
+                </div>
+                <div *ngIf="!imageInfo && !overview" class="no-info-div">
                     <p>{{ 'REPOSITORY.NO_INFO' | translate }}</p>
                     <p></p>
                 </div>

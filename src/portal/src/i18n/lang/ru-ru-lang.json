@@ -2105,7 +2105,14 @@
     "ADDITIONAL_INFO": "Добавить Дополнительную Информацию",
     "REPO_NAME": "Репозиторий",
     "MARKDOWN": "Поддерживается оформление с помощью Markdown",
-    "LAST_MODIFIED": "Время Последнего Изменения"
+    "LAST_MODIFIED": "Время Последнего Изменения",
+    "OVERVIEW_VERSION": "Version",
+    "OVERVIEW_LICENSES": "Licenses",
+    "OVERVIEW_VENDOR": "Vendor",
+    "OVERVIEW_SOURCE": "Source code",
+    "OVERVIEW_DOCUMENTATION": "Documentation",
+    "OVERVIEW_URL": "Website",
+    "OVERVIEW_FROM": "No description has been written yet. This overview comes from the image annotations of {{artifact}}."
   },
   "SUMMARY": {
     "QUOTAS": "квоты",

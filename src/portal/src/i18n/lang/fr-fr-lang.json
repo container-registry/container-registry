@@ -856,7 +856,14 @@
         "ADDITIONAL_INFO": "Ajouter des informations additionnelles",
         "REPO_NAME": "Dépôt",
         "MARKDOWN": "La syntaxe Markdown est supportée",
-        "LAST_MODIFIED": "Dernière modification"
+        "LAST_MODIFIED": "Dernière modification",
+        "OVERVIEW_VERSION": "Version",
+        "OVERVIEW_LICENSES": "Licenses",
+        "OVERVIEW_VENDOR": "Vendor",
+        "OVERVIEW_SOURCE": "Source code",
+        "OVERVIEW_DOCUMENTATION": "Documentation",
+        "OVERVIEW_URL": "Website",
+        "OVERVIEW_FROM": "No description has been written yet. This overview comes from the image annotations of {{artifact}}."
     },
     "SUMMARY": {
         "QUOTAS": "Quotas",
