@@ -350,6 +350,24 @@ describe('ArtifactListTabComponent', () => {
         expect(el.textContent.trim()).toEqual('sha256:4875cda3');
     });
 
+    it('should keep the digest and its icons inside the artifact column', async () => {
+        comp.depth = 'sha256:index';
+        comp.artifactList = mockArtifacts;
+        fixture.detectChanges();
+        await fixture.whenStable();
+        const column: HTMLElement = fixture.nativeElement.querySelector(
+            'clr-dg-column.artifact-column'
+        );
+        const content: HTMLElement = fixture.nativeElement.querySelector(
+            'clr-dg-row clr-dg-cell .cell'
+        );
+        const rem = parseFloat(
+            getComputedStyle(document.documentElement).fontSize
+        );
+        expect(column.offsetWidth).toBeGreaterThanOrEqual(14 * rem);
+        expect(content.scrollWidth).toBeLessThanOrEqual(column.offsetWidth);
+    });
+
     it('should open copy digest modal', async () => {
         await fixture.whenStable();
         comp.selectedRow = [mockArtifacts[0]];
