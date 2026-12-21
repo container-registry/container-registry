@@ -188,7 +188,9 @@ describe('ArtifactVulnerabilitiesComponent', () => {
         fixture.detectChanges();
         const summary: HTMLElement =
             fixture.nativeElement.querySelector('.vul-summary');
-        expect(summary).toBeTruthy();
+        expect(summary.textContent).toContain('VULNERABILITY.SCANNED_AT');
+        expect(summary.textContent).toContain('VULNERABILITY.FIX_SUMMARY');
+        expect(summary.querySelectorAll('input').length).toEqual(3);
         expect(component.fixableCount).toEqual(2);
         expect(component.severityCounts).toEqual([
             { severity: 'low', count: 1 },
@@ -196,10 +198,35 @@ describe('ArtifactVulnerabilitiesComponent', () => {
         ]);
         component.toggleSeverity('high');
         expect(component.visibleResults.map(v => v.id)).toEqual(['123']);
+        fixture.detectChanges();
+        expect(
+            fixture.nativeElement.querySelectorAll('clr-dg-row').length
+        ).toEqual(1);
         component.toggleSeverity('high');
-        mockedVulnerabilities[0].fix_version = '';
+        const noFix = mockedVulnerabilities[0].id;
+        component.scanningResults = component.scanningResults.map(v =>
+            v.id === noFix ? { ...v, fix_version: '' } : v
+        );
         component.toggleOnlyFixable();
         expect(component.visibleResults.map(v => v.id)).toEqual(['456']);
-        mockedVulnerabilities[0].fix_version = '1.1.1';
+    });
+
+    it('should keep the summary for a clean scan and explain an empty filter', async () => {
+        fixture.detectChanges();
+        await fixture.whenStable();
+        component.toggleSeverity('high');
+        component.toggleSeverity('low');
+        fixture.detectChanges();
+        expect(
+            fixture.nativeElement.querySelector('clr-dg-placeholder')
+                .textContent
+        ).toContain('VULNERABILITY.NO_FILTER_MATCH');
+        component.scanningResults = [];
+        component.applyFilters();
+        fixture.detectChanges();
+        expect(
+            fixture.nativeElement.querySelector('.vul-summary')
+        ).toBeTruthy();
+        expect(fixture.nativeElement.querySelector('.vul-filters')).toBeFalsy();
     });
 });

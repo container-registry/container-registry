@@ -1167,7 +1167,8 @@
         "STOP_NOW": "Detener Scan Vulnerabilidad",
         "SCANNED_AT": "Scanned {{time}} by {{scanner}}",
         "FIX_SUMMARY": "{{fixable}} of {{total}} have a fix",
-        "ONLY_FIXABLE": "Has fix"
+        "ONLY_FIXABLE": "Has fix",
+        "NO_FILTER_MATCH": "No vulnerabilities match the selected filters."
     },
     "PUSH_IMAGE": {
         "TITLE": "Comando Push",

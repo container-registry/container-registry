@@ -10,13 +10,13 @@
     </div>
     <div
         class="col-lg-12 col-md-12 col-sm-12 col-xs-12 vul-summary"
-        *ngIf="scanningResults?.length">
+        *ngIf="hasReport">
         <span>{{
             'VULNERABILITY.SCANNED_AT'
                 | translate
                     : {
                           time: generatedAt | harborDatetime : 'short',
-                          scanner: scanner?.name + '@' + scanner?.version
+                          scanner: getScannerInfo(scanner)
                       }
         }}</span>
         <span class="font-weight-600">{{
@@ -24,7 +24,7 @@
                 | translate
                     : { fixable: fixableCount, total: scanningResults.length }
         }}</span>
-        <span class="vul-filters">
+        <span class="vul-filters" *ngIf="scanningResults?.length">
             <clr-checkbox-wrapper *ngFor="let item of severityCounts">
                 <input
                     type="checkbox"
@@ -119,9 +119,14 @@
                 'VULNERABILITY.GRID.IN_ALLOW_LIST' | translate
             }}</clr-dg-column>
             <clr-dg-placeholder>
-                <span *ngIf="hasScanned(); else elseBlock">{{
-                    'VULNERABILITY.STATE.OTHER_STATUS' | translate
+                <span *ngIf="scanningResults?.length; else noResults">{{
+                    'VULNERABILITY.NO_FILTER_MATCH' | translate
                 }}</span>
+                <ng-template #noResults>
+                    <span *ngIf="hasScanned(); else elseBlock">{{
+                        'VULNERABILITY.STATE.OTHER_STATUS' | translate
+                    }}</span>
+                </ng-template>
                 <ng-template #elseBlock>
                     {{ 'VULNERABILITY.CHART.TOOLTIPS_TITLE_ZERO' | translate }}
                 </ng-template>

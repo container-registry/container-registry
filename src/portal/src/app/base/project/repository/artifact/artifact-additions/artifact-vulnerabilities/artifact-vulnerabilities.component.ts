@@ -72,6 +72,7 @@ export class ArtifactVulnerabilitiesComponent implements OnInit, OnDestroy {
     scanningResults: VulnerabilityItem[] = [];
     visibleResults: VulnerabilityItem[] = [];
     generatedAt: string;
+    hasReport = false;
     severityCounts: Array<{ severity: string; count: number }> = [];
     hiddenSeverities = new Set<string>();
     onlyFixable: boolean = false;
@@ -196,6 +197,7 @@ export class ArtifactVulnerabilitiesComponent implements OnInit, OnDestroy {
                             this.generatedAt = (
                                 Object.values(this.scan_overview)[0] as any
                             ).generated_at;
+                            this.hasReport = true;
                             this.countSeverities();
                             this.applyFilters();
                         }
