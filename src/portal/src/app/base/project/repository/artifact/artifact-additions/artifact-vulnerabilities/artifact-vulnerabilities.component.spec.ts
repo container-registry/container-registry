@@ -12,7 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { ArtifactVulnerabilitiesComponent } from './artifact-vulnerabilities.component';
+import {
+    ArtifactVulnerabilitiesComponent,
+    describeCvss3Vector,
+} from './artifact-vulnerabilities.component';
 import { NO_ERRORS_SCHEMA } from '@angular/core';
 import { ClarityModule } from '@clr/angular';
 import { AdditionsService } from '../additions.service';
@@ -176,5 +179,39 @@ describe('ArtifactVulnerabilitiesComponent', () => {
         const scanBtn: HTMLButtonElement =
             fixture.nativeElement.querySelector('#scan-btn');
         expect(scanBtn.innerText).toContain('VULNERABILITY.SCAN_NOW');
+    });
+
+    it('should show one CVSS score and spell out the vector', () => {
+        const item: VulnerabilityItem = {
+            id: 'CVE-1',
+            severity: 'High',
+            status: 'fixed',
+            package: 'p',
+            version: '1',
+            fix_version: '2',
+            links: [],
+            vendor_attributes: {
+                CVSS: {
+                    bitnami: {},
+                    nvd: { V3Score: 9.8, V3Vector: 'CVSS:3.1/AV:N/AC:L' },
+                    redhat: { V3Score: 8.1, V3Vector: 'CVSS:3.1/AV:L' },
+                },
+            },
+        };
+        expect(component.cvssScore(item)).toEqual(9.8);
+        expect(component.cvssSources(item)).toEqual('nvd: 9.8, redhat: 8.1');
+        expect(component.cvssVector(item)).toEqual('CVSS:3.1/AV:N/AC:L');
+        item.preferred_cvss = { score_v3: 7.5, vector_v3: '' };
+        expect(component.cvssScore(item)).toEqual(7.5);
+        expect(
+            describeCvss3Vector('CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/X:Y')
+        ).toEqual([
+            'Attack vector: Network',
+            'Attack complexity: Low',
+            'Privileges required: None',
+            'User interaction: Required',
+            'Scope: Unchanged',
+            'Confidentiality: High',
+        ]);
     });
 });

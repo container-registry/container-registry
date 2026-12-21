@@ -1161,7 +1161,9 @@
         "REPORTED_BY": "GEMELDET VON {{scanner}}",
         "NO_SCANNER": "KEIN SCANNER",
         "TRIGGER_STOP_SUCCESS": "Alle Scans erfolgreich zum Anhalten aufgefordert!",
-        "STOP_NOW": "Stop Scan Vulnerability"
+        "STOP_NOW": "Stop Scan Vulnerability",
+        "CVSS3_VECTOR": "CVSS v3 vector",
+        "CVSS3_SOURCES": "CVSS v3 score by source"
     },
     "PUSH_IMAGE": {
         "TITLE": "Push Befehl",

@@ -1163,7 +1163,9 @@
         "REPORTED_BY": "结果由 {{scanner}} 提供",
         "NO_SCANNER": "无扫描器",
         "TRIGGER_STOP_SUCCESS": "停止扫描成功",
-        "STOP_NOW": "停止漏洞扫描"
+        "STOP_NOW": "停止漏洞扫描",
+        "CVSS3_VECTOR": "CVSS v3 vector",
+        "CVSS3_SOURCES": "CVSS v3 score by source"
     },
     "PUSH_IMAGE": {
         "TITLE": "推送命令",

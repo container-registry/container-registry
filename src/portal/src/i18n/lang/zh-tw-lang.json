@@ -1163,7 +1163,9 @@
         "REPORTED_BY": "{{scanner}} 回報",
         "NO_SCANNER": "沒有掃描器",
         "TRIGGER_STOP_SUCCESS": "已成功觸發停止掃描。",
-        "STOP_NOW": "停止弱點掃描"
+        "STOP_NOW": "停止弱點掃描",
+        "CVSS3_VECTOR": "CVSS v3 vector",
+        "CVSS3_SOURCES": "CVSS v3 score by source"
     },
     "PUSH_IMAGE": {
         "TITLE": "推送指令",
