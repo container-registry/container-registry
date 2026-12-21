@@ -267,4 +267,27 @@ describe('PullCommandComponent', () => {
 
         expect(pullCommand).toEqual('');
     });
+
+    it('should offer other clients, oras and cosign verify by digest', async () => {
+        component.registryUrl = 'reg.example.com';
+        component.projectName = 'demo';
+        component.repoName = 'nginx';
+        component.artifact = { type: ArtifactType.IMAGE, digest: 'sha256:abc' };
+        const ref = 'reg.example.com/demo/nginx@sha256:abc';
+        expect(component.getMoreCommandsByDigest(component.artifact)).toEqual([
+            `docker pull ${ref}`,
+            `podman pull ${ref}`,
+            `nerdctl pull ${ref}`,
+            `crictl pull ${ref}`,
+            `oras pull ${ref}`,
+            `cosign verify --key cosign.pub ${ref}`,
+        ]);
+        fixture.detectChanges();
+        await fixture.whenStable();
+        fixture.nativeElement.querySelector('.more-commands').click();
+        fixture.detectChanges();
+        const items = fixture.nativeElement.querySelectorAll('.command-item');
+        expect(items.length).toEqual(6);
+        expect(items[5].textContent.trim()).toEqual('cosign verify');
+    });
 });

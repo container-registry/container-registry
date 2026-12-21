@@ -104,6 +104,23 @@ export class PullCommandComponent {
         );
     }
 
+    // the other ways to fetch or check an image by digest, one per menu entry
+    getMoreCommandsByDigest(artifact: Artifact): string[] {
+        const ref = `${
+            this.registryUrl ? this.registryUrl : location.hostname
+        }/${this.projectName}/${this.repoName}@${artifact.digest}`;
+        return [
+            ...[
+                Clients.DOCKER,
+                Clients.PODMAN,
+                Clients.NERDCTL,
+                Clients.CRI_O,
+            ].map(client => `${client} pull ${ref}`),
+            `oras pull ${ref}`,
+            `cosign verify --key cosign.pub ${ref}`,
+        ];
+    }
+
     getPullCommandForCNAB(artifact: Artifact): string {
         return getPullCommandByDigest(
             artifact.type,
