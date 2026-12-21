@@ -1109,7 +1109,8 @@
         "DOWNLOAD": "Download SBOM",
         "Details": "SBOM details",
         "STOP": "Stop Generate SBOM",
-        "TRIGGER_STOP_SUCCESS": "Trigger stopping SBOM generation successfully"
+        "TRIGGER_STOP_SUCCESS": "Trigger stopping SBOM generation successfully",
+        "EXPORT_CSV": "Export CSV"
     },
     "VULNERABILITY": {
         "STATE": {

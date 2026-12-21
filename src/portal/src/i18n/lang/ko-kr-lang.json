@@ -1109,7 +1109,8 @@
         "DOWNLOAD": "SBOM 다운로드",
         "Details": "SBOM 상세 정보",
         "STOP": "SBOM 생성 중지",
-        "TRIGGER_STOP_SUCCESS": "SBOM 생성 중지를 성공적으로 요청했습니다"
+        "TRIGGER_STOP_SUCCESS": "SBOM 생성 중지를 성공적으로 요청했습니다",
+        "EXPORT_CSV": "Export CSV"
     },
     "VULNERABILITY": {
         "STATE": {
