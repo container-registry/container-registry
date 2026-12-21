@@ -259,6 +259,10 @@ func refreshInterval(header string) int {
 		return defaultRefreshInterval
 	}
 	seconds, err := strconv.ParseInt(header, 10, 64)
+	// A positive value beyond int64 is still above the cap.
+	if ne, ok := err.(*strconv.NumError); ok && ne.Err == strconv.ErrRange && seconds > 0 {
+		return maxRefreshInterval
+	}
 	if err != nil || seconds <= 0 {
 		if err == nil {
 			err = fmt.Errorf("non-positive value %d", seconds)

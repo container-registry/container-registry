@@ -111,6 +111,8 @@ func TestRefreshInterval(t *testing.T) {
 		{name: "adapter backoff", header: "300", want: 300},
 		{name: "at cap", header: "1800", want: maxRefreshInterval},
 		{name: "above cap", header: "1801", want: maxRefreshInterval},
+		{name: "beyond int64", header: "99999999999999999999", want: maxRefreshInterval},
+		{name: "negative beyond int64", header: "-99999999999999999999", want: defaultRefreshInterval},
 		{name: "malformed", header: "soon", want: defaultRefreshInterval},
 		{name: "zero", header: "0", want: defaultRefreshInterval},
 		{name: "negative", header: "-5", want: defaultRefreshInterval},
