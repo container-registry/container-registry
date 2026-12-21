@@ -432,16 +432,19 @@ func (suite *DaoTestSuite) TestListRoles() {
 	}
 }
 
+func (suite *DaoTestSuite) TestListTimeRangeWithOffset() {
+	built, err := q.Build("creation_time=[2020-01-01 15:04:05+05:30~2099-01-01 15:04:05+05:30]", "", 1, 10)
+	suite.Require().Nil(err)
+	_, err = suite.dao.List(orm.Context(), built)
+	suite.Nil(err)
+}
+
 // A query operand the column cannot take must be reported as a bad request
 // rather than letting the Postgres syntax error surface as a 500.
 func (suite *DaoTestSuite) TestListInvalidFilterValue() {
 	for _, query := range []string{
 		"creation_time=[a~b]",
 		"creation_time=[2020~abc]",
-		// "+" is decoded as a space by the query parser, so this reaches the
-		// column as "2020-01-01 15:04:05 05:30", which Postgres cannot read
-		// either -- it was a 500 before this change rather than a working query
-		"creation_time=[2020-01-01 15:04:05+05:30~2021-01-01 15:04:05+05:30]",
 		"creation_time=abc",
 		"creation_time={a b}",
 		"project_id=[a~b]",
