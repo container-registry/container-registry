@@ -111,3 +111,9 @@ func ListRegisteredAdapterTypes() []string {
 func ListRegisteredAdapterInfos() map[string]*model.AdapterPattern {
 	return adapterInfoMap
 }
+
+// IsProxyOnly reports whether registries of registryType only back proxy cache projects.
+func IsProxyOnly(registryType string) bool {
+	pattern, ok := adapterInfoMap[registryType]
+	return ok && pattern.ProxyOnly
+}

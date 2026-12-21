@@ -355,7 +355,7 @@ func (r *registryAPI) ListRegistryProviderInfos(ctx context.Context, _ operation
 		if !feature.RegistryTypeEnabled(ctx, key) {
 			continue
 		}
-		item := models.RegistryProviderInfo{SupportedPreview: info.SupportedPreview}
+		item := models.RegistryProviderInfo{SupportedPreview: info.SupportedPreview, ProxyOnly: info.ProxyOnly}
 		if info.CredentialPattern != nil {
 			item.CredentialPattern = &models.RegistryProviderCredentialPattern{
 				AccessKeyData:    info.CredentialPattern.AccessKeyData,

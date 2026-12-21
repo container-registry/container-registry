@@ -106,6 +106,21 @@ func (r *replicationTestSuite) TestCreatePolicySourceOnlyDestination() {
 	r.repMgr.AssertNotCalled(r.T(), "Create", mock.Anything, mock.Anything)
 }
 
+func (r *replicationTestSuite) TestCreatePolicyProxyOnlyRegistry() {
+	r.regMgr.On("Get", mock.Anything, int64(0)).Return(&model.Registry{ID: 0, Type: model.RegistryTypeHarbor}, nil)
+	r.regMgr.On("Get", mock.Anything, int64(3)).Return(&model.Registry{ID: 3, Name: "pkg", Type: typeProxyOnly}, nil)
+	for name, p := range map[string]*repmodel.Policy{
+		"pull": {Name: "pull", SrcRegistry: &model.Registry{ID: 3}, DestRegistry: &model.Registry{ID: 0}, Enabled: true},
+		"push": {Name: "push", SrcRegistry: &model.Registry{ID: 0}, DestRegistry: &model.Registry{ID: 3}, Enabled: true},
+	} {
+		_, err := r.ctl.CreatePolicy(context.TODO(), p)
+		r.Require().NotNil(err, name)
+		r.True(errors.IsErr(err, errors.BadRequestCode), name)
+		r.Contains(err.Error(), "only backs proxy cache projects", name)
+	}
+	r.repMgr.AssertNotCalled(r.T(), "Create", mock.Anything, mock.Anything)
+}
+
 func (r *replicationTestSuite) TestUpdatePolicy() {
 	mock.OnAnything(r.regMgr, "Get").Return(&model.Registry{
 		ID: 1,
