@@ -24,6 +24,44 @@ enum Types {
     SIZE = 'size',
     PUSH_TIME = 'push_time',
     PULL_TIME = 'pull_time',
+    CONFIG = 'config',
+}
+
+const CONFIG_ORDER = [
+    'User',
+    'WorkingDir',
+    'Entrypoint',
+    'Cmd',
+    'Env',
+    'ExposedPorts',
+    'Volumes',
+    'StopSignal',
+    'Labels',
+];
+
+// Turns an OCI image config into one readable row per field.
+export function configRows(
+    config: { [key: string]: any } = {}
+): Array<{ key: string; value: string }> {
+    const rank = (key: string) =>
+        CONFIG_ORDER.includes(key) ? CONFIG_ORDER.indexOf(key) : 99;
+    return Object.keys(config)
+        .filter(key => config[key] !== null && config[key] !== '')
+        .sort((a, b) => rank(a) - rank(b))
+        .map(key => {
+            const value = config[key];
+            if (Array.isArray(value)) {
+                const sep = key === 'Env' ? '\n' : ' ';
+                return { key, value: value.join(sep) };
+            }
+            if (typeof value === 'object') {
+                const lines = Object.keys(value).map(k =>
+                    key === 'Labels' ? `${k}=${value[k]}` : k
+                );
+                return { key, value: lines.join('\n') };
+            }
+            return { key, value: `${value}` };
+        });
 }
 
 @Component({
@@ -34,6 +72,7 @@ enum Types {
 export class ArtifactCommonPropertiesComponent implements OnChanges {
     @Input() artifactDetails: Artifact;
     commonProperties: { [key: string]: any } = {};
+    configProperties: Array<{ key: string; value: string }> = [];
 
     constructor() {}
 
@@ -47,6 +86,17 @@ export class ArtifactCommonPropertiesComponent implements OnChanges {
                 );
                 for (let name in this.commonProperties) {
                     if (this.commonProperties.hasOwnProperty(name)) {
+                        if (
+                            name === Types.CONFIG &&
+                            this.commonProperties[name] &&
+                            typeof this.commonProperties[name] === 'object'
+                        ) {
+                            this.configProperties = configRows(
+                                this.commonProperties[name]
+                            );
+                            delete this.commonProperties[name];
+                            continue;
+                        }
                         if (typeof this.commonProperties[name] === 'object') {
                             if (this.commonProperties[name] === null) {
                                 this.commonProperties[name] = '';
