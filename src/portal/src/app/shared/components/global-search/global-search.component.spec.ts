@@ -83,6 +83,27 @@ describe('GlobalSearchComponent', () => {
     it('should create', () => {
         expect(component).toBeTruthy();
     });
+    it('should focus the search box on Ctrl+K or Cmd+K only', () => {
+        const input: HTMLInputElement =
+            fixture.nativeElement.querySelector('#search_input');
+        document.dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'j', ctrlKey: true })
+        );
+        expect(document.activeElement).not.toBe(input);
+        const event = new KeyboardEvent('keydown', {
+            key: 'k',
+            metaKey: true,
+            cancelable: true,
+        });
+        document.dispatchEvent(event);
+        expect(document.activeElement).toBe(input);
+        expect(event.defaultPrevented).toBeTrue();
+        expect(
+            fixture.nativeElement.querySelector('.search-shortcut')
+        ).toBeTruthy();
+        input.blur();
+    });
+
     it('should trigger search', fakeAsync(async () => {
         const service: SearchTriggerService = TestBed.get(SearchTriggerService);
         const spy: jasmine.Spy = spyOn(

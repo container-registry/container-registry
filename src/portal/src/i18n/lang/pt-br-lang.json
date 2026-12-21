@@ -149,7 +149,8 @@
         "LOGOUT": "Sair"
     },
     "GLOBAL_SEARCH": {
-        "PLACEHOLDER": "Busca {{param}}..."
+        "PLACEHOLDER": "Busca {{param}}...",
+        "SHORTCUT": "Press Ctrl+K (Cmd+K on Mac) to search from any page"
     },
     "TOP_NAV": {
         "DATETIME_RENDERING_DEFAULT": "Padrão"
