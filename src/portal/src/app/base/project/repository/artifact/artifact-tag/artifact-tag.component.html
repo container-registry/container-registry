@@ -8,7 +8,7 @@
         <div class="action-bar">
             <div>
                 <button
-                    *ngIf="!isProxyCacheProject"
+                    *ngIf="!isProxyCacheProject && !isAnonymous"
                     id="new-tag"
                     type="button"
                     [disabled]="!hasCreateTagPermission"
@@ -19,6 +19,7 @@
                     }}
                 </button>
                 <button
+                    *ngIf="!isAnonymous"
                     id="delete-tag"
                     type="button"
                     class="btn btn-secondary"

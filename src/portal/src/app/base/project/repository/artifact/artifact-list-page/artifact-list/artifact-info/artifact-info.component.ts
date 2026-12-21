@@ -11,6 +11,7 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+import { SessionService } from 'src/app/shared/services/session.service';
 import { Component, OnInit, ViewChild } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { TranslateService } from '@ngx-translate/core';
@@ -49,7 +50,13 @@ export class ArtifactInfoComponent implements OnInit {
     @ViewChild('confirmationDialog')
     confirmationDlg: ConfirmationDialogComponent;
 
+    // write actions are hidden, not just disabled, for visitors browsing public projects without login
+    get isAnonymous(): boolean {
+        return !this.session.getCurrentUser();
+    }
+
     constructor(
+        private session: SessionService,
         private errorHandler: ErrorHandler,
         private repositoryService: RepositoryService,
         private translate: TranslateService,

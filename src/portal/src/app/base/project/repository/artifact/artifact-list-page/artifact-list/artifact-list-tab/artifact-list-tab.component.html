@@ -15,6 +15,7 @@
             <clr-dg-action-bar class="action-bar">
                 <div>
                     <button
+                        *ngIf="!isAnonymous"
                         id="scan-btn"
                         [clrLoading]="scanBtnState"
                         type="button"
@@ -34,6 +35,7 @@
                         <span>{{ 'VULNERABILITY.SCAN_NOW' | translate }}</span>
                     </button>
                     <button
+                        *ngIf="!isAnonymous"
                         id="generate-sbom-btn"
                         [clrLoading]="generateSbomBtnState"
                         type="button"
@@ -52,7 +54,9 @@
                         <span>{{ 'SBOM.GENERATE' | translate }}</span>
                     </button>
 
-                    <clr-dropdown class="btn btn-link" *ngIf="!depth">
+                    <clr-dropdown
+                        class="btn btn-link"
+                        *ngIf="!depth && !isAnonymous">
                         <span
                             clrDropdownTrigger
                             id="artifact-list-action"

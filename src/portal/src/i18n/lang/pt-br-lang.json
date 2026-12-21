@@ -857,7 +857,8 @@
         "ACTION": "AÇÃO",
         "ADDITIONAL_INFO": "Adicionar informação adicional",
         "MARKDOWN": "Estilização com Markdown suportada",
-        "LAST_MODIFIED": "Data da última alteração"
+        "LAST_MODIFIED": "Data da última alteração",
+        "NO_INFO_READONLY": "No description for this repository."
     },
     "SUMMARY": {
         "QUOTAS": "cotas",

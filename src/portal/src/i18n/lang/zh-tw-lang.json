@@ -855,7 +855,8 @@
         "ADDITIONAL_INFO": "新增資訊",
         "REPO_NAME": "映像檔儲存庫",
         "MARKDOWN": "支援使用 Markdown 進行樣式設定",
-        "LAST_MODIFIED": "最後修改時間"
+        "LAST_MODIFIED": "最後修改時間",
+        "NO_INFO_READONLY": "No description for this repository."
     },
     "SUMMARY": {
         "QUOTAS": "配額",

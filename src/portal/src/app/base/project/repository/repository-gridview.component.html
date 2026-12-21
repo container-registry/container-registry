@@ -78,6 +78,7 @@
                 [(clrDgSelected)]="selectedRow">
                 <clr-dg-action-bar>
                     <button
+                        *ngIf="hasSignedIn"
                         type="button"
                         class="btn btn-secondary"
                         (click)="deleteRepos(selectedRow)"

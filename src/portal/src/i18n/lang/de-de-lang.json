@@ -854,7 +854,8 @@
         "ADDITIONAL_INFO": "Zusätzliche Informationen hinzufügen",
         "REPO_NAME": "Repository",
         "MARKDOWN": "Markdown wird unterstützt",
-        "LAST_MODIFIED": "Geändert am"
+        "LAST_MODIFIED": "Geändert am",
+        "NO_INFO_READONLY": "No description for this repository."
     },
     "SUMMARY": {
         "QUOTAS": "Beschränkungen",

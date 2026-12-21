@@ -11,6 +11,7 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+import { SessionService } from 'src/app/shared/services/session.service';
 import { Component, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { forkJoin, Observable, of, Subscription } from 'rxjs';
 import { catchError, finalize, map, skip } from 'rxjs/operators';
@@ -232,7 +233,13 @@ export class ArtifactListTabComponent implements OnInit, OnDestroy {
     private queryParamSub: Subscription;
     @ViewChild('datagrid')
     datagrid;
+    // write actions are hidden, not just disabled, for visitors browsing public projects without login
+    get isAnonymous(): boolean {
+        return !this.session.getCurrentUser();
+    }
+
     constructor(
+        private session: SessionService,
         private errorHandlerService: ErrorHandler,
         private artifactService: ArtifactService,
         private newArtifactService: NewArtifactService,

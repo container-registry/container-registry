@@ -1,6 +1,6 @@
 <section id="info" role="tabpanel" aria-labelledby="repo-info">
     <form #repoInfoForm="ngForm">
-        <div id="info-edit-button">
+        <div id="info-edit-button" *ngIf="!isAnonymous">
             <button
                 class="btn"
                 [disabled]="editing || !hasEditPermission || onSaving"
@@ -25,7 +25,14 @@
             </div>
             <ng-container *ngIf="!loading">
                 <div *ngIf="!imageInfo" class="no-info-div">
-                    <p>{{ 'REPOSITORY.NO_INFO' | translate }}</p>
+                    <p>
+                        {{
+                            (isAnonymous
+                                ? 'REPOSITORY.NO_INFO_READONLY'
+                                : 'REPOSITORY.NO_INFO'
+                            ) | translate
+                        }}
+                    </p>
                     <p></p>
                 </div>
 
