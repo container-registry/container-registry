@@ -788,7 +788,7 @@ Kubernetes: `>=1.28.0-0`
 | Repository | Name | Version |
 |------------|------|---------|
 | oci://8gears.container-registry.com/8gcr/charts | harbor-scanner-trivy | 1.1.4 |
-| oci://ghcr.io/valkey-io/valkey-helm | valkey | 0.12.1 |
+| oci://ghcr.io/valkey-io/valkey-helm | valkey | 1.1.0 |
 | oci://registry-1.docker.io/cloudpirates | postgresql(postgres) | 0.22.1 |
 
 ## Values
@@ -1212,10 +1212,11 @@ Kubernetes: `>=1.28.0-0`
 | trivy.vulnType | string | `"os,library"` | Vulnerability types to scan (os,library) |
 | valkey.architecture | string | `"standalone"` | Valkey architecture: standalone or replication |
 | valkey.auth | object | `{"enabled":false,"password":""}` | Valkey authentication settings |
-| valkey.dataStorage | object | `{"enabled":false}` | Valkey persistence configuration |
+| valkey.deploymentStrategy | string | `"RollingUpdate"` | Valkey Deployment update strategy. RollingUpdate starts the new pod before the old one stops, as earlier chart versions did. With `persistence.enabled` both pods use one volume for a moment, and the new pod waits if it lands on another node; `Recreate` avoids that at the cost of a short Redis outage on each upgrade (see Troubleshooting in the README before switching an existing release). |
 | valkey.enabled | bool | `true` | Enable Valkey subchart |
 | valkey.fullnameOverride | string | `"valkey"` |  |
 | valkey.initResources | object | `{"limits":{"memory":"64Mi"},"requests":{"cpu":"10m","memory":"32Mi"}}` | Resources for the valkey init container (subchart passthrough) |
+| valkey.persistence | object | `{"enabled":false}` | Valkey persistence configuration. Redis data is disposable, so it lives on an emptyDir by default. |
 | valkey.podSecurityContext.fsGroup | int | `1000` |  |
 | valkey.podSecurityContext.runAsGroup | int | `1000` |  |
 | valkey.podSecurityContext.runAsUser | int | `1000` |  |
