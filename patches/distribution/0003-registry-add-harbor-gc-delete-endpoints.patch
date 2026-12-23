@@ -24,22 +24,26 @@ redis cache, repository scoped lookups read that global entry, so a
 re-push of the deleted content uploads the blob again instead of being
 answered from a stale cache entry.
 
+The registry bypasses the redis cache in read-only mode, but the delete
+routes still evict from it. Otherwise entries of blobs deleted in that
+mode would be served again once the registry is writable.
+
 Signed-off-by: Vadim Bauer <vb@container-registry.com>
 Upstream: none, Harbor specific
 Signed-off-by: Vadim Bauer <vb@container-registry.com>
 ---
- registry/handlers/app.go         |   6 +
- registry/handlers/harbor.go      | 145 ++++++++++++++++++
- registry/handlers/harbor_test.go | 253 +++++++++++++++++++++++++++++++
- 3 files changed, 404 insertions(+)
+ registry/handlers/app.go         |   9 +-
+ registry/handlers/harbor.go      | 145 ++++++++++++++++
+ registry/handlers/harbor_test.go | 289 +++++++++++++++++++++++++++++++
+ 3 files changed, 442 insertions(+), 1 deletion(-)
  create mode 100644 registry/handlers/harbor.go
  create mode 100644 registry/handlers/harbor_test.go
 
 diff --git a/registry/handlers/app.go b/registry/handlers/app.go
-index a647fd4..34e328b 100644
+index 10253b3a..6ff9bda7 100644
 --- a/registry/handlers/app.go
 +++ b/registry/handlers/app.go
-@@ -33,6 +33,7 @@ import (
+@@ -32,6 +32,7 @@ import (
  	repositorymiddleware "github.com/distribution/distribution/v3/registry/middleware/repository"
  	"github.com/distribution/distribution/v3/registry/proxy"
  	"github.com/distribution/distribution/v3/registry/storage"
@@ -47,7 +51,7 @@ index a647fd4..34e328b 100644
  	memorycache "github.com/distribution/distribution/v3/registry/storage/cache/memory"
  	rediscache "github.com/distribution/distribution/v3/registry/storage/cache/redis"
  	storagedriver "github.com/distribution/distribution/v3/registry/storage/driver"
-@@ -285,6 +286,7 @@ func NewApp(ctx context.Context, config *configuration.Configuration) *App {
+@@ -288,6 +289,7 @@ func NewApp(ctx context.Context, config *configuration.Configuration) *App {
  	}
  
  	// configure storage caches
@@ -55,24 +59,33 @@ index a647fd4..34e328b 100644
  	if cc, ok := config.Storage["cache"]; ok {
  		v, ok := cc["blobdescriptor"]
  		if !ok {
-@@ -301,6 +303,7 @@ func NewApp(ctx context.Context, config *configuration.Configuration) *App {
+@@ -303,13 +305,15 @@ func NewApp(ctx context.Context, config *configuration.Configuration) *App {
+ 			if _, ok := cc["blobdescriptorsize"]; ok {
  				dcontext.GetLogger(app).Warnf("blobdescriptorsize parameter is not supported with redis cache")
  			}
- 			cacheProvider := rediscache.NewRedisBlobDescriptorCacheProvider(app.redis)
++			cacheProvider := rediscache.NewRedisBlobDescriptorCacheProvider(app.redis)
++			// Harbor GC deletes run in read-only mode too and must still evict entries.
 +			blobCache = cacheProvider
- 			localOptions := append(options, storage.BlobDescriptorCacheProvider(cacheProvider))
- 			app.registry, err = storage.NewRegistry(app, app.driver, localOptions...)
- 			if err != nil {
-@@ -319,6 +322,7 @@ func NewApp(ctx context.Context, config *configuration.Configuration) *App {
+ 			// Reads during GC must not repopulate entries between cache
+ 			// invalidation and removal of the corresponding storage links.
+ 			if app.readOnly {
+ 				dcontext.GetLogger(app).Info("redis blob descriptor cache disabled in read-only mode")
+ 				break
+ 			}
+-			cacheProvider := rediscache.NewRedisBlobDescriptorCacheProvider(app.redis)
+ 			options = append(options, storage.BlobDescriptorCacheProvider(cacheProvider))
+ 			dcontext.GetLogger(app).Infof("using redis blob descriptor cache")
+ 		case "inmemory":
+@@ -324,6 +328,7 @@ func NewApp(ctx context.Context, config *configuration.Configuration) *App {
  			}
  
  			cacheProvider := memorycache.NewInMemoryBlobDescriptorCacheProvider(blobDescriptorSize)
 +			blobCache = cacheProvider
- 			localOptions := append(options, storage.BlobDescriptorCacheProvider(cacheProvider))
- 			app.registry, err = storage.NewRegistry(app, app.driver, localOptions...)
- 			if err != nil {
-@@ -340,6 +344,8 @@ func NewApp(ctx context.Context, config *configuration.Configuration) *App {
- 		}
+ 			options = append(options, storage.BlobDescriptorCacheProvider(cacheProvider))
+ 			dcontext.GetLogger(app).Infof("using inmemory blob descriptor cache")
+ 		default:
+@@ -338,6 +343,8 @@ func NewApp(ctx context.Context, config *configuration.Configuration) *App {
+ 		panic("could not create registry: " + err.Error())
  	}
  
 +	app.registerHarborRoutes(harborSecretFromEnv(), blobCache)
@@ -82,7 +95,7 @@ index a647fd4..34e328b 100644
  		panic(err)
 diff --git a/registry/handlers/harbor.go b/registry/handlers/harbor.go
 new file mode 100644
-index 0000000..c6e3f9a
+index 00000000..c6e3f9a5
 --- /dev/null
 +++ b/registry/handlers/harbor.go
 @@ -0,0 +1,145 @@
@@ -233,10 +246,10 @@ index 0000000..c6e3f9a
 +}
 diff --git a/registry/handlers/harbor_test.go b/registry/handlers/harbor_test.go
 new file mode 100644
-index 0000000..ee5e60f
+index 00000000..a8cbbbfa
 --- /dev/null
 +++ b/registry/handlers/harbor_test.go
-@@ -0,0 +1,253 @@
+@@ -0,0 +1,289 @@
 +package handlers
 +
 +import (
@@ -258,6 +271,7 @@ index 0000000..ee5e60f
 +	"github.com/distribution/distribution/v3/registry/storage/driver/inmemory"
 +	"github.com/distribution/reference"
 +	"github.com/opencontainers/go-digest"
++	v1 "github.com/opencontainers/image-spec/specs-go/v1"
 +	"github.com/redis/go-redis/v9"
 +)
 +
@@ -488,5 +502,40 @@ index 0000000..ee5e60f
 +
 +	if code := f.do(t, http.MethodDelete, "/api/registry/blob/"+dgst.String(), testHarborSecret); code != http.StatusInternalServerError {
 +		t.Fatalf("got %d, want 500 so GC retries instead of dropping its record", code)
++	}
++}
++
++func TestHarborDeleteBlobEvictsRedisEntryInReadOnlyMode(t *testing.T) {
++	t.Setenv(harborSecretEnv, testHarborSecret)
++	ctx := context.Background()
++	server := miniredis.RunT(t)
++	config := &configuration.Configuration{
++		Storage: configuration.Storage{
++			"inmemory":    nil,
++			"cache":       configuration.Parameters{"blobdescriptor": "redis"},
++			"maintenance": configuration.Parameters{"readonly": map[any]any{"enabled": true}},
++		},
++	}
++	config.Redis.Options.Addrs = []string{server.Addr()}
++	app := NewApp(ctx, config)
++
++	content := []byte("layer")
++	dgst := digest.FromBytes(content)
++	if err := app.driver.PutContent(ctx, blobDataPath(dgst)+"/data", content); err != nil {
++		t.Fatal(err)
++	}
++	blobCache := rediscache.NewRedisBlobDescriptorCacheProvider(app.redis)
++	desc := v1.Descriptor{Digest: dgst, Size: int64(len(content)), MediaType: "application/octet-stream"}
++	if err := blobCache.SetDescriptor(ctx, dgst, desc); err != nil {
++		t.Fatal(err)
++	}
++
++	f := &harborFixture{server: httptest.NewServer(app)}
++	t.Cleanup(f.server.Close)
++	if code := f.do(t, http.MethodDelete, "/api/registry/blob/"+dgst.String(), testHarborSecret); code != http.StatusOK {
++		t.Fatalf("delete blob: got status %d", code)
++	}
++	if _, err := blobCache.Stat(ctx, dgst); !errors.Is(err, distribution.ErrBlobUnknown) {
++		t.Fatalf("cache entry survived the delete: %v", err)
 +	}
 +}
