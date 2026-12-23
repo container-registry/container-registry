@@ -1295,7 +1295,7 @@ Use your own replica count in the last command. For any other version, look at
 the core log for the statement that failed before you change the version.
 
 To avoid this, give Helm enough time as well. `helm upgrade` with
-`--rollback-on-failure` or `--atomic` rolls back after five minutes by
+`--rollback-on-failure` (`--atomic` in Helm 3) rolls back after five minutes by
 default, which also stops core during a longer migration. Pass a larger
 `--timeout`, for example `--timeout 1h`.
 
