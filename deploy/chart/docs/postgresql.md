@@ -80,11 +80,15 @@ Check yours with
    ```
 
 2. Uninstall the old chart and wait until its database pod is gone. The
-   database PVC and `harbor-registry` stay. `helm uninstall` returns while
-   PostgreSQL is still shutting down, and two servers on one data directory can
-   corrupt it:
+   database PVC stays. The `harbor-registry` PVC stays only when
+   `persistence.resourcePolicy` is `keep`, the default. `helm uninstall`
+   returns while PostgreSQL is still shutting down, and two servers on one data
+   directory can corrupt it:
 
    ```sh
+   # must print "keep"
+   kubectl -n harbor get pvc harbor-registry -o jsonpath='{.metadata.annotations.helm\.sh/resource-policy}'
+
    helm uninstall harbor -n harbor
    kubectl -n harbor wait --for=delete pod/harbor-database-0 --timeout=5m
    ```
