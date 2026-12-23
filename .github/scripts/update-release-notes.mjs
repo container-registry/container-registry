@@ -320,8 +320,9 @@ function commercialNotes(tag, tmp, token) {
 function render(ctx) {
   const { tag, chartMode, registry, repo, branch } = ctx;
   const parts = [];
-  if (ctx.summary) {
-    parts.push(`${ctx.summary}\n`);
+  const appVersion = chartMode ? chartField(ctx.chartYaml, 'appVersion') : '';
+  if (appVersion) {
+    parts.push(lines(`Installs Harbor [${appVersion}](https://github.com/${repo}/releases/tag/${appVersion}) by default (chart \`appVersion\`).`, ''));
   }
   if (ctx.declared) {
     // The branch inventory once listed here carried commit subjects, which
@@ -352,13 +353,11 @@ function render(ctx) {
         '',
       ));
     }
-    parts.push(lines('---', ''));
+    if (!chartMode) {
+      parts.push(lines('---', ''));
+    }
   }
   if (chartMode) {
-    const appVersion = chartField(ctx.chartYaml, 'appVersion');
-    if (appVersion) {
-      parts.push(lines(`Default Harbor image tags follow the chart appVersion: \`${appVersion}\`.`));
-    }
     return parts.join('');
   }
   parts.push(lines(
@@ -417,7 +416,7 @@ async function main() {
     node('extract-changelog-release.mjs', file('CHANGELOG.md'), version, file('release-source.md'));
     writeFileSync(file('generated-notes.md'), await generatedNotes(tag, version, chartMode, previewPr, repo));
     node('format-release-notes.mjs', file('release-source.md'), file('generated-notes.md'), file('formatted-notes.md'), file('contributors.md'));
-    node('extract-pr-summary.mjs', file('formatted-notes.md'), repo, file('summary.md'));
+    node('release-notes.mjs', 'inline', file('formatted-notes.md'), repo, 'container-registry/harbor-next');
 
     const branch = await releaseBranch(tag, chartMode, previewPr, repo);
     if (!branch) {
@@ -434,7 +433,6 @@ async function main() {
       declared,
       commercial,
       chartYaml,
-      summary: optional('summary.md'),
       formatted: read(file('formatted-notes.md')),
       contributors: optional('contributors.md'),
       chartName: chartField(chartYaml, 'name') || 'harbor',
