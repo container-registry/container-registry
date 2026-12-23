@@ -57,7 +57,7 @@ What it cannot do: move data (database contents, images), create Kubernetes
 Secrets, carry over inline component secret strings, or make an in-place
 `helm upgrade` possible. Always read the report and run `helm template` with
 the output before installing — the script's golden tests
-(`task test:migrate`) do exactly that with three fixtures:
+(`task helm:migrate:test`) do exactly that with three fixtures:
 [`tests/migrate/values-2x.yaml`](../tests/migrate/values-2x.yaml) (the worked
 example below),
 [`tests/migrate/values-defaults-2x.yaml`](../tests/migrate/values-defaults-2x.yaml),

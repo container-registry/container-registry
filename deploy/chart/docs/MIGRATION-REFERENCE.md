@@ -220,7 +220,7 @@ Jobservice config moved into a verbatim `config.yml` passthrough
 | `database.external.sslmode` | `database.sslmode` | |
 | `database.maxOpenConns` | same | Default lowered to `100`. New: `database.minConns` (pgxpool idle floor, default 2, set `0` for no warm floor), `connMaxIdleTime`, `connMaxLifetime` |
 | `database.maxIdleConns` | *removed* | The pgxpool pool has no max-idle cap; use `database.minConns` instead. The old env was ignored and logged a deprecation warning |
-| `database.podAnnotations` / `podLabels` | `postgresql.podAnnotations` / `podLabels` | Only with `postgresql.enabled: true` |
+| `database.podAnnotations` / `podLabels` | `postgresql.podAnnotations` / `podLabels` | Not converted. Set them yourself when `postgresql.enabled` is `true` |
 | — | `database.existingTlsSecret`, `database.clientCertEnabled` | New: `verify-ca`/`verify-full` with a private CA, optional mTLS |
 
 ### Redis / Valkey
