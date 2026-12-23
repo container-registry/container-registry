@@ -202,7 +202,7 @@ Each Harbor component (core, portal, registry, jobservice, exporter) supports:
 | `<component>.secret` | Sensitive config (becomes Secret env vars) |
 | `<component>.extraEnv` | Additional env vars with `valueFrom` support |
 | `<component>.lifecycle` | Container `preStop`/`postStart` hook spec — see [Lifecycle hooks](#lifecycle-hooks-prestop-drain) |
-| `<component>.probes` | Full K8s probe specs (`startup`/`liveness`/`readiness`), rendered verbatim. Defaults: 2s-period startupProbe (ready as soon as the endpoint responds, no fixed initialDelay), 5s readiness, 10s liveness. Set a probe to `null` to omit it |
+| `<component>.probes` | Full K8s probe specs (`startup`/`liveness`/`readiness`), rendered verbatim. Defaults: 2s-period startupProbe (ready as soon as the endpoint responds, no fixed initialDelay; core gets 1h for database migrations), 5s readiness, 10s liveness. Set a probe to `null` to omit it |
 | `<component>.hostAliases` | `/etc/hosts` entries (list of `{ip, hostnames}`) for private DNS targets |
 | `<component>.pdb.enabled` | Enable PodDisruptionBudget |
 | `<component>.pdb.minAvailable` | Minimum available pods during disruption |
@@ -841,7 +841,7 @@ Kubernetes: `>=1.28.0-0`
 | core.podAnnotations | object | `{}` | Additional pod annotations for Core |
 | core.podLabels | object | `{}` | Additional pod labels for Core |
 | core.podSecurityContext | object | `{"fsGroup":10000}` | Pod security context for Core |
-| core.probes | object | See [values.yaml](values.yaml) | Container probes, rendered verbatim (full Kubernetes probe spec — change paths, ports, timings, or swap httpGet for exec/grpc freely). `startup` gates liveness/readiness: its 2s period makes the pod Ready as soon as the endpoint responds instead of after a fixed initialDelay, while the failureThreshold gives slow first boots (DB migrations) a 180s budget. Disable a probe by setting it to null. |
+| core.probes | object | See [values.yaml](values.yaml) | Container probes, rendered verbatim (full Kubernetes probe spec — change paths, ports, timings, or swap httpGet for exec/grpc freely). `startup` gates liveness/readiness: its 2s period makes the pod Ready as soon as the endpoint responds instead of after a fixed initialDelay, while the failureThreshold gives database migrations a 1h budget (1800 x 2s). A restart in the middle of a migration leaves the schema marked dirty and core does not start again until that is cleared by hand. Disable a probe by setting it to null. |
 | core.quotaUpdateProvider | string | `"db"` | Quota update provider (db or redis) |
 | core.replicas | int | `1` | Number of Core replicas (ignored when autoscaling.enabled=true) |
 | core.resources | object | `{"limits":{"memory":"512Mi"},"requests":{"cpu":"100m","memory":"256Mi"}}` | Core resource requests and limits. Core sets its Go soft memory limit (GOMEMLIMIT) to 90% of limits.memory at startup; set GOMEMLIMIT in core.extraEnv to override it. |
@@ -1302,6 +1302,39 @@ kubectl logs -n harbor deploy/my-harbor-registry
 Common issues:
 - Database connection failed — verify `database.host` and credentials
 - Redis connection failed — verify Valkey is running or `externalRedis` config
+
+### Core stops with `Dirty database version`
+
+Core migrates the database when it starts. If the pod is stopped during a
+migration, core exits on every later start with `Dirty database version 190.
+Fix and force version.` The migration to 2.16 (version 190) runs in one
+transaction and is safe to run again, so you can go back to version 181 and
+let core repeat it:
+
+1. Back up the database.
+2. Stop core and wait until the interrupted migration has left the database.
+   The second command must return no rows:
+
+   ```bash
+   kubectl scale deploy/my-harbor-core -n harbor --replicas=0
+   psql "$HARBOR_DB_URL" -c "SELECT pid, state, query FROM pg_stat_activity
+     WHERE datname = current_database() AND query ~ 'artifact_accessory ADD COLUMN' AND pid <> pg_backend_pid()"
+   ```
+
+3. Reset the version and start core again:
+
+   ```bash
+   psql "$HARBOR_DB_URL" -c "UPDATE schema_migrations SET version = 181, dirty = false WHERE version = 190 AND dirty"
+   kubectl scale deploy/my-harbor-core -n harbor --replicas=1
+   ```
+
+Use your own replica count in the last command. For any other version, look at
+the core log for the statement that failed before you change the version.
+
+To avoid this, give Helm enough time as well. `helm upgrade` with
+`--rollback-on-failure` (`--atomic` in Helm 3) rolls back after five minutes by
+default, which also stops core during a longer migration. Pass a larger
+`--timeout`, for example `--timeout 1h`.
 
 ### Switching to Recreate fails with `spec.strategy.rollingUpdate: Forbidden`
 
