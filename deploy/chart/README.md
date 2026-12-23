@@ -27,7 +27,7 @@ This chart is a ground-up redesign of the Harbor Helm chart with modern Kubernet
 | Feature | Legacy harbor-helm | This Chart |
 |---------|-------------------|------------|
 | **Configuration** | 70+ helper templates, hardcoded env vars | `toEnvVars` pattern — any config works |
-| **Database** | Built-in PostgreSQL StatefulSet | External only (production best practice) |
+| **Database** | Built-in PostgreSQL StatefulSet | External (recommended) or the optional PostgreSQL subchart |
 | **Redis** | Built-in Redis Deployment | Valkey subchart or external |
 | **Ingress** | nginx reverse proxy + Ingress | Direct Ingress/Gateway API |
 | **Security** | Basic security context | PSS Restricted profile compliant |
@@ -130,7 +130,7 @@ Built-in `values.schema.json` provides:
 
 - Kubernetes 1.28+ (we follow [endoflife.date/kubernetes](https://endoflife.date/kubernetes) for supported versions)
 - Helm 3.x
-- **External PostgreSQL database** (required)
+- **PostgreSQL**: an external database, or the bundled one with `postgresql.enabled: true` (see [docs/postgresql.md](docs/postgresql.md))
 - PV provisioner (for filesystem storage)
 
 ## Installing the Chart
@@ -169,8 +169,8 @@ helm install my-harbor oci://8gears.container-registry.com/8gcr/charts/harbor \
 | Key | Description |
 |-----|-------------|
 | `externalURL` | Public URL for Harbor (e.g., `https://harbor.example.com`) |
-| `database.host` | PostgreSQL host |
-| `database.password` | PostgreSQL password (or use `database.existingSecret`) |
+| `database.host` | PostgreSQL host (not used with `postgresql.enabled: true`) |
+| `database.password` | PostgreSQL password (or use `database.existingSecret`; not used with `postgresql.enabled: true`) |
 
 ### Image source and registry
 
@@ -1246,7 +1246,7 @@ This chart is a redesign, not a drop-in replacement. Migration steps:
 |---------------|-------------|
 | `expose.type: ingress` | `ingress.enabled: true` |
 | `expose.ingress.*` | `ingress.*` |
-| `database.type: internal` | Not supported — use external DB |
+| `database.type: internal` | `postgresql.enabled: true` (see [docs/postgresql.md](docs/postgresql.md)) or an external database |
 | `database.external.*` | `database.*` |
 | `redis.type: internal` | `valkey.enabled: true` |
 | `redis.external.*` | `externalRedis.*` |
@@ -1266,7 +1266,7 @@ database.
 
 If you see validation errors, check:
 - `externalURL` must be a valid URL starting with `http://` or `https://`
-- `database.host` is required
+- `database.host` is required unless `postgresql.enabled` is `true`
 - Resource values must be valid Kubernetes quantities
 
 ### Pods CrashLooping
