@@ -133,8 +133,8 @@ again if something fails.
 docker compose down
 docker compose up -d postgresql
 until docker compose exec -T postgresql pg_isready -U postgres; do sleep 2; done
-docker compose exec -T postgresql pg_dump -U postgres -d registry > harbor.sql
-grep -q -- '-- PostgreSQL database dump complete' harbor.sql && echo "dump OK"
+docker compose exec -T postgresql pg_dump -U postgres -d registry > harbor.sql &&
+grep -q -- '-- PostgreSQL database dump complete' harbor.sql && echo "dump OK" &&
 docker compose down
 
 # 2. After "dump OK", in deploy/compose: move harbor.sql here, create .env as in
@@ -144,18 +144,17 @@ sudo cat /data/secret/keys/secretkey > config/secret_key
 sudo cat /data/secret/core/private_key.pem > config/token_service_key.pem
 chmod 644 config/secret_key config/token_service_key.pem
 
-# 3. Restore the database. Go on only if this prints "restore OK"
+# 3. Restore the database, copy the registry data and start Harbor. Each command
+#    runs only if the one before it worked. Core migrates the database on its
+#    first start
+project=$(docker compose config | sed -n 's/^name: //p')
+grep -q -- '-- PostgreSQL database dump complete' harbor.sql &&
 docker compose up -d --wait postgresql &&
 docker compose exec -T postgresql \
   sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -q -v ON_ERROR_STOP=1' < harbor.sql &&
-  echo "restore OK"
-
-# 4. Copy the registry data. The volume name starts with COMPOSE_PROJECT_NAME
-docker compose create registry
-docker run --rm -v /data/registry:/from:ro -v harbor_registry-data:/to \
-  docker.io/library/postgres:19-alpine cp -a /from/. /to/
-
-# 5. Start Harbor. Core migrates the database on the first start
+docker compose create registry &&
+docker run --rm -v /data/registry:/from:ro -v "${project}_registry-data:/to" \
+  docker.io/library/postgres:19-alpine cp -a /from/. /to/ &&
 docker compose up -d
 ```
 
@@ -163,7 +162,7 @@ Users keep their passwords, including `admin`: `HARBOR_ADMIN_PASSWORD` in `.env`
 is ignored once the database has one. Other `harbor.yml` settings, such as the
 certificate and proxy, have to be set again in `.env`. Webhooks to private
 addresses are blocked by default here. If you use them, set
-`HARBOR_WEBHOOK_EGRESS_POLICY=block_restricted` before step 5.
+`HARBOR_WEBHOOK_EGRESS_POLICY=block_restricted` in `.env` before step 3.
 
 ## TLS Certificates
 
