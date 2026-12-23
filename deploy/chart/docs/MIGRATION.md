@@ -57,9 +57,11 @@ What it cannot do: move data (database contents, images), create Kubernetes
 Secrets, carry over inline component secret strings, or make an in-place
 `helm upgrade` possible. Always read the report and run `helm template` with
 the output before installing — the script's golden tests
-(`task test:migrate`) do exactly that with two fixtures:
+(`task test:migrate`) do exactly that with three fixtures:
 [`tests/migrate/values-2x.yaml`](../tests/migrate/values-2x.yaml) (the worked
-example below) and
+example below),
+[`tests/migrate/values-defaults-2x.yaml`](../tests/migrate/values-defaults-2x.yaml),
+which leaves out blocks that 2.x enables by default, and
 [`tests/migrate/values-dedicated-2x.yaml`](../tests/migrate/values-dedicated-2x.yaml),
 a sanitized real-world tenant values file from the dedicated-container-registry
 deployment engine (S3 storage, external PG/Redis, cert-manager ingress,
@@ -73,7 +75,7 @@ to them (`values*-next.yaml`, `report*.txt`).
 | Internal PostgreSQL | `database.type: internal` (StatefulSet) | `postgresql.enabled: true` (cloudpirates subchart) or external DB | Reuse the old PVC, see [postgresql.md](postgresql.md#moving-from-goharborharbor-helm-with-the-internal-database) |
 | Internal Redis | `redis.type: internal` | Valkey subchart (`valkey.enabled: true`, default) or `externalRedis` | Nothing — Redis holds caches and job queues; starting fresh is safe |
 | nginx proxy | `nginx.*` deployment in front of core/portal | **Removed** — Ingress/Gateway/Service points at core directly | Drop all `nginx.*` values |
-| Required values | Defaults for everything | `externalURL`, `database.host`, and `harborAdminPassword` (or `existingSecretAdminPassword`) are **required** — install fails without them | Set them explicitly |
+| Required values | Defaults for everything | `externalURL`, `database.host` (unless `postgresql.enabled: true`), and `harborAdminPassword` (or `existingSecretAdminPassword`) are **required** — install fails without them | Set them explicitly |
 | Admin password | Defaults to `Harbor12345` | No default | Set a strong password |
 | `secretKey` | Defaults to `not-a-secure-key` | Auto-generated if empty | **Carry over your old value if you reuse the database** (see below) |
 | Persistence | `persistence.enabled: true` | Per-component, **default `false`** | Enable `registry.persistence` (and `jobservice.persistence`) if you use filesystem storage |
@@ -104,8 +106,10 @@ object storage. Point this chart at the same database and the same
   kubectl get secret <old-release>-core -o jsonpath='{.data.secretKey}' | base64 -d
   ```
 
-- The database itself — `pg_dump` from the internal `harbor-database` pod
-  into your external PostgreSQL if you were on `database.type: internal`.
+- The database itself. If you were on `database.type: internal`, `pg_dump` the
+  internal `harbor-database` pod into your external PostgreSQL, or keep the
+  database in the cluster as described in
+  [postgresql.md](postgresql.md#moving-from-goharborharbor-helm-with-the-internal-database).
 - The target Harbor app version must be **>=** the source version (schema
   migrations only run forward).
 

@@ -363,14 +363,14 @@ tasks:
     # the golden files only match when run from the chart directory.
     dir: deploy/chart
     cmds:
-      - for: ['', '-dedicated']
+      - for: ['', '-dedicated', '-defaults']
         cmd: ys tools/harbor-migrate.ys tests/migrate/values{{.ITEM}}-2x.yaml > tests/migrate/.values{{.ITEM}}-next.gen.yaml 2> tests/migrate/.report{{.ITEM}}.gen.txt
       - defer: rm -f tests/migrate/.*.gen.*
-      - for: ['', '-dedicated']
+      - for: ['', '-dedicated', '-defaults']
         cmd: diff -u tests/migrate/values{{.ITEM}}-next.yaml tests/migrate/.values{{.ITEM}}-next.gen.yaml
-      - for: ['', '-dedicated']
+      - for: ['', '-dedicated', '-defaults']
         cmd: diff -u tests/migrate/report{{.ITEM}}.txt tests/migrate/.report{{.ITEM}}.gen.txt
-      - for: ['', '-dedicated']
+      - for: ['', '-dedicated', '-defaults']
         cmd: helm template migrate-test . -f tests/migrate/.values{{.ITEM}}-next.gen.yaml > /dev/null
       - echo "migration golden tests PASS"
 
@@ -379,7 +379,7 @@ tasks:
     deps: [_require-ys]
     dir: deploy/chart
     cmds:
-      - for: ['', '-dedicated']
+      - for: ['', '-dedicated', '-defaults']
         cmd: ys tools/harbor-migrate.ys tests/migrate/values{{.ITEM}}-2x.yaml > tests/migrate/values{{.ITEM}}-next.yaml 2> tests/migrate/report{{.ITEM}}.txt
 
   # ============================================================================
