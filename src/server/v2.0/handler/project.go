@@ -450,8 +450,18 @@ func (a *projectAPI) HeadProject(ctx context.Context, params operation.HeadProje
 		return a.SendError(ctx, err)
 	}
 
-	if _, err := a.projectCtl.GetByName(ctx, params.ProjectName); err != nil {
+	p, err := a.projectCtl.GetByName(ctx, params.ProjectName)
+	if err != nil {
 		return a.SendError(ctx, err)
+	}
+
+	canRead, err := a.HasProjectPermission(ctx, p.ProjectID, rbac.ActionRead)
+	if err != nil {
+		return a.SendError(ctx, err)
+	}
+	if !canRead {
+		// must match the error for a missing project, so the caller cannot tell the two apart
+		return a.SendError(ctx, errors.NotFoundError(nil).WithMessagef("project %s not found", params.ProjectName))
 	}
 
 	return operation.NewHeadProjectOK()
