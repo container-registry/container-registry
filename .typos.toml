@@ -28,6 +28,8 @@ cfg  = "cfg"
 ctx  = "ctx"
 # Security terminology (CVE Numbering Authority)
 CNA = "CNA"
+# Company name (iFRE) in ADOPTERS-Archive.md
+FRE = "FRE"
 
 [files]
 extend-exclude = [
