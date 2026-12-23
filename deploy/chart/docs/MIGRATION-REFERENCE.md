@@ -76,7 +76,7 @@ Per-component `persistence` blocks replace the central
 | `persistence.persistentVolumeClaim.registry.accessMode` | `registry.persistence.accessModes` | Now a **list** |
 | `persistence.persistentVolumeClaim.registry.subPath` | *N/A* | |
 | `persistence.persistentVolumeClaim.jobservice.jobLog.*` | `jobservice.persistence.*` | Same renames as registry |
-| `persistence.persistentVolumeClaim.database.*` | `postgresql.persistence.*` | Not converted. To reuse the old PVC, set `postgresql.enabled: true` and `existingClaim` yourself, see [postgresql.md](postgresql.md) |
+| `persistence.persistentVolumeClaim.database.*` | `postgresql.persistence.*` | Not converted. To reuse the old PVC, go through the 2.16 chart as described in [postgresql.md](postgresql.md#moving-from-goharborharbor-helm) |
 | `persistence.persistentVolumeClaim.redis.*` | `valkey.persistence` (subchart) | Redis data is disposable |
 | `persistence.persistentVolumeClaim.trivy.*` | `trivy.persistence.*` | |
 
@@ -226,7 +226,7 @@ Jobservice config moved into a verbatim `config.yml` passthrough
 
 | 2.x | This chart | Notes |
 |---|---|---|
-| `database.type: internal` + `database.internal.*` | `postgresql.enabled: true` or an external `database.host` | Not converted. Reuse the old PVC with the bundled PostgreSQL, see [postgresql.md](postgresql.md), or `pg_dump` the internal DB and restore it externally |
+| `database.type: internal` + `database.internal.*` | `postgresql.enabled: true` or an external `database.host` | Not converted. Reuse the old PVC through the 2.16 chart, see [postgresql.md](postgresql.md#moving-from-goharborharbor-helm), or `pg_dump` the internal DB and restore it externally |
 | `database.external.host` / `port` / `username` / `password` | `database.host` / `port` / `username` / `password` | Flattened; `port` is now a number |
 | `database.external.coreDatabase` | `database.database` | Rename |
 | `database.external.existingSecret` | `database.existingSecret` | 2.x required key `password`; default key here is `POSTGRESQL_PASSWORD` — set `database.existingSecretKey: password` to reuse your existing Secret |
