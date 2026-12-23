@@ -21,6 +21,7 @@ import (
 
 	beegorm "github.com/beego/beego/v2/client/orm"
 
+	"github.com/goharbor/harbor/src/common/rbac"
 	"github.com/goharbor/harbor/src/lib/errors"
 	"github.com/goharbor/harbor/src/lib/log"
 	"github.com/goharbor/harbor/src/lib/orm"
@@ -44,6 +45,8 @@ type DAO interface {
 	Purge(ctx context.Context, retentionHour int, includeOperations []string, dryRun bool) (int64, error)
 	// UpdateUsername replaces username in matched records
 	UpdateUsername(ctx context.Context, username string, usernameReplace string) error
+	// UpdateUsernameForUserResource replaces the username in the resource and op_desc columns of user related records
+	UpdateUsernameForUserResource(ctx context.Context, username string, usernameReplace string) error
 }
 
 // New returns an instance of the default DAO
@@ -65,6 +68,19 @@ func (d *dao) UpdateUsername(ctx context.Context, username string, usernameRepla
 			THEN left(? || substr(op_desc, char_length(?) + 1), 1024) ELSE op_desc END
 		WHERE username = ?`,
 		usernameReplace, username, username, usernameReplace, username, username).Exec()
+	return err
+}
+
+func (d *dao) UpdateUsernameForUserResource(ctx context.Context, username string, usernameReplace string) error {
+	o, err := orm.FromContext(ctx)
+	if err != nil {
+		return err
+	}
+	// mask the name only where the summary names the target, "<type> <name>", so a project or repository named like the user stays
+	_, err = o.Raw(`UPDATE audit_log_ext SET resource = ?,
+		op_desc = left(replace(op_desc, ' ' || resource_type || ' ' || ?, ' ' || resource_type || ' ' || ?), 1024)
+		WHERE resource = ? AND (resource_type = ? OR (resource_type = ? AND (op_desc LIKE '% (user in project %' OR op_desc LIKE '% (user from project %')))`,
+		usernameReplace, username, usernameReplace, username, rbac.ResourceUser.String(), rbac.ResourceMember.String()).Exec()
 	return err
 }
 
