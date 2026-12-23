@@ -162,13 +162,20 @@ spec:
       {{- include "harbor.extraCA.volume" . | nindent 6 }}
       {{- include "harbor.podScheduling" (dict "component" .Values.trivy "root" $) | nindent 6 }}
 {{- if and .Values.trivy.persistence.enabled (not .Values.trivy.persistence.existingClaim) }}
+  {{- /* volumeClaimTemplates is immutable: keep the live labels on upgrade, and no version labels on a new one. */}}
+  {{- $claimLabels := include "harbor.componentSelectorLabels" (dict "root" . "component" "trivy") | fromYaml }}
+  {{- with lookup "apps/v1" "StatefulSet" .Release.Namespace (printf "%s-trivy" (include "harbor.fullname" .)) }}
+  {{- $claimLabels = dig "metadata" "labels" dict (first (dig "spec" "volumeClaimTemplates" list .) | default dict) }}
+  {{- end }}
   volumeClaimTemplates:
   - apiVersion: v1
     kind: PersistentVolumeClaim
     metadata:
       name: data
+      {{- with $claimLabels }}
       labels:
-        {{- include "harbor.componentLabels" (dict "root" . "component" "trivy") | nindent 8 }}
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       {{- with .Values.trivy.persistence.annotations }}
       annotations:
         {{- toYaml . | nindent 8 }}

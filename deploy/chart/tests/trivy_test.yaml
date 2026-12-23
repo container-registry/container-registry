@@ -208,6 +208,110 @@ tests:
           path: spec.volumeClaimTemplates[0].spec.resources.requests.storage
           value: 10Gi
 
+  # volumeClaimTemplates is immutable, so a label that changes with the
+  # release makes every upgrade of an existing install fail.
+  - it: should put only stable labels on the claim template of a new install
+    template: templates/trivy.statefulset.yaml
+    set:
+      externalURL: https://harbor.example.com
+      database.host: postgres.example.com
+      harborAdminPassword: Harbor12345
+      trivy.enabled: true
+      trivy.persistence.enabled: true
+      commonLabels:
+        team: platform
+    asserts: &stableClaimLabels
+      - equal:
+          path: spec.volumeClaimTemplates[0].metadata.labels
+          value:
+            app.kubernetes.io/name: harbor
+            app.kubernetes.io/instance: RELEASE-NAME
+            app.kubernetes.io/component: trivy
+
+  - it: should keep the claim template labels of an existing StatefulSet
+    template: templates/trivy.statefulset.yaml
+    set:
+      externalURL: https://harbor.example.com
+      database.host: postgres.example.com
+      harborAdminPassword: Harbor12345
+      trivy.enabled: true
+      trivy.persistence.enabled: true
+    kubernetesProvider:
+      scheme: &statefulSetScheme
+        "apps/v1/StatefulSet":
+          gvr:
+            group: apps
+            version: v1
+            resource: statefulsets
+          namespaced: true
+      objects:
+        - apiVersion: apps/v1
+          kind: StatefulSet
+          metadata:
+            name: RELEASE-NAME-harbor-trivy
+            namespace: NAMESPACE
+          spec:
+            volumeClaimTemplates:
+              - metadata:
+                  name: data
+                  labels: &oldClaimLabels
+                    helm.sh/chart: harbor-2.1.3
+                    app.kubernetes.io/name: harbor
+                    app.kubernetes.io/instance: RELEASE-NAME
+                    app.kubernetes.io/version: v2.15.16
+                    app.kubernetes.io/managed-by: Helm
+                    app.kubernetes.io/component: trivy
+    asserts:
+      - equal:
+          path: spec.volumeClaimTemplates[0].metadata.labels
+          value: *oldClaimLabels
+      - matchRegex:
+          path: metadata.labels["helm.sh/chart"]
+          pattern: ^harbor-
+
+  - it: should not add labels to an existing claim template without any
+    template: templates/trivy.statefulset.yaml
+    set:
+      externalURL: https://harbor.example.com
+      database.host: postgres.example.com
+      harborAdminPassword: Harbor12345
+      trivy.enabled: true
+      trivy.persistence.enabled: true
+    kubernetesProvider:
+      scheme: *statefulSetScheme
+      objects:
+        - apiVersion: apps/v1
+          kind: StatefulSet
+          metadata:
+            name: RELEASE-NAME-harbor-trivy
+            namespace: NAMESPACE
+          spec:
+            volumeClaimTemplates:
+              - metadata:
+                  name: data
+    asserts:
+      - equal:
+          path: spec.volumeClaimTemplates[0].metadata.name
+          value: data
+      - notExists:
+          path: spec.volumeClaimTemplates[0].metadata.labels
+
+  # helm template and Argo CD: lookup returns nothing, also on an upgrade.
+  - it: should render the stable claim labels on upgrade when lookup finds nothing
+    template: templates/trivy.statefulset.yaml
+    release:
+      upgrade: true
+    chart:
+      version: 99.0.0
+      appVersion: v99.0.0
+    set:
+      externalURL: https://harbor.example.com
+      database.host: postgres.example.com
+      harborAdminPassword: Harbor12345
+      trivy.enabled: true
+      trivy.persistence.enabled: true
+    asserts: *stableClaimLabels
+
   - it: should use emptyDir when persistence disabled
     template: templates/trivy.statefulset.yaml
     set:
