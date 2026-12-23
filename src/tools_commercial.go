@@ -54,6 +54,8 @@ import (
 
 	// 0007-package-repositories
 	_ "github.com/cucumber/godog"
+	_ "github.com/klauspost/compress/zstd"
+	_ "github.com/ulikunitz/xz"
 	_ "golang.org/x/mod/module"
 	_ "golang.org/x/mod/sumdb"
 
