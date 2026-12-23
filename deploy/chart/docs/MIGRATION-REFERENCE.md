@@ -76,7 +76,7 @@ Per-component `persistence` blocks replace the central
 | `persistence.persistentVolumeClaim.registry.accessMode` | `registry.persistence.accessModes` | Now a **list** |
 | `persistence.persistentVolumeClaim.registry.subPath` | *N/A* | |
 | `persistence.persistentVolumeClaim.jobservice.jobLog.*` | `jobservice.persistence.*` | Same renames as registry |
-| `persistence.persistentVolumeClaim.database.*` | `postgresql.persistence.*` | Only with `postgresql.enabled: true`; reuse the old PVC with `existingClaim`, see [postgresql.md](postgresql.md) |
+| `persistence.persistentVolumeClaim.database.*` | `postgresql.persistence.*` | Not converted. To reuse the old PVC, set `postgresql.enabled: true` and `existingClaim` yourself, see [postgresql.md](postgresql.md) |
 | `persistence.persistentVolumeClaim.redis.*` | `valkey.persistence` (subchart) | Redis data is disposable |
 | `persistence.persistentVolumeClaim.trivy.*` | `trivy.persistence.*` | |
 
@@ -233,7 +233,7 @@ Jobservice config moved into a verbatim `config.yml` passthrough
 | `database.external.sslmode` | `database.sslmode` | |
 | `database.maxOpenConns` | same | Default lowered to `100`. New: `database.minConns` (pgxpool idle floor, default 2, set `0` for no warm floor), `connMaxIdleTime`, `connMaxLifetime` |
 | `database.maxIdleConns` | *removed* | The pgxpool pool has no max-idle cap; use `database.minConns` instead. The old env was ignored and logged a deprecation warning |
-| `database.podAnnotations` / `podLabels` | `postgresql.podAnnotations` / `podLabels` | Only with `postgresql.enabled: true` |
+| `database.podAnnotations` / `podLabels` | `postgresql.podAnnotations` / `podLabels` | Not converted. Set them yourself when `postgresql.enabled` is `true` |
 | — | `database.existingTlsSecret`, `database.clientCertEnabled` | New: `verify-ca`/`verify-full` with a private CA, optional mTLS |
 
 ### Redis / Valkey
