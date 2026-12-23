@@ -374,8 +374,10 @@ core:
   # change paths, ports, timings, or swap httpGet for exec/grpc freely).
   # `startup` gates liveness/readiness: its 2s period makes the pod Ready
   # as soon as the endpoint responds instead of after a fixed initialDelay,
-  # while the failureThreshold gives slow first boots (DB migrations) a
-  # 180s budget. Disable a probe by setting it to null.
+  # while the failureThreshold gives database migrations a 1h budget
+  # (1800 x 2s). A restart in the middle of a migration leaves the schema
+  # marked dirty and core does not start again until that is cleared by hand.
+  # Disable a probe by setting it to null.
   # @default -- See [values.yaml](values.yaml)
   probes:
     startup:
@@ -383,7 +385,7 @@ core:
         path: /api/v2.0/ping
         port: core-http
       periodSeconds: 2
-      failureThreshold: 90
+      failureThreshold: 1800
       timeoutSeconds: 2
     readiness:
       httpGet:

@@ -15,6 +15,21 @@ templates:
 chart:
   appVersion: v2.17.0
 tests:
+  # A restart during a schema migration leaves the database marked dirty.
+  - it: should give database migrations one hour before the startup probe fails
+    template: templates/core.deployment.yaml
+    set:
+      externalURL: https://harbor.example.com
+      database.host: postgres.example.com
+      harborAdminPassword: Harbor12345
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.periodSeconds
+          value: 2
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.failureThreshold
+          value: 1800
+
   # Pins: image string is composed by chart from image.registry + image.repository + image.tag.
   - it: should compose image from registry + repository + tag
     template: templates/core.deployment.yaml
