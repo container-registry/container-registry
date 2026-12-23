@@ -30,7 +30,7 @@ INFO — mapped automatically (12)
       jobservice.config is the verbatim jobservice config.yml now — Helm deep-merges it over the chart default.
   * trivy.enabled
       -> trivy.enabled
-      Default flipped to false in this chart — kept enabled because your 2.x values had it on.
+      Default flipped to false in this chart — kept enabled because 2.x runs Trivy unless trivy.enabled is false.
   * image.repository/tag (core, portal, registry, jobservice, exporter, trivy)
       -> chart image defaults
       Legacy stock image references dropped — images default to 8gcr builds (8gears.container-registry.com/8gcr/harbor-*, tag = chart appVersion). Set <component>.image.* only for mirrors.
