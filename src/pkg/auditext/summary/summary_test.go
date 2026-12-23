@@ -43,6 +43,16 @@ func TestDescribe(t *testing.T) {
 			want: "anonymous pulled artifact lib/nginx@" + dgst,
 		},
 		{
+			name: "pull through an index names it",
+			log:  model.AuditLogExt{Username: "alice", Operation: "pull", ResourceType: "artifact", Resource: "lib/nginx@" + dgst, OperationDescription: "pull artifact: lib/nginx@" + dgst + " (via index sha256:i tag 1.25, linux/amd64, same token)", IsSuccessful: true},
+			want: "alice pulled artifact lib/nginx@" + dgst + " (via index sha256:i tag 1.25, linux/amd64, same token)",
+		},
+		{
+			name: "direct pull by tag keeps the digest",
+			log:  model.AuditLogExt{Username: "alice", Operation: "pull", ResourceType: "artifact", Resource: "lib/nginx:1.25", OperationDescription: "pull artifact: lib/nginx@" + dgst + " (direct)", IsSuccessful: true},
+			want: "alice pulled artifact lib/nginx:1.25 (" + dgst + ", direct)",
+		},
+		{
 			name: "parenthesised detail after the resource",
 			log:  model.AuditLogExt{Username: "alice", Operation: "pull", ResourceType: "artifact", Resource: "lib/nginx:1.25", OperationDescription: "pull artifact: lib/nginx:1.25 (multi-arch index, 8 platforms)", IsSuccessful: true},
 			want: "alice pulled artifact lib/nginx:1.25 (multi-arch index, 8 platforms)",
