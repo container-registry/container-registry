@@ -3,8 +3,7 @@
 #
 # NOT part of the chart package (.helmignore). The release pipeline pushes
 # it as oci://8gears.container-registry.com/8gcr/charts/harbor:artifacthub.io.
-# Every branch that publishes the chart overwrites that one tag, so the
-# repositoryID must match main's artifacthub-repo-harbor.yml.
+# Each Artifact Hub repository has its own ID, hence one file per chart.
 #
 repositoryID: 02a5694c-a58c-4bd7-a5c1-28b9b89e0e8d
 owners:
