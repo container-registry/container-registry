@@ -79,8 +79,15 @@ Check yours with
    kubectl -n harbor exec harbor-database-0 -c database -- pg_dumpall -U postgres > all.sql
    ```
 
-2. `helm uninstall harbor -n harbor`. The database PVC and `harbor-registry`
-   stay.
+2. Uninstall the old chart and wait until its database pod is gone. The
+   database PVC and `harbor-registry` stay. `helm uninstall` returns while
+   PostgreSQL is still shutting down, and two servers on one data directory can
+   corrupt it:
+
+   ```sh
+   helm uninstall harbor -n harbor
+   kubectl -n harbor wait --for=delete pod/harbor-database-0 --timeout=5m
+   ```
 
 3. Install with:
 
@@ -100,7 +107,12 @@ Check yours with
 
 ## Going back to goharbor/harbor-helm
 
-Uninstall this chart first: `helm uninstall harbor -n harbor`.
+Uninstall this chart first and wait until its database pod is gone:
+
+```sh
+helm uninstall harbor -n harbor
+kubectl -n harbor wait --for=delete pod/postgresql-0 --timeout=5m
+```
 
 If the old data was PostgreSQL 15 or older, it is PostgreSQL 18 now and the
 old image cannot read it. Restore the dump from step 1 into a fresh old

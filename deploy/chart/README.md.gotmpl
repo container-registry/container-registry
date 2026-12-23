@@ -755,6 +755,18 @@ Notes:
   `registry.credentials.existingSecret` to stop that. The token-signing
   CA is generated once and reused from the cluster on upgrades.
 
+## Upgrading from Harbor 2.15
+
+Back up the database before you upgrade. Core migrates it on the first start,
+from schema version 181 to 190, and there is no way back without that backup.
+After the migration, `helm rollback` to a 2.15 chart leaves core in a crash
+loop with `no migration found for version 190`. `helm upgrade` with
+`--rollback-on-failure` (`--atomic` in Helm 3) ends the same way when a later
+step of the upgrade fails.
+
+If you are in that state, upgrade again, or restore the backup before you
+start 2.15. Changes made after the backup are lost with a restore.
+
 ## Uninstalling the Chart
 
 ```bash
