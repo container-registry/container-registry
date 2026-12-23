@@ -195,21 +195,27 @@ Check yours with
    kubectl -n harbor exec harbor-database-0 -c database -- pg_dumpall -U postgres > all.sql
    ```
 
-2. Uninstall the old chart and wait until its database pod is gone. The
-   database PVC stays. The `harbor-registry` PVC stays only when
-   `persistence.resourcePolicy` is `keep`, the default. `helm uninstall`
-   returns while PostgreSQL is still shutting down, and two servers on one data
-   directory can corrupt it:
+2. Check that the registry volume survives the uninstall. This must print
+   `keep`:
 
    ```sh
-   # must print "keep"
    kubectl -n harbor get pvc harbor-registry -o jsonpath='{.metadata.annotations.helm\.sh/resource-policy}'
+   ```
 
+   If it prints nothing, first upgrade the old release with
+   `persistence.resourcePolicy: keep`. A volume you passed as `existingClaim`
+   has no annotation and is never deleted.
+
+3. Uninstall the old chart and wait until its database pod is gone.
+   `helm uninstall` returns while PostgreSQL is still shutting down, and two
+   servers on one data directory can corrupt it. The database PVC stays:
+
+   ```sh
    helm uninstall harbor -n harbor
    kubectl -n harbor wait --for=delete pod/harbor-database-0 --timeout=5m
    ```
 
-3. Install the 2.16 chart with:
+4. Install the 2.16 chart with:
 
    ```yaml
    secretKey: <secretKey>
@@ -225,7 +231,7 @@ Check yours with
        existingClaim: database-data-harbor-database-0
    ```
 
-4. Upgrade to this chart as described in
+5. Upgrade to this chart as described in
    [Upgrading PostgreSQL 18 to 19](#upgrading-postgresql-18-to-19).
 
 ## Going back to goharbor/harbor-helm
