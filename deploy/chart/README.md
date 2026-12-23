@@ -745,7 +745,7 @@ Notes:
   [`example/flux/`](example/flux/). The same values work unchanged in an
   Argo CD `Application` — no `ignoreDifferences` workarounds needed.
 - Argo CD needs one manual step when it upgrades an older install with
-  `trivy.persistence.enabled: true`. See
+  `trivy.persistence.enabled: true` and no `trivy.persistence.existingClaim`. See
   [Trivy StatefulSet: updates to statefulset spec are forbidden](#trivy-statefulset-updates-to-statefulset-spec-are-forbidden).
 - CI enforces determinism: `task helm:gitops-determinism` renders the
   pinned values twice and requires byte-identical output.
@@ -1285,9 +1285,10 @@ client-side apply.
 
 Charts up to 2.2.2 put the chart and app version into the labels of the
 Trivy `volumeClaimTemplates`, which the chart renders when
-`trivy.persistence.enabled` is `true`. Kubernetes does not allow changes to
+`trivy.persistence.enabled` is `true` and `trivy.persistence.existingClaim` is
+empty. Kubernetes does not allow changes to
 that field, so an upgrade to another version fails with `StatefulSet.apps
-"harbor-trivy" is invalid: spec: Forbidden: updates to statefulset spec`.
+"my-harbor-trivy" is invalid: spec: Forbidden: updates to statefulset spec`.
 
 Current charts read the labels from the running StatefulSet and keep them.
 This works with `helm upgrade` and with Flux, which runs real Helm upgrades.
@@ -1295,7 +1296,7 @@ Argo CD renders the chart without cluster access, so it cannot read them.
 Delete the StatefulSet once and keep its pod and volume, then sync again:
 
 ```bash
-kubectl delete statefulset harbor-trivy --namespace harbor --cascade=orphan
+kubectl delete statefulset my-harbor-trivy --namespace harbor --cascade=orphan
 ```
 
 The new StatefulSet adopts the running pod and the existing volume. New
