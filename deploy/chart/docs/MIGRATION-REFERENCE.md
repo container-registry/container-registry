@@ -76,7 +76,7 @@ Per-component `persistence` blocks replace the central
 | `persistence.persistentVolumeClaim.registry.accessMode` | `registry.persistence.accessModes` | Now a **list** |
 | `persistence.persistentVolumeClaim.registry.subPath` | *N/A* | |
 | `persistence.persistentVolumeClaim.jobservice.jobLog.*` | `jobservice.persistence.*` | Same renames as registry |
-| `persistence.persistentVolumeClaim.database.*` | *N/A* | No internal database |
+| `persistence.persistentVolumeClaim.database.*` | `postgresql.persistence.*` | Only with `postgresql.enabled: true`; reuse the old PVC with `existingClaim`, see [postgresql.md](postgresql.md) |
 | `persistence.persistentVolumeClaim.redis.*` | `valkey.persistence` (subchart) | Redis data is disposable |
 | `persistence.persistentVolumeClaim.trivy.*` | `trivy.persistence.*` | |
 
@@ -226,14 +226,14 @@ Jobservice config moved into a verbatim `config.yml` passthrough
 
 | 2.x | This chart | Notes |
 |---|---|---|
-| `database.type: internal` + `database.internal.*` | *N/A* | **External PostgreSQL required.** `pg_dump` the internal DB and restore it externally, or start fresh |
+| `database.type: internal` + `database.internal.*` | `postgresql.enabled: true` or an external `database.host` | Not converted. Reuse the old PVC with the bundled PostgreSQL, see [postgresql.md](postgresql.md), or `pg_dump` the internal DB and restore it externally |
 | `database.external.host` / `port` / `username` / `password` | `database.host` / `port` / `username` / `password` | Flattened; `port` is now a number |
 | `database.external.coreDatabase` | `database.database` | Rename |
 | `database.external.existingSecret` | `database.existingSecret` | 2.x required key `password`; default key here is `POSTGRESQL_PASSWORD` — set `database.existingSecretKey: password` to reuse your existing Secret |
 | `database.external.sslmode` | `database.sslmode` | |
 | `database.maxOpenConns` | same | Default lowered to `100`. New: `database.minConns` (pgxpool idle floor, default 2, set `0` for no warm floor), `connMaxIdleTime`, `connMaxLifetime` |
 | `database.maxIdleConns` | *removed* | The pgxpool pool has no max-idle cap; use `database.minConns` instead. The old env was ignored and logged a deprecation warning |
-| `database.podAnnotations` / `podLabels` | *N/A* | No database pods |
+| `database.podAnnotations` / `podLabels` | `postgresql.podAnnotations` / `podLabels` | Only with `postgresql.enabled: true` |
 | — | `database.existingTlsSecret`, `database.clientCertEnabled` | New: `verify-ca`/`verify-full` with a private CA, optional mTLS |
 
 ### Redis / Valkey
@@ -268,7 +268,7 @@ Jobservice config moved into a verbatim `config.yml` passthrough
 
 | 2.x setting | Why it's gone | Workaround |
 |---|---|---|
-| `database.internal.*` | Running stateful PostgreSQL inside the app chart is an operational liability | Managed PG or an operator (CloudNativePG example in the chart README) |
+| `database.internal.*` | Replaced by the optional PostgreSQL subchart, which has its own values | `postgresql.*` (see [postgresql.md](postgresql.md)), managed PG or an operator (CloudNativePG example in the chart README) |
 | `nginx.*` | Modern ingress controllers make the extra proxy hop redundant | `ingress.annotations` for body-size/ssl-redirect tuning; `portal.existingConfigMap` for custom portal nginx config |
 | `internalTLS.*` | ~30-value surface that overlaps with service-mesh transparent TLS | Istio/Linkerd |
 | Probe tuning (`livenessProbe`/`readinessProbe` per component) | Sane fixed defaults; tuning probes usually masks real problems | `core.startupProbe` covers the slow-boot case |

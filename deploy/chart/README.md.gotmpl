@@ -825,7 +825,7 @@ This chart is a redesign, not a drop-in replacement. Migration steps:
 |---------------|-------------|
 | `expose.type: ingress` | `ingress.enabled: true` |
 | `expose.ingress.*` | `ingress.*` |
-| `database.type: internal` | Not supported — use external DB |
+| `database.type: internal` | `postgresql.enabled: true` (see [docs/postgresql.md](docs/postgresql.md)) or an external database |
 | `database.external.*` | `database.*` |
 | `redis.type: internal` | `valkey.enabled: true` |
 | `redis.external.*` | `externalRedis.*` |
