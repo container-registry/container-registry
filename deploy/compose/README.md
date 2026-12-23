@@ -119,6 +119,52 @@ docker compose exec -T postgresql \
 docker compose up -d
 ```
 
+## Move from Upstream Harbor
+
+These steps move a Harbor installed with the upstream installer (bundled
+database, registry data on local disk) to this compose file on the same host.
+They were tested from upstream 2.14.6, 2.15.5 and 2.16.0. External databases and
+object storage are not covered. `/data` stands for the `data_volume` in
+`harbor.yml`. The steps only read from it, so the old install can be started
+again if something fails.
+
+```bash
+# 1. In the upstream installer directory: stop Harbor and dump the database
+docker compose down
+docker compose up -d postgresql
+until docker compose exec -T postgresql pg_isready -U postgres; do sleep 2; done
+docker compose exec -T postgresql pg_dump -U postgres -d registry > harbor.sql
+grep -q -- '-- PostgreSQL database dump complete' harbor.sql && echo "dump OK"
+docker compose down
+
+# 2. After "dump OK", in deploy/compose: move harbor.sql here, create .env as in
+#    the Quick Start, and take over both keys instead of generating new ones
+mkdir -p config
+sudo cat /data/secret/keys/secretkey > config/secret_key
+sudo cat /data/secret/core/private_key.pem > config/token_service_key.pem
+chmod 644 config/secret_key config/token_service_key.pem
+
+# 3. Restore the database. Go on only if this prints "restore OK"
+docker compose up -d --wait postgresql &&
+docker compose exec -T postgresql \
+  sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -q -v ON_ERROR_STOP=1' < harbor.sql &&
+  echo "restore OK"
+
+# 4. Copy the registry data. The volume name starts with COMPOSE_PROJECT_NAME
+docker compose create registry
+docker run --rm -v /data/registry:/from:ro -v harbor_registry-data:/to \
+  docker.io/library/postgres:19-alpine cp -a /from/. /to/
+
+# 5. Start Harbor. Core migrates the database on the first start
+docker compose up -d
+```
+
+Users keep their passwords, including `admin`: `HARBOR_ADMIN_PASSWORD` in `.env`
+is ignored once the database has one. Other `harbor.yml` settings, such as the
+certificate and proxy, have to be set again in `.env`. Webhooks to private
+addresses are blocked by default here. If you use them, set
+`HARBOR_WEBHOOK_EGRESS_POLICY=block_restricted` before step 5.
+
 ## TLS Certificates
 
 TLS is enabled by default. Set `TLS_CERT` and `TLS_KEY` in `.env` to absolute paths on the host:
