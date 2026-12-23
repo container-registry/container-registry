@@ -15,38 +15,16 @@
 package collapse
 
 import (
-	"encoding/json"
 	"sync"
 	"time"
 )
-
-// IndexChildren returns the manifest digests an OCI index or Docker manifest list names.
-func IndexChildren(body []byte) []string {
-	var index struct {
-		Manifests []struct {
-			Digest string `json:"digest"`
-		} `json:"manifests"`
-	}
-	if err := json.Unmarshal(body, &index); err != nil {
-		return nil
-	}
-	children := make([]string, 0, len(index.Manifests))
-	for _, m := range index.Manifests {
-		if m.Digest != "" {
-			children = append(children, m.Digest)
-		}
-	}
-	return children
-}
 
 type entry struct {
 	value   string
 	expires time.Time
 }
 
-// Window is a bounded map whose entries expire after a fixed TTL. It is per
-// core instance: with several replicas a platform manifest may still be
-// audited on its own, but no entry is dropped.
+// Window is a bounded map whose entries expire after a fixed TTL, per core instance.
 type Window struct {
 	mu      sync.Mutex
 	ttl     time.Duration
