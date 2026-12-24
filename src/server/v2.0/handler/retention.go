@@ -474,6 +474,9 @@ func (r *retentionAPI) GetRetentionTaskLog(ctx context.Context, params operation
 }
 
 func (r *retentionAPI) requireAccess(ctx context.Context, p *policy.Metadata, action rbac.Action, subresources ...rbac.Resource) error {
+	if p.Scope == nil {
+		return errors.BadRequestError(nil).WithMessage("retention policy scope is required")
+	}
 	switch p.Scope.Level {
 	case "project":
 		if len(subresources) == 0 {
