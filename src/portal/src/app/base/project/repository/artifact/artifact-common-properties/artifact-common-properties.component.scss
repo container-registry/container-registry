@@ -5,3 +5,12 @@
 .stack-block {
   overflow-wrap: anywhere;
 }
+
+.pre-line {
+  white-space: pre-line;
+}
+
+// the config block only groups its fields, so drop the empty value box
+:host ::ng-deep .config-block > .stack-block-label .stack-block-content {
+  display: none;
+}
