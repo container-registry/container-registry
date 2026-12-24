@@ -1,0 +1,19 @@
+suite: NOTES.txt
+templates:
+  - templates/NOTES.txt
+set:
+  externalURL: https://harbor.example.com
+  database.host: postgres.example.com
+  harborAdminPassword: Harbor12345
+tests:
+  - it: should name the policy a leftover allowPrivateNetworkAccess stands for
+    set:
+      network.allowPrivateNetworkAccess: false
+    asserts:
+      - matchRegexRaw:
+          pattern: "DEPRECATED: network.allowPrivateNetworkAccess \\(false\\) stands for\nnetwork.webhookEgress.policy: public_only"
+
+  - it: should not mention the deprecated value when it is unset
+    asserts:
+      - notMatchRegexRaw:
+          pattern: DEPRECATED

@@ -1,45 +1,107 @@
-suite: removed network values
+suite: deprecated network values
 templates:
   - templates/validate-values.yaml
+  - templates/core.configmap.yaml
+  - templates/jobservice.configmap-env.yaml
 set:
   externalURL: https://harbor.example.com
   database.host: postgres.example.com
   harborAdminPassword: Harbor12345
 tests:
-  # Pins: the removed value fails the render instead of being dropped, which would widen
-  # false (public_only) to the block_restricted default.
-  - it: should fail when the removed allowPrivateNetworkAccess is false
-    set:
-      network.allowPrivateNetworkAccess: false
-    asserts:
-      - failedTemplate:
-          errorMessage: "network.allowPrivateNetworkAccess (false) was removed: set network.webhookEgress.policy instead (true: allow_all, false: public_only, unset: block_restricted) and remove network.allowPrivateNetworkAccess."
-
-  # Pins: true does not silently keep allow_all either; it must be spelled out as the policy.
-  - it: should fail when the removed allowPrivateNetworkAccess is true
+  - it: should apply a leftover allowPrivateNetworkAccess true as allow_all in core
+    template: templates/core.configmap.yaml
     set:
       network.allowPrivateNetworkAccess: true
     asserts:
-      - failedTemplate:
-          errorMessage: "network.allowPrivateNetworkAccess (true) was removed: set network.webhookEgress.policy instead (true: allow_all, false: public_only, unset: block_restricted) and remove network.allowPrivateNetworkAccess."
+      - equal:
+          path: data.HARBOR_WEBHOOK_EGRESS_POLICY
+          value: allow_all
 
-  # Pins: a policy does not excuse the leftover value.
-  - it: should fail when the removed allowPrivateNetworkAccess is set next to a policy
+  - it: should apply a leftover allowPrivateNetworkAccess true as allow_all in jobservice
+    template: templates/jobservice.configmap-env.yaml
+    set:
+      network.allowPrivateNetworkAccess: true
+    asserts:
+      - equal:
+          path: data.HARBOR_WEBHOOK_EGRESS_POLICY
+          value: allow_all
+
+  - it: should apply a leftover allowPrivateNetworkAccess false as public_only in core
+    template: templates/core.configmap.yaml
+    set:
+      network.allowPrivateNetworkAccess: false
+    asserts:
+      - equal:
+          path: data.HARBOR_WEBHOOK_EGRESS_POLICY
+          value: public_only
+
+  - it: should apply a leftover allowPrivateNetworkAccess false as public_only in jobservice
+    template: templates/jobservice.configmap-env.yaml
+    set:
+      network.allowPrivateNetworkAccess: false
+    asserts:
+      - equal:
+          path: data.HARBOR_WEBHOOK_EGRESS_POLICY
+          value: public_only
+
+  # Pins: --reuse-values from a chart older than webhookEgress.
+  - it: should apply the leftover value without a webhookEgress block
+    template: templates/core.configmap.yaml
+    set:
+      network.allowPrivateNetworkAccess: false
+      network.webhookEgress: null
+    asserts:
+      - equal:
+          path: data.HARBOR_WEBHOOK_EGRESS_POLICY
+          value: public_only
+
+  - it: should render when the leftover value and the policy agree
+    template: templates/core.configmap.yaml
     set:
       network.allowPrivateNetworkAccess: false
       network.webhookEgress.policy: public_only
     asserts:
+      - equal:
+          path: data.HARBOR_WEBHOOK_EGRESS_POLICY
+          value: public_only
+
+  # Pins: neither value wins silently, which could widen egress.
+  - it: should fail when false is set next to a wider policy
+    template: templates/validate-values.yaml
+    set:
+      network.allowPrivateNetworkAccess: false
+      network.webhookEgress.policy: block_restricted
+    asserts:
       - failedTemplate:
-          errorMessage: "network.allowPrivateNetworkAccess (false) was removed: set network.webhookEgress.policy instead (true: allow_all, false: public_only, unset: block_restricted) and remove network.allowPrivateNetworkAccess."
+          errorMessage: "network.allowPrivateNetworkAccess (false) stands for the policy public_only, but network.webhookEgress.policy is block_restricted: remove the deprecated network.allowPrivateNetworkAccess to use block_restricted."
+
+  - it: should fail when true is set next to a narrower policy
+    template: templates/validate-values.yaml
+    set:
+      network.allowPrivateNetworkAccess: true
+      network.webhookEgress.policy: public_only
+    asserts:
+      - failedTemplate:
+          errorPattern: "stands for the policy allow_all, but network.webhookEgress.policy is public_only"
+
+  - it: should fail when the leftover value is not a boolean
+    template: templates/validate-values.yaml
+    set:
+      network.allowPrivateNetworkAccess: "maybe"
+    asserts:
+      - failedTemplate:
+          errorPattern: "network.allowPrivateNetworkAccess \\(maybe\\) must be true or false"
 
   # Pins: the empty default of earlier values files has no effect, so it still renders.
   - it: should render with an empty allowPrivateNetworkAccess
+    template: templates/validate-values.yaml
     set:
       network.allowPrivateNetworkAccess: ""
     asserts:
       - notFailedTemplate: {}
 
   - it: should render with only a policy
+    template: templates/validate-values.yaml
     set:
       network.webhookEgress.policy: allow_all
     asserts:

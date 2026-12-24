@@ -53,7 +53,7 @@ stale-exempt =::
    targetMemoryUtilizationPercentage"
 - '#/$defs/harborComponent/properties/autoscaling/properties/metrics'
 - '#/$defs/harborComponent/properties/autoscaling/properties/behavior'
-# removed value, kept so harbor.validateValues can fail with a migration hint
+# deprecated value, still accepted but no longer in values.yaml
 - '#/properties/network/properties/allowPrivateNetworkAccess'
 
 defn main(values-file='values.yaml' schema-file='values.schema.json' mode=''):

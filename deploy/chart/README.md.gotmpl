@@ -838,8 +838,9 @@ kubectl -n harbor patch deployment valkey \
 
 ### Webhook egress policy
 
-`network.allowPrivateNetworkAccess` was removed. If it is still `true` or
-`false`, the upgrade stops. Remove it and set `network.webhookEgress.policy`:
+`network.webhookEgress.policy` replaces `network.allowPrivateNetworkAccess`. A
+leftover `true` or `false` still works while no policy is set, and
+`helm upgrade` prints the policy it stands for:
 
 | `network.allowPrivateNetworkAccess` | `network.webhookEgress.policy` |
 |---|---|
@@ -847,11 +848,14 @@ kubectl -n harbor patch deployment valkey \
 | `false` | `public_only` |
 | not set | not set, which means `block_restricted` |
 
+Set the policy and remove the old value. If both are set and differ, or if the
+old value is any other text, the chart stops with an error.
+
 In the 2.15 chart, not set meant `public_only`. Set `public_only` to keep that;
 `block_restricted` also lets webhooks reach private networks.
 
-With `--reset-then-reuse-values`, add
-`--set network.allowPrivateNetworkAccess=null` and
+With `--reset-then-reuse-values`, a stored value keeps working. To replace it,
+add `--set network.allowPrivateNetworkAccess=null` and
 `--set network.webhookEgress.policy=...` with the policy from the table.
 
 ### Trivy image
