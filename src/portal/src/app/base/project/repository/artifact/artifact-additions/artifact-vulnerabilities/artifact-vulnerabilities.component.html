@@ -8,6 +8,45 @@
             </div>
         </div>
     </div>
+    <div
+        class="col-lg-12 col-md-12 col-sm-12 col-xs-12 vul-summary"
+        *ngIf="hasReport">
+        <span>{{
+            'VULNERABILITY.SCANNED_AT'
+                | translate
+                    : {
+                          time: generatedAt | harborDatetime : 'short',
+                          scanner: getScannerInfo(scanner)
+                      }
+        }}</span>
+        <span class="font-weight-600">{{
+            'VULNERABILITY.FIX_SUMMARY'
+                | translate
+                    : { fixable: fixableCount, total: scanningResults.length }
+        }}</span>
+        <span class="vul-filters" *ngIf="scanningResults?.length">
+            <clr-checkbox-wrapper *ngFor="let item of severityCounts">
+                <input
+                    type="checkbox"
+                    clrCheckbox
+                    [checked]="!hiddenSeverities.has(item.severity)"
+                    (change)="toggleSeverity(item.severity)" />
+                <label
+                    >{{ severityText(item.severity) | translate }} ({{
+                        item.count
+                    }})</label
+                >
+            </clr-checkbox-wrapper>
+            <clr-checkbox-wrapper>
+                <input
+                    type="checkbox"
+                    clrCheckbox
+                    [checked]="onlyFixable"
+                    (change)="toggleOnlyFixable()" />
+                <label>{{ 'VULNERABILITY.ONLY_FIXABLE' | translate }}</label>
+            </clr-checkbox-wrapper>
+        </span>
+    </div>
     <div class="col-lg-12 col-md-12 col-sm-12 col-xs-12">
         <clr-datagrid [clrDgLoading]="loading" (clrDgRefresh)="load($event)">
             <clr-dg-action-bar>
@@ -80,14 +119,19 @@
                 'VULNERABILITY.GRID.IN_ALLOW_LIST' | translate
             }}</clr-dg-column>
             <clr-dg-placeholder>
-                <span *ngIf="hasScanned(); else elseBlock">{{
-                    'VULNERABILITY.STATE.OTHER_STATUS' | translate
+                <span *ngIf="scanningResults?.length; else noResults">{{
+                    'VULNERABILITY.NO_FILTER_MATCH' | translate
                 }}</span>
+                <ng-template #noResults>
+                    <span *ngIf="hasScanned(); else elseBlock">{{
+                        'VULNERABILITY.STATE.OTHER_STATUS' | translate
+                    }}</span>
+                </ng-template>
                 <ng-template #elseBlock>
                     {{ 'VULNERABILITY.CHART.TOOLTIPS_TITLE_ZERO' | translate }}
                 </ng-template>
             </clr-dg-placeholder>
-            <clr-dg-row *clrDgItems="let res of scanningResults">
+            <clr-dg-row *clrDgItems="let res of visibleResults">
                 <clr-dg-cell>
                     <span *ngIf="!res.links || res.links.length === 0">{{
                         res.id
@@ -196,19 +240,19 @@
                 <clr-dg-pagination
                     #pagination
                     [clrDgPageSize]="pageSize"
-                    [clrDgTotalItems]="scanningResults?.length">
+                    [clrDgTotalItems]="visibleResults?.length">
                     <clr-dg-page-size
                         [clrPageSizeOptions]="clrPageSizeOptions"
                         >{{
                             'PAGINATION.PAGE_SIZE' | translate
                         }}</clr-dg-page-size
                     >
-                    <span *ngIf="scanningResults?.length"
+                    <span *ngIf="visibleResults?.length"
                         >{{ pagination.firstItem + 1 }} -
                         {{ pagination.lastItem + 1 }}
                         {{ 'VULNERABILITY.GRID.FOOT_OF' | translate }}</span
                     >
-                    {{ scanningResults?.length }}
+                    {{ visibleResults?.length }}
                     {{ 'VULNERABILITY.GRID.FOOT_ITEMS' | translate }}
                 </clr-dg-pagination>
             </clr-dg-footer>

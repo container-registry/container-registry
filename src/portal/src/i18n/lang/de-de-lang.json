@@ -1161,7 +1161,11 @@
         "REPORTED_BY": "GEMELDET VON {{scanner}}",
         "NO_SCANNER": "KEIN SCANNER",
         "TRIGGER_STOP_SUCCESS": "Alle Scans erfolgreich zum Anhalten aufgefordert!",
-        "STOP_NOW": "Stop Scan Vulnerability"
+        "STOP_NOW": "Stop Scan Vulnerability",
+        "SCANNED_AT": "Scanned {{time}} by {{scanner}}",
+        "FIX_SUMMARY": "{{fixable}} of {{total}} have a fix",
+        "ONLY_FIXABLE": "Has fix",
+        "NO_FILTER_MATCH": "No vulnerabilities match the selected filters."
     },
     "PUSH_IMAGE": {
         "TITLE": "Push Befehl",

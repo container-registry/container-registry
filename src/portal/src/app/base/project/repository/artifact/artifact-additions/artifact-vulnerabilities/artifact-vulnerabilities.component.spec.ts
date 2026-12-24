@@ -35,6 +35,7 @@ import { ErrorHandler } from '../../../../../../shared/units/error-handler';
 import { SessionService } from '../../../../../../shared/services/session.service';
 import { SessionUser } from '../../../../../../shared/entities/session-user';
 import { delay } from 'rxjs/operators';
+import { HarborDatetimePipe } from '../../../../../../shared/pipes/harbor-datetime.pipe';
 
 describe('ArtifactVulnerabilitiesComponent', () => {
     let component: ArtifactVulnerabilitiesComponent;
@@ -121,7 +122,10 @@ describe('ArtifactVulnerabilitiesComponent', () => {
                     },
                 }),
             ],
-            declarations: [ArtifactVulnerabilitiesComponent],
+            declarations: [
+                ArtifactVulnerabilitiesComponent,
+                HarborDatetimePipe,
+            ],
             providers: [
                 ErrorHandler,
                 SystemInfoService,
@@ -176,5 +180,67 @@ describe('ArtifactVulnerabilitiesComponent', () => {
         const scanBtn: HTMLButtonElement =
             fixture.nativeElement.querySelector('#scan-btn');
         expect(scanBtn.innerText).toContain('VULNERABILITY.SCAN_NOW');
+    });
+
+    it('should summarize the scan and filter rows by severity and fix', async () => {
+        fixture.detectChanges();
+        await fixture.whenStable();
+        fixture.detectChanges();
+        const summary: HTMLElement =
+            fixture.nativeElement.querySelector('.vul-summary');
+        expect(summary.textContent).toContain('VULNERABILITY.SCANNED_AT');
+        expect(summary.textContent).toContain('VULNERABILITY.FIX_SUMMARY');
+        expect(summary.querySelectorAll('input').length).toEqual(3);
+        expect(component.fixableCount).toEqual(2);
+        expect(component.severityCounts).toEqual([
+            { severity: 'low', count: 1 },
+            { severity: 'high', count: 1 },
+        ]);
+        component.toggleSeverity('high');
+        expect(component.visibleResults.map(v => v.id)).toEqual(['123']);
+        fixture.detectChanges();
+        expect(
+            fixture.nativeElement.querySelectorAll('clr-dg-row').length
+        ).toEqual(1);
+        component.toggleSeverity('high');
+        const noFix = mockedVulnerabilities[0].id;
+        component.scanningResults = component.scanningResults.map(v =>
+            v.id === noFix ? { ...v, fix_version: '' } : v
+        );
+        component.toggleOnlyFixable();
+        expect(component.visibleResults.map(v => v.id)).toEqual(['456']);
+    });
+
+    it('should explain when the filters hide every row', async () => {
+        fixture.detectChanges();
+        await fixture.whenStable();
+        component.toggleSeverity('high');
+        component.toggleSeverity('low');
+        fixture.detectChanges();
+        expect(
+            fixture.nativeElement.querySelector('clr-dg-placeholder')
+                .textContent
+        ).toContain('VULNERABILITY.NO_FILTER_MATCH');
+    });
+
+    it('should keep the summary for a scan without findings', async () => {
+        const additionsService = TestBed.inject(AdditionsService);
+        spyOn(additionsService, 'getDetailByLink').and.returnValue(
+            of({
+                keyForTest: {
+                    scanner: { name: 'Trivy', version: '1' },
+                    vulnerabilities: [],
+                },
+            }) as any
+        );
+        component.refresh();
+        fixture.detectChanges();
+        await fixture.whenStable();
+        fixture.detectChanges();
+        expect(component.scanningResults).toEqual([]);
+        expect(
+            fixture.nativeElement.querySelector('.vul-summary')
+        ).toBeTruthy();
+        expect(fixture.nativeElement.querySelector('.vul-filters')).toBeFalsy();
     });
 });

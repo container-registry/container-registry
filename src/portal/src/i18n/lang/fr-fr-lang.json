@@ -1163,7 +1163,11 @@
         "REPORTED_BY": "Rapporté par {{scanner}}",
         "NO_SCANNER": "Aucun scanneur",
         "TRIGGER_STOP_SUCCESS": "Déclenchement avec succès de l'arrêt d'analyse",
-        "STOP_NOW": "Arrêter le scan de vulnérabilités"
+        "STOP_NOW": "Arrêter le scan de vulnérabilités",
+        "SCANNED_AT": "Scanned {{time}} by {{scanner}}",
+        "FIX_SUMMARY": "{{fixable}} of {{total}} have a fix",
+        "ONLY_FIXABLE": "Has fix",
+        "NO_FILTER_MATCH": "No vulnerabilities match the selected filters."
     },
     "PUSH_IMAGE": {
         "TITLE": "Commande de push",

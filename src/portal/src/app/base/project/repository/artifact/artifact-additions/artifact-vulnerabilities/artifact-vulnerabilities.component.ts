@@ -70,6 +70,12 @@ export class ArtifactVulnerabilitiesComponent implements OnInit, OnDestroy {
     scanner: ScannerVo;
 
     scanningResults: VulnerabilityItem[] = [];
+    visibleResults: VulnerabilityItem[] = [];
+    generatedAt: string;
+    hasReport = false;
+    severityCounts: Array<{ severity: string; count: number }> = [];
+    hiddenSeverities = new Set<string>();
+    onlyFixable: boolean = false;
     loading: boolean = false;
     severitySort: ClrDatagridComparatorInterface<VulnerabilityItem>;
     cvssSort: ClrDatagridComparatorInterface<VulnerabilityItem>;
@@ -188,6 +194,12 @@ export class ArtifactVulnerabilitiesComponent implements OnInit, OnDestroy {
                             this.scanner = (
                                 Object.values(this.scan_overview)[0] as any
                             ).scanner;
+                            this.generatedAt = (
+                                Object.values(this.scan_overview)[0] as any
+                            ).generated_at;
+                            this.hasReport = true;
+                            this.countSeverities();
+                            this.applyFilters();
                         }
                     },
                     error => {
@@ -225,6 +237,41 @@ export class ArtifactVulnerabilitiesComponent implements OnInit, OnDestroy {
 
     refresh(): void {
         this.getVulnerabilities();
+    }
+
+    get fixableCount(): number {
+        return this.scanningResults.filter(v => v.fix_version).length;
+    }
+
+    countSeverities() {
+        const counts = new Map<string, number>();
+        this.scanningResults.forEach(v =>
+            counts.set(v.severity, (counts.get(v.severity) || 0) + 1)
+        );
+        this.severityCounts = Array.from(counts, ([severity, count]) => ({
+            severity,
+            count,
+        }));
+    }
+
+    toggleSeverity(severity: string) {
+        if (!this.hiddenSeverities.delete(severity)) {
+            this.hiddenSeverities.add(severity);
+        }
+        this.applyFilters();
+    }
+
+    toggleOnlyFixable() {
+        this.onlyFixable = !this.onlyFixable;
+        this.applyFilters();
+    }
+
+    applyFilters() {
+        this.visibleResults = this.scanningResults.filter(
+            v =>
+                !this.hiddenSeverities.has(v.severity) &&
+                (!this.onlyFixable || !!v.fix_version)
+        );
     }
 
     scanNow() {
