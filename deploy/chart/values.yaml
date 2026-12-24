@@ -135,7 +135,8 @@ network:
   webhookEgress:
     # -- Destinations webhook and Slack notifications may reach. allow_all: no checks.
     # block_restricted: private networks allowed; loopback, link-local and cloud metadata blocked.
-    # public_only: public addresses only. Empty means block_restricted.
+    # public_only: public addresses only. Empty means block_restricted, or the policy that the
+    # deprecated network.allowPrivateNetworkAccess stands for (true: allow_all, false: public_only).
     policy: ""
     # -- Destinations always allowed, whatever the policy: IPs, CIDRs, hostnames and "*.domain"
     # suffixes. Allowlisted hostnames are trusted wherever DNS points them.

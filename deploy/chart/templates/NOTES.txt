@@ -55,6 +55,11 @@ Harbor has been installed!
 {{- if eq (include "harbor.trivy.enabled" .) "true" }}
    - Trivy Scanner: {{ include "harbor.trivy" . }}
 {{- end }}
+{{- with include "harbor.legacyWebhookEgressPolicy" . }}
+
+DEPRECATED: network.allowPrivateNetworkAccess ({{ $.Values.network.allowPrivateNetworkAccess }}) stands for
+network.webhookEgress.policy: {{ . }}. Set that policy and remove network.allowPrivateNetworkAccess.
+{{- end }}
 
 5. For more information:
    - Harbor documentation: https://goharbor.io/docs/

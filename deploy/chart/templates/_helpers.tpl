@@ -595,10 +595,15 @@ Validate required values
 {{- if not (hasKey (.Values.postgresql | default dict) "enabled") }}
 {{- fail "Upgrading from a harbor-next 2.15 chart with --reuse-values is not supported: it drops the new chart defaults. Pass your values file (helm upgrade -f values.yaml) or use --reset-then-reuse-values." }}
 {{- end }}
-{{- /* Dropping the removed value silently would widen false (public_only) to the block_restricted default. */}}
 {{- $legacyEgress := (.Values.network | default dict).allowPrivateNetworkAccess }}
 {{- if and (not (kindIs "invalid" $legacyEgress)) (ne (toString $legacyEgress) "") }}
-{{- fail (printf "network.allowPrivateNetworkAccess (%v) was removed: set network.webhookEgress.policy instead (true: allow_all, false: public_only, unset: block_restricted) and remove network.allowPrivateNetworkAccess." $legacyEgress) }}
+{{- $mapped := include "harbor.legacyWebhookEgressPolicy" . }}
+{{- $policy := (.Values.network.webhookEgress | default dict).policy }}
+{{- if not $mapped }}
+{{- fail (printf "network.allowPrivateNetworkAccess (%v) must be true or false. It is deprecated: set network.webhookEgress.policy instead (true: allow_all, false: public_only, unset: block_restricted) and remove network.allowPrivateNetworkAccess." $legacyEgress) }}
+{{- else if and $policy (ne $policy $mapped) }}
+{{- fail (printf "network.allowPrivateNetworkAccess (%v) stands for the policy %s, but network.webhookEgress.policy is %s: remove the deprecated network.allowPrivateNetworkAccess to use %s." $legacyEgress $mapped $policy $policy) }}
+{{- end }}
 {{- end }}
 {{- if and (include "harbor.registry.goharbor" .) (eq (toString (.Values.registry.controller | default dict).enabled) "false") }}
 {{- fail "registry.controller.enabled=false with a goharbor registry image (image.source=upstream or registry-photon): it has no GC deletion API, so GC would drop database rows and keep the blobs. Remove registry.controller.enabled." }}
@@ -698,14 +703,22 @@ Validate required values
 {{- end }}
 
 {{/*
+Egress policy the deprecated network.allowPrivateNetworkAccess stands for, empty when it is unset or not a boolean.
+*/}}
+{{- define "harbor.legacyWebhookEgressPolicy" -}}
+{{- $legacy := (.Values.network | default dict).allowPrivateNetworkAccess -}}
+{{- get (dict "true" "allow_all" "false" "public_only") (toString $legacy | lower) -}}
+{{- end -}}
+
+{{/*
 Webhook and Slack egress env for core and jobservice. An empty policy renders
-block_restricted.
+the one network.allowPrivateNetworkAccess stands for, else block_restricted.
 */}}
 {{- define "harbor.webhookEgressEnv" -}}
 {{- $network := .Values.network | default dict -}}
 {{- /* --reuse-values from a release before webhookEgress existed has no such key */ -}}
 {{- $egress := $network.webhookEgress | default dict -}}
-{{- $policy := $egress.policy | default "block_restricted" -}}
+{{- $policy := $egress.policy | default (include "harbor.legacyWebhookEgressPolicy" .) | default "block_restricted" -}}
 HARBOR_WEBHOOK_EGRESS_POLICY: {{ $policy | quote }}
 HARBOR_WEBHOOK_EGRESS_ALLOWLIST: {{ join "," ($egress.allowlist | default list) | quote }}
 {{- end -}}

@@ -859,8 +859,9 @@ kubectl -n harbor patch deployment valkey \
 
 ### Webhook egress policy
 
-`network.allowPrivateNetworkAccess` was removed. If it is still `true` or
-`false`, the upgrade stops. Remove it and set `network.webhookEgress.policy`:
+`network.webhookEgress.policy` replaces `network.allowPrivateNetworkAccess`. A
+leftover `true` or `false` still works while no policy is set, and
+`helm upgrade` prints the policy it stands for:
 
 | `network.allowPrivateNetworkAccess` | `network.webhookEgress.policy` |
 |---|---|
@@ -868,11 +869,14 @@ kubectl -n harbor patch deployment valkey \
 | `false` | `public_only` |
 | not set | not set, which means `block_restricted` |
 
+Set the policy and remove the old value. If both are set and differ, or if the
+old value is any other text, the chart stops with an error.
+
 In the 2.15 chart, not set meant `public_only`. Set `public_only` to keep that;
 `block_restricted` also lets webhooks reach private networks.
 
-With `--reset-then-reuse-values`, add
-`--set network.allowPrivateNetworkAccess=null` and
+With `--reset-then-reuse-values`, a stored value keeps working. To replace it,
+add `--set network.allowPrivateNetworkAccess=null` and
 `--set network.webhookEgress.policy=...` with the policy from the table.
 
 ### Trivy image
@@ -1169,7 +1173,7 @@ Kubernetes: `>=1.28.0-0`
 | nameOverride | string | `""` | Override the chart name |
 | network | object | `{"webhookEgress":{"allowlist":[],"policy":""}}` | Outbound network policy for webhook and Slack notification targets |
 | network.webhookEgress.allowlist | list | `[]` | Destinations always allowed, whatever the policy: IPs, CIDRs, hostnames and "*.domain" suffixes. Allowlisted hostnames are trusted wherever DNS points them. |
-| network.webhookEgress.policy | string | `""` | Destinations webhook and Slack notifications may reach. allow_all: no checks. block_restricted: private networks allowed; loopback, link-local and cloud metadata blocked. public_only: public addresses only. Empty means block_restricted. |
+| network.webhookEgress.policy | string | `""` | Destinations webhook and Slack notifications may reach. allow_all: no checks. block_restricted: private networks allowed; loopback, link-local and cloud metadata blocked. public_only: public addresses only. Empty means block_restricted, or the policy that the deprecated network.allowPrivateNetworkAccess stands for (true: allow_all, false: public_only). |
 | portal.affinity | object | `{}` | Affinity rules for Portal pods |
 | portal.annotations | object | `{}` | Annotations for the Portal workload object (Deployment) |
 | portal.autoscaling | object | See [values.yaml](values.yaml) | HorizontalPodAutoscaler. See `core.autoscaling` for full docs. |

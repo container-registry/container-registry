@@ -216,7 +216,7 @@
       "additionalProperties": false,
       "properties": {
         "allowPrivateNetworkAccess": {
-          "description": "Removed, use network.webhookEgress.policy. Kept in the schema so the chart can fail with a migration message instead of a generic schema error."
+          "description": "Deprecated, use network.webhookEgress.policy. While that policy is empty, true is applied as allow_all and false as public_only. A different policy next to it, or any other non-empty value, fails the render."
         },
         "webhookEgress": {
           "type": "object",
