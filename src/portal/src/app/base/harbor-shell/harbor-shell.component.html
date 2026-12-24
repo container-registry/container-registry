@@ -223,7 +223,14 @@
                         clrVerticalNavIcon></clr-icon>
                     {{ 'SIDE_NAV.HARBOR_API_MANAGEMENT' | translate }}
                 </a>
-                <a class="pointer" clrVerticalNavLink (click)="whatsNew.open()">
+                <a
+                    class="pointer"
+                    clrVerticalNavLink
+                    role="button"
+                    tabindex="0"
+                    (click)="whatsNew.open()"
+                    (keydown.enter)="whatsNew.open()"
+                    (keydown.space)="$event.preventDefault(); whatsNew.open()">
                     <clr-icon shape="new" clrVerticalNavIcon></clr-icon>
                     {{ 'SIDE_NAV.WHATS_NEW' | translate }}
                 </a>
