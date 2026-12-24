@@ -79,8 +79,8 @@ export class ProjectPolicy {
         this.RegistryId = null;
         this.ProxySpeedKb = -1;
         this.MaxUpstreamConn = -1;
-        this.ProxyCacheRefreshDuration = DEFAULT_PROXY_CACHE_REFRESH_MINUTES;
-        this.ProxyCacheMissDuration = DEFAULT_PROXY_CACHE_MISS_MINUTES;
+        this.ProxyCacheRefreshDuration = PROXY_CACHE_OFF;
+        this.ProxyCacheMissDuration = PROXY_CACHE_OFF;
         this.ProxyCacheLocalOnNotFound = false;
         this.ProxyReferrerAPI = false;
         this.ProxyCacheFilterPattern = null;
@@ -109,10 +109,10 @@ export class ProjectPolicy {
         this.ProxyCacheRefreshDuration = pro.metadata
             .proxy_cache_refresh_duration
             ? Number(pro.metadata.proxy_cache_refresh_duration)
-            : DEFAULT_PROXY_CACHE_REFRESH_MINUTES;
+            : PROXY_CACHE_OFF;
         this.ProxyCacheMissDuration = pro.metadata.proxy_cache_miss_duration
             ? Number(pro.metadata.proxy_cache_miss_duration)
-            : DEFAULT_PROXY_CACHE_MISS_MINUTES;
+            : PROXY_CACHE_OFF;
         this.ProxyCacheLocalOnNotFound =
             pro.metadata.proxy_cache_local_on_not_found === 'true';
         this.ProxyReferrerAPI =
@@ -124,13 +124,13 @@ export class ProjectPolicy {
     }
 }
 const PAGE_SIZE: number = 100;
-export const DEFAULT_PROXY_CACHE_REFRESH_MINUTES = 1440;
-export const DEFAULT_PROXY_CACHE_MISS_MINUTES = 10;
+// an unset duration means that Harbor asks upstream on every pull
+export const PROXY_CACHE_OFF = 0;
 const MIN_PROXY_CACHE_MISS_MINUTES = 5;
 const MAX_PROXY_CACHE_MISS_MINUTES = 30;
 const MAX_PROXY_CACHE_REFRESH_MINUTES = 525600;
 
-// -1 never re-checks; 0 and fractions are invalid
+// 0 is off, -1 never re-checks; fractions are invalid
 export function validProxyCacheDuration(
     value: number | string | null | undefined,
     min: number,
@@ -143,7 +143,7 @@ export function validProxyCacheDuration(
     if (!Number.isInteger(v)) {
         return false;
     }
-    if (v === -1) {
+    if (v === -1 || v === PROXY_CACHE_OFF) {
         return true;
     }
     return v >= min && (max === undefined || v <= max);

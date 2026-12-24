@@ -195,6 +195,10 @@ func (a *projectAPI) CreateProject(ctx context.Context, params operation.CreateP
 		return a.SendError(ctx, err)
 	}
 
+	if req.RegistryID != nil {
+		setDefaultProxyCacheDurations(req.Metadata)
+	}
+
 	var ownerID int
 	// TODO: revise the ownerID in project model.
 	// set the owner as the system admin when the API being called by replication
@@ -942,7 +946,19 @@ func (a *projectAPI) validateProjectReq(ctx context.Context, req *models.Project
 	return nil
 }
 
-// validateProxyCacheDurations normalizes the refresh and miss durations, rejecting 0 and out-of-range values
+// setDefaultProxyCacheDurations stores the default durations on a new project. Unset means off, which existing projects keep.
+func setDefaultProxyCacheDurations(metadata *models.ProjectMetadata) {
+	if metadata.ProxyCacheRefreshDuration == nil {
+		v := strconv.Itoa(pkgModels.DefaultProxyCacheRefreshMinutes)
+		metadata.ProxyCacheRefreshDuration = &v
+	}
+	if metadata.ProxyCacheMissDuration == nil {
+		v := strconv.Itoa(pkgModels.DefaultProxyCacheMissMinutes)
+		metadata.ProxyCacheMissDuration = &v
+	}
+}
+
+// validateProxyCacheDurations normalizes the refresh and miss durations and rejects out-of-range values
 func validateProxyCacheDurations(metadata *models.ProjectMetadata) error {
 	if metadata == nil {
 		return nil

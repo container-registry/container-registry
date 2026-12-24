@@ -167,7 +167,7 @@ func TestDeletedIndexDigestPullAsksUpstream(t *testing.T) {
 // A deleted index is fetched once more, and pulls during that fill do not each ask upstream.
 func TestDeletedIndexIsFilledAgain(t *testing.T) {
 	r := newIndexRig(t, false)
-	p := proxyProject(nil)
+	p := newProjectDefaults()
 	_, err := r.serve(p, tagArt)
 	require.NoError(t, err)
 	children := maps.Clone(r.content)
@@ -238,7 +238,7 @@ func waitCacheFills() {
 // A restore that runs after the tag moved upstream must not bring the old index back.
 func TestStaleRestoreKeepsTag(t *testing.T) {
 	r := newIndexRig(t, false)
-	p := proxyProject(nil)
+	p := newProjectDefaults()
 	r.fill(tagArt)
 	delete(r.content, tagArt.Tag)
 	r.ctl.saveTagCheck(context.Background(), p, testUpstream, tagArt.Repository, tagArt.Tag, digestB, r.clock)
@@ -252,7 +252,7 @@ func TestStaleRestoreKeepsTag(t *testing.T) {
 // An index stored under one tag gets its missing tag back after one upstream check.
 func TestMissingTagOfStoredIndexIsRestored(t *testing.T) {
 	r := newIndexRig(t, true)
-	p := proxyProject(nil)
+	p := newProjectDefaults()
 	_, err := r.serve(p, tagArt)
 	require.NoError(t, err)
 	r.fill(tagArt)

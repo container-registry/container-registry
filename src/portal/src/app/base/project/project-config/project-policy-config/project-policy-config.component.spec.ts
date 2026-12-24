@@ -15,8 +15,7 @@ import { SystemInfoService } from '../../../../shared/services';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ConfirmationDialogComponent } from '../../../../shared/components/confirmation-dialog';
 import {
-    DEFAULT_PROXY_CACHE_MISS_MINUTES,
-    DEFAULT_PROXY_CACHE_REFRESH_MINUTES,
+    PROXY_CACHE_OFF,
     ProjectPolicy,
     ProjectPolicyConfigComponent,
     validProxyCacheDuration,
@@ -339,7 +338,7 @@ describe('proxy cache durations', () => {
         expect(validProxyCacheDuration(-1, 1)).toBeTrue();
         expect(validProxyCacheDuration(1440, 1, 525600)).toBeTrue();
         expect(validProxyCacheDuration(525601, 1, 525600)).toBeFalse();
-        expect(validProxyCacheDuration(0, 1)).toBeFalse();
+        expect(validProxyCacheDuration(0, 1)).toBeTrue();
         expect(validProxyCacheDuration(-2, 1)).toBeFalse();
         expect(validProxyCacheDuration(1.5, 1)).toBeFalse();
         expect(validProxyCacheDuration(null, 1)).toBeFalse();
@@ -350,17 +349,13 @@ describe('proxy cache durations', () => {
         expect(validProxyCacheDuration(30, 5, 30)).toBeTrue();
         expect(validProxyCacheDuration(4, 5, 30)).toBeFalse();
         expect(validProxyCacheDuration(31, 5, 30)).toBeFalse();
-        expect(validProxyCacheDuration(0, 5, 30)).toBeFalse();
+        expect(validProxyCacheDuration(0, 5, 30)).toBeTrue();
     });
-    it('defaults unset durations and reads stored ones', () => {
+    it('shows unset durations as off and reads stored ones', () => {
         const policy = new ProjectPolicy();
         policy.initByProject({ metadata: {} } as Project);
-        expect(policy.ProxyCacheRefreshDuration).toBe(
-            DEFAULT_PROXY_CACHE_REFRESH_MINUTES
-        );
-        expect(policy.ProxyCacheMissDuration).toBe(
-            DEFAULT_PROXY_CACHE_MISS_MINUTES
-        );
+        expect(policy.ProxyCacheRefreshDuration).toBe(PROXY_CACHE_OFF);
+        expect(policy.ProxyCacheMissDuration).toBe(PROXY_CACHE_OFF);
         policy.initByProject({
             metadata: {
                 proxy_cache_refresh_duration: '-1',

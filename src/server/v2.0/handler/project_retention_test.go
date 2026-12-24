@@ -37,6 +37,7 @@ import (
 	"github.com/goharbor/harbor/src/lib/config"
 	configmetadata "github.com/goharbor/harbor/src/lib/config/metadata"
 	"github.com/goharbor/harbor/src/lib/errors"
+	promodels "github.com/goharbor/harbor/src/pkg/project/models"
 	regmodel "github.com/goharbor/harbor/src/pkg/reg/model"
 	"github.com/goharbor/harbor/src/pkg/retention/policy"
 	"github.com/goharbor/harbor/src/server/v2.0/models"
@@ -70,6 +71,9 @@ func TestCreateProjectRetention(t *testing.T) {
 		registryID  *int64
 		days        *int64
 		retentionID *string
+		durations   models.ProjectMetadata
+		wantRefresh string
+		wantMiss    string
 		wantDays    int
 		wantStatus  int
 	}{
@@ -81,6 +85,7 @@ func TestCreateProjectRetention(t *testing.T) {
 		{name: "retention ID without days", registryID: swag.Int64(1), retentionID: swag.String("73"), wantStatus: http.StatusBadRequest},
 		{name: "retention ID with days", registryID: swag.Int64(1), days: swag.Int64(30), retentionID: swag.String("73"), wantStatus: http.StatusBadRequest},
 		{name: "retention ID with zero days", registryID: swag.Int64(1), days: swag.Int64(0), retentionID: swag.String("73"), wantStatus: http.StatusBadRequest},
+		{name: "proxy cache durations", registryID: swag.Int64(1), durations: models.ProjectMetadata{ProxyCacheRefreshDuration: swag.String("0"), ProxyCacheMissDuration: swag.String("30")}, wantRefresh: "0", wantMiss: "30", wantDays: 7, wantStatus: http.StatusCreated},
 		{name: "ordinary project", wantStatus: http.StatusCreated},
 		{name: "ordinary project with retention", days: swag.Int64(30), wantStatus: http.StatusBadRequest},
 		{name: "ordinary project with zero retention", days: swag.Int64(0), wantStatus: http.StatusBadRequest},
@@ -117,6 +122,12 @@ func TestCreateProjectRetention(t *testing.T) {
 					p := args.Get(1).(*project.Project)
 					require.Equal(t, "proxy-project", p.Name)
 					require.Equal(t, lib.Int64Value(tt.registryID), p.RegistryID)
+					wantRefresh, wantMiss := tt.wantRefresh, tt.wantMiss
+					if tt.registryID != nil && wantRefresh == "" {
+						wantRefresh, wantMiss = "1440", "10" // a new proxy cache project stores the defaults
+					}
+					require.Equal(t, wantRefresh, p.Metadata[promodels.ProMetaProxyCacheRefreshDuration])
+					require.Equal(t, wantMiss, p.Metadata[promodels.ProMetaProxyCacheMissDuration])
 				}).Once()
 				if tt.registryID != nil {
 					registryCtl.On("Get", mock.Anything, int64(1)).Return(&regmodel.Registry{Type: regmodel.RegistryTypeDockerRegistry}, nil).Once()
@@ -143,7 +154,11 @@ func TestCreateProjectRetention(t *testing.T) {
 				HTTPRequest: httptest.NewRequest(http.MethodPost, "/api/v2.0/projects", nil),
 				Project: &models.ProjectReq{
 					ProjectName: "proxy-project", RegistryID: tt.registryID, RetentionDays: tt.days,
-					Metadata: &models.ProjectMetadata{RetentionID: tt.retentionID},
+					Metadata: &models.ProjectMetadata{
+						RetentionID:               tt.retentionID,
+						ProxyCacheRefreshDuration: tt.durations.ProxyCacheRefreshDuration,
+						ProxyCacheMissDuration:    tt.durations.ProxyCacheMissDuration,
+					},
 				},
 			})
 			rw := httptest.NewRecorder()

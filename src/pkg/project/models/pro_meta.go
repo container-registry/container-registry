@@ -30,6 +30,6 @@ const (
 	ProMetaProxyCacheFilterKind      = "proxy_cache_filter_kind"    // "doublestar" (default) or "regex"
 	ProMetaProxyReferrerAPI          = "proxy_referrer_api"
 	ProMetaProxyCacheLocalOnNotFound = "proxy_cache_local_on_not_found"
-	ProMetaProxyCacheRefreshDuration = "proxy_cache_refresh_duration" // minutes, -1 never re-checks
-	ProMetaProxyCacheMissDuration    = "proxy_cache_miss_duration"    // minutes, -1 keeps a miss for 7 days
+	ProMetaProxyCacheRefreshDuration = "proxy_cache_refresh_duration" // minutes, -1 never re-checks, 0 or unset asks on every pull
+	ProMetaProxyCacheMissDuration    = "proxy_cache_miss_duration"    // minutes, -1 keeps a miss for 7 days, 0 or unset keeps none
 )

@@ -201,9 +201,9 @@ func (suite *ProjectTestSuite) TestUpdateProjectProxyCacheDurations() {
 	suite.Security.On("Can", mock.Anything, mock.Anything, mock.Anything).Return(true)
 
 	for _, req := range []*apiModels.ProjectMetadata{
-		{ProxyCacheRefreshDuration: stringPtr("0")},
+		{ProxyCacheRefreshDuration: stringPtr("-2")},
 		{ProxyCacheRefreshDuration: stringPtr("abc")},
-		{ProxyCacheMissDuration: stringPtr("0")},
+		{ProxyCacheMissDuration: stringPtr("4")},
 		{ProxyCacheMissDuration: stringPtr("60")},
 	} {
 		mock.OnAnything(suite.projectCtl, "Get").Return(proxy, nil).Once()
