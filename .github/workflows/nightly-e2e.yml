@@ -149,7 +149,7 @@ jobs:
 
       - name: Generate GitHub App token
         id: app-token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ vars.SYNC_APP_ID }}
           private-key: ${{ secrets.SYNC_APP_PRIVATE_KEY }}
@@ -159,6 +159,7 @@ jobs:
           permission-contents: read
 
       - name: Build the megamerge
+        id: megamerge
         env:
           PATCHES_TOKEN: ${{ steps.app-token.outputs.token }}
         # The declared commercial patches plus the release-2.16/dev overlay that carries
@@ -190,6 +191,11 @@ jobs:
             E2E_TMP_CLONE=. \
             E2E_IMAGE_REPO="${REGISTRY_ADDRESS}/${REGISTRY_PROJECT}/" \
             ${GODOG_TAGS:+TAGS="${GODOG_TAGS}"}
+
+      - name: Run the conformance checks
+        # Overlay-defined Go checks with no Harbor stack; nightly only, even after a failed suite.
+        if: ${{ !cancelled() && steps.megamerge.outcome == 'success' && env.SUITE == 'nightly' }}
+        run: task e2e:conformance
 
       - name: Render the report
         # always(): a failing run is exactly when the report is worth having.

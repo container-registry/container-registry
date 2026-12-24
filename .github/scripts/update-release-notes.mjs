@@ -301,7 +301,8 @@ function commercialNotes(tag, tmp, token) {
     if (!succeeds('git', 'check-ref-format', '--branch', branch)) {
       throw new Failure(`Invalid commercial branch name in series: ${branch}`);
     }
-    run('git', ['-C', patches, 'fetch', '--depth=1', PATCHES_REMOTE, `${branch}:refs/remotes/origin/${branch}`], { extraEnv: gitEnv });
+    // Detached auto-maintenance rewrites the shallow file under the next fetch.
+    run('git', ['-C', patches, 'fetch', '--no-auto-maintenance', '--depth=1', PATCHES_REMOTE, `${branch}:refs/remotes/origin/${branch}`], { extraEnv: gitEnv });
     declared++;
     const changelog = tryOut('git', '-C', patches, 'cat-file', '-p', `refs/remotes/origin/${branch}:changelogs/${branch}.md`);
     let title = changelog ? (changelog.split('\n').find((entry) => entry.startsWith('# ')) ?? '').slice(2) : '';

@@ -138,8 +138,8 @@ jobs:
           tool_dir="${RUNNER_TEMP}/ah"
           base="https://github.com/artifacthub/hub/releases/download/v${AH_VERSION}"
           mkdir -p "${tool_dir}/bin"
-          curl -fsSL "${base}/${archive}" -o "${tool_dir}/${archive}"
-          curl -fsSL "${base}/ah_${AH_VERSION}_checksums.txt" -o "${tool_dir}/ah_checksums.txt"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 "${base}/${archive}" -o "${tool_dir}/${archive}"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 "${base}/ah_${AH_VERSION}_checksums.txt" -o "${tool_dir}/ah_checksums.txt"
           (cd "${tool_dir}" && grep "  ${archive}$" ah_checksums.txt | sha256sum -c -)
           tar -xzf "${tool_dir}/${archive}" -C "${tool_dir}/bin" ah
           echo "${tool_dir}/bin" >> "$GITHUB_PATH"
@@ -199,8 +199,8 @@ jobs:
           tool_dir="${RUNNER_TEMP}/oras"
           release_url="https://github.com/oras-project/oras/releases/download/v${ORAS_VERSION}"
           mkdir -p "${tool_dir}/bin"
-          curl -fsSL "${release_url}/${archive}" -o "${tool_dir}/${archive}"
-          curl -fsSL "${release_url}/oras_${ORAS_VERSION}_checksums.txt" -o "${tool_dir}/checksums.txt"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 "${release_url}/${archive}" -o "${tool_dir}/${archive}"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 "${release_url}/oras_${ORAS_VERSION}_checksums.txt" -o "${tool_dir}/checksums.txt"
           # Anchored match: checksums.txt also lists ${archive}.sbom.json.
           (cd "${tool_dir}" && grep "  ${archive}$" checksums.txt | sha256sum -c -)
           tar -xzf "${tool_dir}/${archive}" -C "${tool_dir}/bin" oras
@@ -209,9 +209,13 @@ jobs:
       - name: Push Artifact Hub repository metadata
         # artifacthub-repo.yml rides next to the chart as an OCI artifact
         # (artifacthub.io tag) — Artifact Hub reads it for ownership /
-        # verified publisher. See deploy/chart/artifacthub-repo.yml.
-        working-directory: deploy/chart
+        # verified publisher. See deploy/chart/artifacthub-repo-harbor.yml.
+        # The layer title must stay artifacthub-repo.yml, hence the copy.
         run: |
-          oras push "${REGISTRY_ADDRESS}/${REGISTRY_PROJECT}/charts/harbor:artifacthub.io" \
+          set -euo pipefail
+          dir="${RUNNER_TEMP}/artifacthub-harbor"
+          mkdir -p "${dir}"
+          cp deploy/chart/artifacthub-repo-harbor.yml "${dir}/artifacthub-repo.yml"
+          (cd "${dir}" && oras push "${REGISTRY_ADDRESS}/${REGISTRY_PROJECT}/charts/harbor:artifacthub.io" \
             --config /dev/null:application/vnd.cncf.artifacthub.config.v1+yaml \
-            artifacthub-repo.yml:application/vnd.cncf.artifacthub.repository-metadata.layer.v1.yaml
+            artifacthub-repo.yml:application/vnd.cncf.artifacthub.repository-metadata.layer.v1.yaml)
