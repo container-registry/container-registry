@@ -103,8 +103,9 @@ func Backoff(backoff bool) Option {
 // Context attaches a context to Retry so the retry loop aborts when the
 // context is canceled or its deadline is exceeded, instead of spinning until
 // the retry Timeout fires. The inter-attempt sleep also becomes cancellable.
-// When omitted, Retry still treats a context.Canceled / context.DeadlineExceeded
-// error returned by f as terminal and stops immediately.
+// A context.DeadlineExceeded error returned by f is then retried while ctx is
+// alive, since a network dial timeout matches it too. When omitted, Retry
+// treats it as terminal. context.Canceled from f is always terminal.
 func Context(ctx context.Context) Option {
 	return func(opts *Options) {
 		opts.Ctx = ctx
@@ -174,11 +175,12 @@ func Retry(f func() error, options ...Option) error {
 				return nil
 			}
 
-			// A context error from f is always terminal: looping cannot
-			// recover a canceled or deadline-exceeded context and would only
-			// keep pumping load on shared resources (DB, Redis) on behalf of
-			// a caller that is already gone.
-			if stderrors.Is(err, context.Canceled) || stderrors.Is(err, context.DeadlineExceeded) {
+			// Looping cannot recover a dead context and would only keep
+			// pumping load on shared resources (DB, Redis) on behalf of a
+			// caller that is already gone. With opts.Ctx set, ctxDone below
+			// decides whether the deadline was the caller's.
+			if stderrors.Is(err, context.Canceled) ||
+				(opts.Ctx == nil && stderrors.Is(err, context.DeadlineExceeded)) {
 				return err
 			}
 

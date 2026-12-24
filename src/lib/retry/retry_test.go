@@ -17,6 +17,7 @@ package retry
 import (
 	"context"
 	"fmt"
+	"net"
 	"testing"
 	"time"
 
@@ -197,4 +198,47 @@ func TestRetryCancellableSleep(t *testing.T) {
 
 	assert.ErrorIs(err, context.Canceled)
 	assert.Less(elapsed, time.Second, "the 2s sleep must be interrupted by ctx cancellation: elapsed=%s", elapsed)
+}
+
+// dialTimeout returns the error of a real dial that timed out.
+func dialTimeout(t *testing.T) error {
+	t.Helper()
+	d := net.Dialer{Timeout: time.Nanosecond}
+	_, err := d.Dial("tcp", "127.0.0.1:1")
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
+	return err
+}
+
+func TestRetryDialTimeoutWithLiveContext(t *testing.T) {
+	dialErr := dialTimeout(t)
+
+	calls := 0
+	err := Retry(func() error {
+		calls++
+		if calls < 3 {
+			return dialErr
+		}
+		return nil
+	}, Context(context.Background()), InitialInterval(time.Millisecond), Timeout(5*time.Second))
+	assert.NoError(t, err)
+	assert.Equal(t, 3, calls)
+
+	err = Retry(func() error {
+		return dialErr
+	}, Context(context.Background()), InitialInterval(time.Millisecond), MaxInterval(time.Millisecond), Timeout(50*time.Millisecond))
+	assert.ErrorContains(t, err, "retry timeout")
+}
+
+func TestRetryStopsWhenContextExpiresDuringDial(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+
+	calls := 0
+	err := Retry(func() error {
+		calls++
+		<-ctx.Done()
+		return dialTimeout(t)
+	}, Context(ctx), Timeout(5*time.Second))
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.Equal(t, 1, calls)
 }

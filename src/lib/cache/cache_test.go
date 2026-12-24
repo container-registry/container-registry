@@ -15,6 +15,7 @@
 package cache
 
 import (
+	"context"
 	"fmt"
 	"testing"
 
@@ -83,6 +84,16 @@ func (suite *CacheTestSuite) TestInitialize() {
 		err := Initialize("cache", "")
 		suite.Nil(err)
 		suite.NotNil(Default())
+	}
+
+	{
+		c := &mockCache{}
+		c.On("Ping", mock.Anything).Return(context.DeadlineExceeded).Once()
+		c.On("Ping", mock.Anything).Return(nil).Once()
+		Register("cache", func(opts Options) (Cache, error) { return c, nil })
+
+		suite.NoError(Initialize("cache", ""), "a connection timeout must be retried")
+		c.AssertNumberOfCalls(suite.T(), "Ping", 2)
 	}
 }
 

@@ -119,7 +119,9 @@ func Initialize(typ, addr string) error {
 		redactedAddr = u.Redacted()
 	}
 
+	ctx := context.TODO()
 	options := []retry.Option{
+		retry.Context(ctx),
 		retry.InitialInterval(time.Millisecond * 500),
 		retry.MaxInterval(time.Second * 10),
 		retry.Timeout(time.Minute),
@@ -128,7 +130,7 @@ func Initialize(typ, addr string) error {
 		}),
 	}
 
-	if err := retry.Retry(func() error { return c.Ping(context.TODO()) }, options...); err != nil {
+	if err := retry.Retry(func() error { return c.Ping(ctx) }, options...); err != nil {
 		return err
 	}
 
