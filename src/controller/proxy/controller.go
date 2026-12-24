@@ -223,7 +223,7 @@ func (c *controller) UseLocalManifest(ctx context.Context, art lib.ArtifactInfo,
 	}
 	ok, man := c.servable(ctx, a, art, string(desc.Digest))
 	if man != nil && a == nil && len(art.Digest) == 0 {
-		c.restoreTag(ctx, art, man.Digest)
+		c.restoreTag(ctx, p, upstream, art, man.Digest)
 	}
 	return ok, man, nil
 }
