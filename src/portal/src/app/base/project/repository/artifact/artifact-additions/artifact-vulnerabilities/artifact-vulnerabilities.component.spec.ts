@@ -177,4 +177,29 @@ describe('ArtifactVulnerabilitiesComponent', () => {
             fixture.nativeElement.querySelector('#scan-btn');
         expect(scanBtn.innerText).toContain('VULNERABILITY.SCAN_NOW');
     });
+
+    it('should export the vulnerability list as CSV', async () => {
+        fixture.detectChanges();
+        await fixture.whenStable();
+        component.repoName = 'library/nginx';
+        component.digest = 'sha256:abc';
+        let blob: Blob;
+        let filename: string;
+        spyOn(window.URL, 'createObjectURL').and.callFake((b: Blob) => {
+            blob = b;
+            return 'blob:test';
+        });
+        spyOn(HTMLAnchorElement.prototype, 'click').and.callFake(function () {
+            filename = this.download;
+        });
+        fixture.nativeElement.querySelector('#export-csv-btn').click();
+        expect(filename).toEqual(
+            'library_nginx@sha256_abc-vulnerabilities.csv'
+        );
+        const lines = (await blob.text()).split('\r\n');
+        expect(lines.length).toEqual(3);
+        expect(lines[1]).toEqual(
+            '"123","low","","fixed","test","1.0","1.1.1","testLink"'
+        );
+    });
 });

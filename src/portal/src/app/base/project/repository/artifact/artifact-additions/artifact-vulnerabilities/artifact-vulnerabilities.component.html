@@ -38,6 +38,17 @@
                             }}</span>
                         </button>
                     </div>
+                    <div class="ml-05">
+                        <button
+                            id="export-csv-btn"
+                            (click)="exportCsv()"
+                            type="button"
+                            class="btn btn-secondary"
+                            [disabled]="!scanningResults?.length">
+                            <clr-icon shape="download" size="16"></clr-icon>
+                            &nbsp;{{ 'VULNERABILITY.EXPORT_CSV' | translate }}
+                        </button>
+                    </div>
                     <div class="ml-1">
                         <div [hidden]="!shouldShowBar()">
                             <hbr-vulnerability-bar

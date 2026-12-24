@@ -1164,7 +1164,8 @@
         "REPORTED_BY": "Encontrado com {{scanner}}",
         "NO_SCANNER": "NENHUM",
         "TRIGGER_STOP_SUCCESS": "Exame foi interrompido",
-        "STOP_NOW": "Stop Scan Vulnerability"
+        "STOP_NOW": "Stop Scan Vulnerability",
+        "EXPORT_CSV": "Export CSV"
     },
     "PUSH_IMAGE": {
         "TITLE": "Comando Push",
