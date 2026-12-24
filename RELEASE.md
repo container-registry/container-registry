@@ -320,7 +320,7 @@ Before merging a release-please PR:
 2. Version bump is correct for the branch.
 3. On `main`, `.release-please-manifest.json` and `CHANGELOG.md` match the release being published, while `VERSION` points at the following minor development target.
 4. On `release-X.Y`, `VERSION`, `.release-please-manifest.json`, and `CHANGELOG.md` all match the patch release being published.
-5. `src/portal/src/whats-new.md` holds this release's `## Summary` text, without the heading. The portal's "What's new" panel shows it; when it is empty, the panel says there is no summary yet.
+5. `src/portal/src/whats-new.md` on the target branch holds the summary written for this release, without a heading. Write it here first, because the portal image is built before the GitHub Release body is updated. Land it in its own PR (release-please rewrites its branch), replacing the previous release's text, then paste the same text under `## Summary` on the GitHub Release. An empty file makes the "What's new" panel say there is no summary yet.
 6. Merge method is **Squash and merge**.
 7. `Release Please` workflow completes.
 8. GitHub Release notes include images and cosign verification.
