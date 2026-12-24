@@ -189,6 +189,7 @@ func (c *controller) UseLocalManifest(ctx context.Context, art lib.ArtifactInfo,
 		lastDigest = dig
 	}
 
+	asked := now()
 	exist, desc, err := remote.ManifestExist(GetRemoteRepo(art), ref) // HEAD
 	switch {
 	case err != nil:
@@ -213,7 +214,7 @@ func (c *controller) UseLocalManifest(ctx context.Context, art lib.ArtifactInfo,
 	}
 	c.clearMiss(ctx, p, upstream, art.Repository, ref)
 	if len(art.Digest) == 0 {
-		c.saveTagCheck(ctx, p, upstream, art.Repository, art.Tag, string(desc.Digest))
+		c.saveTagCheck(ctx, p, upstream, art.Repository, art.Tag, string(desc.Digest), asked)
 	}
 	ok, man := c.servable(ctx, a, art, string(desc.Digest))
 	return ok, man, nil
