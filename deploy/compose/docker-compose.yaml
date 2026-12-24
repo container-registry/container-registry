@@ -12,6 +12,8 @@ services:
     depends_on:
       core:
         condition: service_healthy
+        # nginx resolves core once at start, so it must follow core to a new address
+        restart: true
     healthcheck:
       test: ["CMD", "/healthprobe", "-port", "8081", "-endpoint", "/healthz"]
       interval: 10s
