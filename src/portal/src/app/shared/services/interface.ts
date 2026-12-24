@@ -213,6 +213,7 @@ export interface VulnerabilityItem extends VulnerabilityBase {
     vendor_attributes?: {
         CVSS?: { [key: string]: any };
     };
+    cwe_ids?: string[];
 }
 
 export interface FilesItem {

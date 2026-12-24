@@ -1163,7 +1163,9 @@
         "REPORTED_BY": "Rapporté par {{scanner}}",
         "NO_SCANNER": "Aucun scanneur",
         "TRIGGER_STOP_SUCCESS": "Déclenchement avec succès de l'arrêt d'analyse",
-        "STOP_NOW": "Arrêter le scan de vulnérabilités"
+        "STOP_NOW": "Arrêter le scan de vulnérabilités",
+        "CVSS3_VECTOR": "CVSS v3 vector",
+        "CVSS3_SOURCES": "CVSS v3 score by source"
     },
     "PUSH_IMAGE": {
         "TITLE": "Commande de push",
