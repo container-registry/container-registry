@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 import {
+    AfterViewInit,
     ChangeDetectorRef,
     Component,
     ElementRef,
@@ -48,6 +49,7 @@ import {
 } from '../../shared/services/bookmark.service';
 import { docsUrl } from './whats-new/whats-new.component';
 import { FEEDBACK_FORM_URL } from './feedback.config';
+import { PasswordChangeRequiredService } from '../../services/password-change-required.service';
 
 const HAS_STYLE_MODE: string = 'styleModeLocal';
 
@@ -56,7 +58,7 @@ const HAS_STYLE_MODE: string = 'styleModeLocal';
     templateUrl: 'harbor-shell.component.html',
     styleUrls: ['harbor-shell.component.scss'],
 })
-export class HarborShellComponent implements OnInit, OnDestroy {
+export class HarborShellComponent implements OnInit, AfterViewInit, OnDestroy {
     @ViewChild(AccountSettingsModalComponent)
     accountSettingsModal: AccountSettingsModalComponent;
 
@@ -83,6 +85,7 @@ export class HarborShellComponent implements OnInit, OnDestroy {
     readonly feedbackUrl = FEEDBACK_FORM_URL;
     @ViewChild('scrollDiv') scrollDiv: ElementRef;
     scrollToPositionSub: Subscription;
+    passwordChangeSub: Subscription;
     constructor(
         private route: ActivatedRoute,
         private router: Router,
@@ -92,8 +95,18 @@ export class HarborShellComponent implements OnInit, OnDestroy {
         public theme: ThemeService,
         private event: EventService,
         private cd: ChangeDetectorRef,
-        private bookmarkService: BookmarkService
+        private bookmarkService: BookmarkService,
+        private passwordChangeRequired: PasswordChangeRequiredService
     ) {}
+
+    ngAfterViewInit() {
+        this.passwordChangeSub =
+            this.passwordChangeRequired.required$.subscribe(required => {
+                if (required) {
+                    setTimeout(() => this.pwdSetting.openForced());
+                }
+            });
+    }
 
     ngOnInit() {
         if (!this.scrollToPositionSub) {
@@ -154,6 +167,9 @@ export class HarborShellComponent implements OnInit, OnDestroy {
         if (this.scrollToPositionSub) {
             this.scrollToPositionSub.unsubscribe();
             this.scrollToPositionSub = null;
+        }
+        if (this.passwordChangeSub) {
+            this.passwordChangeSub.unsubscribe();
         }
     }
 

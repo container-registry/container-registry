@@ -132,7 +132,9 @@
         "NEW_PWD": "新密碼",
         "CONFIRM_PWD": "確認新密碼",
         "SAVE_SUCCESS": "使用者密碼變更成功。",
-        "PASS_TIPS": "密碼長度應為 8-128 個字元，且至少包含 1 個大寫字母、1 個小寫字母和 1 個數字。"
+        "PASS_TIPS": "密碼長度應為 8-128 個字元，且至少包含 1 個大寫字母、1 個小寫字母和 1 個數字。",
+        "FORCED_TITLE": "Set a New Admin Password",
+        "FORCED_TIPS": "The admin account still uses the default password. Set a new password to continue."
     },
     "CHANGE_PREF": {
         "TITLE": "偏好設定",
