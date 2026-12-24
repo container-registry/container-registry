@@ -189,7 +189,8 @@
         "DISTRIBUTIONS": {
             "NAME": "Distributions",
             "INSTANCES": "Instances"
-        }
+        },
+        "DOCUMENTATION": "Documentation"
     },
     "USER": {
         "ADD_ACTION": "Nouvel utilisateur",
@@ -1163,7 +1164,8 @@
         "REPORTED_BY": "Rapporté par {{scanner}}",
         "NO_SCANNER": "Aucun scanneur",
         "TRIGGER_STOP_SUCCESS": "Déclenchement avec succès de l'arrêt d'analyse",
-        "STOP_NOW": "Arrêter le scan de vulnérabilités"
+        "STOP_NOW": "Arrêter le scan de vulnérabilités",
+        "NOT_SCANNED_HELP": "No scan report exists for this artifact yet. Not scanned does not mean it has no vulnerabilities: scan it to find out."
     },
     "PUSH_IMAGE": {
         "TITLE": "Commande de push",

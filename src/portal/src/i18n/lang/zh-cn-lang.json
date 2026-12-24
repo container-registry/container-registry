@@ -189,7 +189,8 @@
         "DISTRIBUTIONS": {
             "NAME": "分布式分发",
             "INSTANCES": "实例"
-        }
+        },
+        "DOCUMENTATION": "Documentation"
     },
     "USER": {
         "ADD_ACTION": "创建用户",
@@ -1163,7 +1164,8 @@
         "REPORTED_BY": "结果由 {{scanner}} 提供",
         "NO_SCANNER": "无扫描器",
         "TRIGGER_STOP_SUCCESS": "停止扫描成功",
-        "STOP_NOW": "停止漏洞扫描"
+        "STOP_NOW": "停止漏洞扫描",
+        "NOT_SCANNED_HELP": "No scan report exists for this artifact yet. Not scanned does not mean it has no vulnerabilities: scan it to find out."
     },
     "PUSH_IMAGE": {
         "TITLE": "推送命令",

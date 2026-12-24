@@ -189,7 +189,8 @@
         "DISTRIBUTIONS": {
             "NAME": "Distributions",
             "INSTANCES": "Instances"
-        }
+        },
+        "DOCUMENTATION": "Documentation"
     },
     "USER": {
         "ADD_ACTION": "New User",
@@ -1161,7 +1162,8 @@
         "REPORTED_BY": "Reported by {{scanner}}",
         "NO_SCANNER": "NO SCANNER",
         "TRIGGER_STOP_SUCCESS": "Triggered stopping scan successfully",
-        "STOP_NOW": "Stop Scan Vulnerability"
+        "STOP_NOW": "Stop Scan Vulnerability",
+        "NOT_SCANNED_HELP": "No scan report exists for this artifact yet. Not scanned does not mean it has no vulnerabilities: scan it to find out."
     },
     "PUSH_IMAGE": {
         "TITLE": "Push Command",
