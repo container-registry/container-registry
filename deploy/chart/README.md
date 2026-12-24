@@ -1211,7 +1211,7 @@ Kubernetes: `>=1.28.0-0`
 | trivy.vulnType | string | `"os,library"` | Vulnerability types to scan (os,library) |
 | valkey.architecture | string | `"standalone"` | Valkey architecture: standalone or replication |
 | valkey.auth | object | `{"enabled":false,"password":""}` | Valkey authentication settings |
-| valkey.deploymentStrategy | string | `"RollingUpdate"` | Valkey Deployment update strategy. RollingUpdate starts the new pod before the old one stops, as earlier chart versions did. With `persistence.enabled` both pods use one volume for a moment, and the new pod waits if it lands on another node; `Recreate` avoids that at the cost of a short Redis outage on each upgrade (see Troubleshooting in the README before switching an existing release). |
+| valkey.deploymentStrategy | string | `"RollingUpdate"` | Valkey Deployment update strategy. RollingUpdate starts the new pod before the old one stops, as earlier chart versions did. With `persistence.enabled` on a ReadWriteOnce volume (the default), an upgrade hangs if the new pod lands on another node, and on the same node two Valkey processes use the same data for a moment. Set `Recreate` there; it costs a short Redis outage on each upgrade (see Troubleshooting in the README before switching an existing release). |
 | valkey.enabled | bool | `true` | Enable Valkey subchart |
 | valkey.fullnameOverride | string | `"valkey"` |  |
 | valkey.initResources | object | `{"limits":{"memory":"64Mi"},"requests":{"cpu":"10m","memory":"32Mi"}}` | Resources for the valkey init container (subchart passthrough) |
