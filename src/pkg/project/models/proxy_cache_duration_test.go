@@ -33,14 +33,14 @@ func TestParseProxyCacheDuration(t *testing.T) {
 		{ProMetaProxyCacheRefreshDuration, "525600", 525600, false},
 		{ProMetaProxyCacheRefreshDuration, "525601", 0, true},
 		{ProMetaProxyCacheRefreshDuration, "2147483647", 0, true},
-		{ProMetaProxyCacheRefreshDuration, "0", 0, true},
+		{ProMetaProxyCacheRefreshDuration, "0", 0, false},
 		{ProMetaProxyCacheRefreshDuration, "-2", 0, true},
 		{ProMetaProxyCacheRefreshDuration, "1.5", 0, true},
 		{ProMetaProxyCacheRefreshDuration, "", 0, true},
 		{ProMetaProxyCacheMissDuration, "-1", -1, false},
 		{ProMetaProxyCacheMissDuration, "5", 5, false},
 		{ProMetaProxyCacheMissDuration, "30", 30, false},
-		{ProMetaProxyCacheMissDuration, "0", 0, true},
+		{ProMetaProxyCacheMissDuration, "0", 0, false},
 		{ProMetaProxyCacheMissDuration, "4", 0, true},
 		{ProMetaProxyCacheMissDuration, "31", 0, true},
 	}
@@ -57,14 +57,23 @@ func TestParseProxyCacheDuration(t *testing.T) {
 
 func TestProxyCacheWindows(t *testing.T) {
 	p := &Project{}
-	assert.Equal(t, CacheWindow{Duration: 24 * time.Hour}, p.ProxyCacheRefreshWindow())
-	assert.Equal(t, CacheWindow{Duration: 10 * time.Minute}, p.ProxyCacheMissWindow())
+	for _, meta := range []map[string]string{
+		nil,
+		{ProMetaProxyCacheRefreshDuration: "0", ProMetaProxyCacheMissDuration: "0"},
+		{ProMetaProxyCacheRefreshDuration: "x", ProMetaProxyCacheMissDuration: "31"},
+	} {
+		p.Metadata = meta
+		assert.False(t, p.ProxyCacheRefreshWindow().Enabled(), "%v", meta)
+		assert.False(t, p.ProxyCacheMissWindow().Enabled(), "%v", meta)
+	}
 
 	p.Metadata = map[string]string{
 		ProMetaProxyCacheRefreshDuration: "-1",
 		ProMetaProxyCacheMissDuration:    "30",
 	}
 	assert.Equal(t, CacheWindow{Never: true}, p.ProxyCacheRefreshWindow())
+	assert.True(t, p.ProxyCacheRefreshWindow().Enabled())
+	assert.True(t, p.ProxyCacheMissWindow().Enabled())
 	assert.Equal(t, CacheWindow{Duration: 30 * time.Minute}, p.ProxyCacheMissWindow())
 
 	checked := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)

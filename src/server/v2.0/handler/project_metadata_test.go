@@ -217,9 +217,9 @@ func TestValidate(t *testing.T) {
 			},
 		},
 		{
-			name:      "refresh duration 0 rejected",
+			name:      "refresh duration 0 turns it off",
 			metas:     map[string]string{proModels.ProMetaProxyCacheRefreshDuration: "0"},
-			expectErr: true,
+			expectErr: false,
 			setup: func() {
 				fakeProCtl.getFunc = func(ctx context.Context, projectIDOrName any, options ...project.Option) (*proModels.Project, error) {
 					return &proModels.Project{RegistryID: 1}, nil
@@ -287,9 +287,9 @@ func TestValidate(t *testing.T) {
 			},
 		},
 		{
-			name:      "miss duration 0 rejected",
+			name:      "miss duration 0 turns it off",
 			metas:     map[string]string{proModels.ProMetaProxyCacheMissDuration: "0"},
-			expectErr: true,
+			expectErr: false,
 			setup: func() {
 				fakeProCtl.getFunc = func(ctx context.Context, projectIDOrName any, options ...project.Option) (*proModels.Project, error) {
 					return &proModels.Project{RegistryID: 1}, nil

@@ -60,9 +60,14 @@ func upstreamMissKey(scope, repo, ref string) string {
 	return fmt.Sprintf("proxycache:miss:%s:%s:%s", scope, repo, ref)
 }
 
+// keepsTagChecks reports whether tag checks are recorded; without them every pull asks upstream.
+func (c *controller) keepsTagChecks(p *proModels.Project) bool {
+	return c.cache != nil && p != nil && p.ProxyCacheRefreshWindow().Enabled()
+}
+
 // lastTagCheck returns the last recorded upstream digest of a tag and whether it is inside the refresh window.
 func (c *controller) lastTagCheck(ctx context.Context, p *proModels.Project, upstream string, repo, tag string) (string, bool) {
-	if c.cache == nil || p == nil {
+	if !c.keepsTagChecks(p) {
 		return "", false
 	}
 	var rec tagCheck
@@ -70,6 +75,15 @@ func (c *controller) lastTagCheck(ctx context.Context, p *proModels.Project, ups
 		return "", false
 	}
 	return rec.Digest, p.ProxyCacheRefreshWindow().Fresh(rec.CheckedAt, now())
+}
+
+// upstreamStillHas asks upstream whether tag still has dig, for projects without tag records.
+func upstreamStillHas(remote RemoteInterface, remoteRepo, tag, dig string) bool {
+	exist, desc, err := remote.ManifestExist(remoteRepo, tag)
+	if err != nil || !exist || desc == nil || desc.Digest == "" {
+		return true
+	}
+	return string(desc.Digest) == dig
 }
 
 // tagStillUpstream reports whether dig is still the last recorded upstream digest of tag, checked right before a fill writes the tag.
@@ -86,7 +100,12 @@ func (c *controller) tagStillUpstream(ctx context.Context, p *proModels.Project,
 
 // saveTagCheck records the digest upstream answered to a check sent at asked, unless a later check already answered.
 func (c *controller) saveTagCheck(ctx context.Context, p *proModels.Project, upstream string, repo, tag, dig string, asked time.Time) {
-	if c.cache == nil || p == nil || dig == "" {
+	if !c.keepsTagChecks(p) {
+		// a record from before caching was turned off must not come back when it is turned on again
+		c.clearTagCheck(ctx, p, upstream, repo, tag)
+		return
+	}
+	if dig == "" {
 		return
 	}
 	key := tagCheckKey(recordScope(p.ProjectID, upstream), repo, tag)
@@ -104,7 +123,7 @@ func (c *controller) saveTagCheck(ctx context.Context, p *proModels.Project, ups
 
 // recentMiss reports whether upstream answered 404 for ref inside the miss window.
 func (c *controller) recentMiss(ctx context.Context, p *proModels.Project, upstream string, repo, ref string) bool {
-	if c.cache == nil || p == nil {
+	if c.cache == nil || p == nil || !p.ProxyCacheMissWindow().Enabled() {
 		return false
 	}
 	var rec upstreamMiss
@@ -115,7 +134,7 @@ func (c *controller) recentMiss(ctx context.Context, p *proModels.Project, upstr
 }
 
 func (c *controller) saveMiss(ctx context.Context, p *proModels.Project, upstream string, repo, ref string) {
-	if c.cache == nil || p == nil {
+	if c.cache == nil || p == nil || !p.ProxyCacheMissWindow().Enabled() {
 		return
 	}
 	// the reference is client-chosen, so a -1 window still gets a bounded record

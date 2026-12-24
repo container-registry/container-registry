@@ -164,7 +164,7 @@ func (c *controller) UseLocalManifest(ctx context.Context, art lib.ArtifactInfo,
 		return true, nil, nil
 	}
 	// digest pulls never refresh, so a cached original index needs no upstream call
-	if len(art.Digest) > 0 {
+	if len(art.Digest) > 0 && c.keepsTagChecks(p) {
 		c.dropDeletedIndex(ctx, art.Repository, art.Digest)
 		if ok, man := c.servable(ctx, nil, art, art.Digest); ok {
 			return true, man, nil
@@ -221,8 +221,11 @@ func (c *controller) UseLocalManifest(ctx context.Context, art lib.ArtifactInfo,
 	if len(art.Digest) == 0 {
 		c.saveTagCheck(ctx, p, upstream, art.Repository, art.Tag, string(desc.Digest), asked)
 	}
+	if a == nil {
+		c.dropDeletedIndex(ctx, art.Repository, string(desc.Digest))
+	}
 	ok, man := c.servable(ctx, a, art, string(desc.Digest))
-	if man != nil && a == nil && len(art.Digest) == 0 {
+	if man != nil && a == nil && len(art.Digest) == 0 && c.keepsTagChecks(p) {
 		c.restoreTag(ctx, p, upstream, art, man.Digest)
 	}
 	return ok, man, nil
@@ -312,6 +315,9 @@ func (c *controller) ProxyManifest(ctx context.Context, art lib.ArtifactInfo, re
 				artInfo.Digest = dig
 			}
 			tagCurrent := func(ctx context.Context) bool {
+				if !c.keepsTagChecks(p) {
+					return upstreamStillHas(remote, remoteRepo, art.Tag, dig)
+				}
 				return c.tagStillUpstream(ctx, p, upstream, art.Repository, art.Tag, dig)
 			}
 			c.waitAndPushManifest(bCtx, remoteRepo, man, artInfo, ct, remote, tagCurrent)

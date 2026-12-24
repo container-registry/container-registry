@@ -23,9 +23,9 @@ import (
 )
 
 const (
-	// DefaultProxyCacheRefreshMinutes is how long a checked tag is served without asking upstream.
+	// DefaultProxyCacheRefreshMinutes is stored on a new project: how long a checked tag is served without asking upstream.
 	DefaultProxyCacheRefreshMinutes = 1440
-	// DefaultProxyCacheMissMinutes is how long an upstream 404 is remembered.
+	// DefaultProxyCacheMissMinutes is stored on a new project: how long an upstream 404 is remembered.
 	DefaultProxyCacheMissMinutes = 10
 	// MinProxyCacheMissMinutes and MaxProxyCacheMissMinutes bound the miss duration.
 	MinProxyCacheMissMinutes = 5
@@ -34,12 +34,19 @@ const (
 	MaxProxyCacheRefreshMinutes = 525600
 	// ProxyCacheNeverRecheck keeps a record until it is overwritten.
 	ProxyCacheNeverRecheck = -1
+	// ProxyCacheOff asks upstream on every pull, the same as an unset duration.
+	ProxyCacheOff = 0
 )
 
-// CacheWindow is a proxy cache duration. Never means the record never expires.
+// CacheWindow is a proxy cache duration. Never means the record never expires, the zero value means no caching.
 type CacheWindow struct {
 	Never    bool
 	Duration time.Duration
+}
+
+// Enabled reports whether records are kept at all.
+func (w CacheWindow) Enabled() bool {
+	return w.Never || w.Duration > 0
 }
 
 // Fresh reports whether a record checked at checkedAt is still inside the window.
@@ -57,20 +64,20 @@ func (w CacheWindow) TTL() time.Duration {
 
 // ProxyCacheRefreshWindow returns the tag refresh window of a proxy cache project.
 func (p *Project) ProxyCacheRefreshWindow() CacheWindow {
-	return p.cacheWindow(ProMetaProxyCacheRefreshDuration, DefaultProxyCacheRefreshMinutes)
+	return p.cacheWindow(ProMetaProxyCacheRefreshDuration)
 }
 
 // ProxyCacheMissWindow returns how long an upstream 404 is remembered.
 func (p *Project) ProxyCacheMissWindow() CacheWindow {
-	return p.cacheWindow(ProMetaProxyCacheMissDuration, DefaultProxyCacheMissMinutes)
+	return p.cacheWindow(ProMetaProxyCacheMissDuration)
 }
 
-func (p *Project) cacheWindow(key string, defaultMinutes int64) CacheWindow {
-	minutes := defaultMinutes
+func (p *Project) cacheWindow(key string) CacheWindow {
+	var minutes int64 = ProxyCacheOff
 	if val, ok := p.GetMetadata(key); ok && val != "" {
 		v, err := ParseProxyCacheDuration(key, val)
 		if err != nil {
-			log.Warningf("project %s: %v, using default %d", p.Name, err, defaultMinutes)
+			log.Warningf("project %s: %v, asking upstream on every pull", p.Name, err)
 		} else {
 			minutes = v
 		}
@@ -87,17 +94,17 @@ func ParseProxyCacheDuration(key, value string) (int64, error) {
 	if err != nil {
 		return 0, fmt.Errorf("%s should be an integer number of minutes, got %q", key, value)
 	}
-	if v == ProxyCacheNeverRecheck {
+	if v == ProxyCacheNeverRecheck || v == ProxyCacheOff {
 		return v, nil
 	}
 	switch key {
 	case ProMetaProxyCacheMissDuration:
 		if v < MinProxyCacheMissMinutes || v > MaxProxyCacheMissMinutes {
-			return 0, fmt.Errorf("%s should be -1 or between %d and %d minutes, got %d", key, MinProxyCacheMissMinutes, MaxProxyCacheMissMinutes, v)
+			return 0, fmt.Errorf("%s should be 0, -1 or between %d and %d minutes, got %d", key, MinProxyCacheMissMinutes, MaxProxyCacheMissMinutes, v)
 		}
 	default:
 		if v < 1 || v > MaxProxyCacheRefreshMinutes {
-			return 0, fmt.Errorf("%s should be -1 or between 1 and %d minutes, got %d", key, MaxProxyCacheRefreshMinutes, v)
+			return 0, fmt.Errorf("%s should be 0, -1 or between 1 and %d minutes, got %d", key, MaxProxyCacheRefreshMinutes, v)
 		}
 	}
 	return v, nil

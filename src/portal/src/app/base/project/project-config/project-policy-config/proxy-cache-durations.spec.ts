@@ -29,6 +29,7 @@ import { MessageHandlerService } from '../../../../shared/services/message-handl
 import { SessionService } from '../../../../shared/services/session.service';
 import { SharedTestingModule } from '../../../../shared/shared.module';
 import { ErrorHandler } from '../../../../shared/units/error-handler';
+import { Project } from './project';
 import {
     ProjectPolicy,
     ProjectPolicyConfigComponent,
@@ -96,7 +97,7 @@ describe('proxy cache duration fields', () => {
     });
 
     for (const [id, bad, good] of [
-        ['proxy_cache_refresh_duration', '0', '60'],
+        ['proxy_cache_refresh_duration', '-2', '0'],
         ['proxy_cache_miss_duration', '4', '5'],
     ]) {
         it(`flags an invalid ${id} and blocks saving`, () => {
@@ -117,19 +118,30 @@ describe('proxy cache duration fields', () => {
             expect(input.parentElement.classList).not.toContain('clr-error');
             expect(save.disabled).toBeFalse();
         });
+
+        it(`shows ${id} as off when the project has no value`, () => {
+            const input: HTMLInputElement = fixture.nativeElement.querySelector(
+                `#${id}`
+            );
+            expect(input.value).toBe('0');
+        });
     }
 });
 
 describe('proxy cache duration metadata', () => {
-    function savedMetadata(proxyCache: boolean) {
+    function savedMetadata(proxyCache: boolean, unset = false) {
         TestBed.configureTestingModule({
             imports: [HttpClientTestingModule],
             providers: [ProjectDefaultService],
         });
         const policy = new ProjectPolicy();
+        if (unset) {
+            policy.initByProject({ registry_id: 3, metadata: {} } as Project);
+        } else {
+            policy.ProxyCacheRefreshDuration = -1;
+            policy.ProxyCacheMissDuration = 5;
+        }
         policy.ProxyCacheEnabled = proxyCache;
-        policy.ProxyCacheRefreshDuration = -1;
-        policy.ProxyCacheMissDuration = 5;
         TestBed.inject(ProjectDefaultService)
             .updateProjectPolicy(1, policy, 'true', { items: [] })
             .subscribe();
@@ -142,6 +154,12 @@ describe('proxy cache duration metadata', () => {
         const metadata = savedMetadata(true);
         expect(metadata.proxy_cache_refresh_duration).toBe('-1');
         expect(metadata.proxy_cache_miss_duration).toBe('5');
+    });
+
+    it('stays off when a project without durations is saved', () => {
+        const metadata = savedMetadata(true, true);
+        expect(metadata.proxy_cache_refresh_duration).toBe('0');
+        expect(metadata.proxy_cache_miss_duration).toBe('0');
     });
 
     it('is left out for other projects', () => {

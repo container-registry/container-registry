@@ -110,11 +110,19 @@ func proxyProject(meta map[string]string) *proModels.Project {
 	return &proModels.Project{Name: "hub", RegistryID: 1, Metadata: meta}
 }
 
+// newProjectDefaults is a project as the API creates it, with the default durations stored.
+func newProjectDefaults() *proModels.Project {
+	return proxyProject(map[string]string{
+		proModels.ProMetaProxyCacheRefreshDuration: "1440",
+		proModels.ProMetaProxyCacheMissDuration:    "10",
+	})
+}
+
 var tagArt = lib.ArtifactInfo{ProjectName: "hub", Repository: "hub/library/nginx", Tag: "latest"}
 
 func TestTagPullInsideRefreshWindowSkipsUpstream(t *testing.T) {
 	r := newFreshnessRig(t)
-	p := proxyProject(nil)
+	p := newProjectDefaults()
 	r.localDigest(digestA)
 	r.upstreamDigest(digestA)
 
@@ -176,7 +184,7 @@ func TestTagPullAfterWindowChangedDigestRepulls(t *testing.T) {
 
 func TestTagPullInsideWindowWithoutLocalCopyFetchesUpstream(t *testing.T) {
 	r := newFreshnessRig(t)
-	p := proxyProject(nil)
+	p := newProjectDefaults()
 	r.localDigest("")
 	r.upstreamDigest(digestA)
 	useLocal, err := r.pull(p, tagArt)
@@ -210,7 +218,7 @@ func TestTagPullUpstreamDownWithoutLocalCopyFails(t *testing.T) {
 	r := newFreshnessRig(t)
 	r.localDigest("")
 	r.upstreamDown()
-	_, err := r.pull(proxyProject(nil), tagArt)
+	_, err := r.pull(newProjectDefaults(), tagArt)
 	require.Error(t, err)
 }
 
@@ -231,7 +239,7 @@ func TestDigestPullNeverRefreshes(t *testing.T) {
 
 func TestCachedMissInsideWindow(t *testing.T) {
 	r := newFreshnessRig(t)
-	p := proxyProject(nil)
+	p := newProjectDefaults()
 	r.localDigest("")
 	r.upstreamMissing()
 
@@ -263,7 +271,7 @@ func TestCachedMissAfterWindowAsksAgain(t *testing.T) {
 
 func TestCachedMissDigestPull(t *testing.T) {
 	r := newFreshnessRig(t)
-	p := proxyProject(nil)
+	p := newProjectDefaults()
 	r.localDigest("")
 	r.upstreamMissing()
 	art := lib.ArtifactInfo{ProjectName: "hub", Repository: "hub/library/nginx", Digest: digestA}
@@ -279,6 +287,7 @@ func TestCachedMissKeepsLocalOnNotFound(t *testing.T) {
 	p := proxyProject(map[string]string{
 		proModels.ProMetaProxyCacheLocalOnNotFound: "true",
 		proModels.ProMetaProxyCacheRefreshDuration: "1",
+		proModels.ProMetaProxyCacheMissDuration:    "10",
 	})
 	r.localDigest(digestA)
 	r.upstreamMissing()
@@ -324,7 +333,7 @@ func TestNeverRecheck(t *testing.T) {
 
 func TestShorterWindowAppliesToExistingRecords(t *testing.T) {
 	r := newFreshnessRig(t)
-	p := proxyProject(nil)
+	p := newProjectDefaults()
 	r.localDigest(digestA)
 	r.upstreamDigest(digestA)
 	_, err := r.pull(p, tagArt)
@@ -337,13 +346,13 @@ func TestShorterWindowAppliesToExistingRecords(t *testing.T) {
 	require.Equal(t, 2, r.heads())
 }
 
-func TestInvalidStoredDurationFallsBackToDefault(t *testing.T) {
+func TestInvalidStoredDurationIsOff(t *testing.T) {
 	p := proxyProject(map[string]string{
-		proModels.ProMetaProxyCacheRefreshDuration: "0",
+		proModels.ProMetaProxyCacheRefreshDuration: "1.5",
 		proModels.ProMetaProxyCacheMissDuration:    "abc",
 	})
-	require.Equal(t, proModels.CacheWindow{Duration: 1440 * time.Minute}, p.ProxyCacheRefreshWindow())
-	require.Equal(t, proModels.CacheWindow{Duration: 10 * time.Minute}, p.ProxyCacheMissWindow())
+	require.False(t, p.ProxyCacheRefreshWindow().Enabled())
+	require.False(t, p.ProxyCacheMissWindow().Enabled())
 }
 
 func TestIndexPullUpstreamDownServesCachedManifestList(t *testing.T) {
@@ -403,7 +412,7 @@ func TestRecordExpiration(t *testing.T) {
 
 func TestTagMovedBetweenHeadAndGetIsReconciled(t *testing.T) {
 	r := newFreshnessRig(t)
-	p := proxyProject(nil)
+	p := newProjectDefaults()
 	r.localDigest("")
 	r.upstreamDigest(digestA)
 	_, err := r.pull(p, tagArt)
@@ -449,14 +458,14 @@ func TestOutcomesReplaceEachOther(t *testing.T) {
 
 func TestRecordsAreScopedToTheProject(t *testing.T) {
 	r := newFreshnessRig(t)
-	old := proxyProject(nil)
+	old := newProjectDefaults()
 	old.ProjectID = 1
 	r.localDigest("")
 	r.upstreamMissing()
 	_, err := r.pull(old, tagArt)
 	require.True(t, errors.IsNotFoundErr(err))
 
-	recreated := proxyProject(nil)
+	recreated := newProjectDefaults()
 	recreated.ProjectID = 2
 	r.upstreamDigest(digestA)
 	_, err = r.pull(recreated, tagArt)
@@ -466,7 +475,7 @@ func TestRecordsAreScopedToTheProject(t *testing.T) {
 
 func TestRecordsAreScopedToTheUpstream(t *testing.T) {
 	r := newFreshnessRig(t)
-	p := proxyProject(nil)
+	p := newProjectDefaults()
 	r.localDigest(digestA)
 	r.upstreamDigest(digestA)
 	_, err := r.pull(p, tagArt)
@@ -493,7 +502,7 @@ func TestDigestPullOfCachedIndexSkipsUpstream(t *testing.T) {
 	art := lib.ArtifactInfo{ProjectName: "hub", Repository: "hub/library/nginx", Digest: digestA}
 	require.NoError(t, r.ctl.cache.Save(context.Background(), manifestListKey(art.Repository, art), []byte("{}")))
 	require.NoError(t, r.ctl.cache.Save(context.Background(), manifestListContentTypeKey(art.Repository, art), "application/vnd.oci.image.index.v1+json"))
-	useLocal, man, err := r.ctl.UseLocalManifest(context.Background(), art, r.remote, proxyProject(nil), testUpstream)
+	useLocal, man, err := r.ctl.UseLocalManifest(context.Background(), art, r.remote, newProjectDefaults(), testUpstream)
 	require.NoError(t, err)
 	require.True(t, useLocal)
 	require.NotNil(t, man)
@@ -503,7 +512,7 @@ func TestDigestPullOfCachedIndexSkipsUpstream(t *testing.T) {
 // A HEAD or GET that sees a newer upstream digest makes a still running fill for the older digest stale.
 func TestTagStillUpstream(t *testing.T) {
 	r := newFreshnessRig(t)
-	p := proxyProject(nil)
+	p := newProjectDefaults()
 	ctx := context.Background()
 	require.True(t, r.ctl.tagStillUpstream(ctx, p, testUpstream, tagArt.Repository, tagArt.Tag, digestA), "no record keeps the fill")
 
@@ -523,7 +532,7 @@ func TestTagStillUpstream(t *testing.T) {
 
 func TestLateAnswerKeepsNewerTagCheck(t *testing.T) {
 	r := newFreshnessRig(t)
-	p := proxyProject(nil)
+	p := newProjectDefaults()
 	r.localDigest(digestB)
 	sent := r.clock
 	r.clock = sent.Add(time.Second)
