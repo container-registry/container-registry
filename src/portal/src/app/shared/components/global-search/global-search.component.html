@@ -10,5 +10,11 @@
             type="text"
             (keyup)="search(globalSearchBox.value)"
             placeholder="{{ placeholderText | translate }}" />
+        <kbd
+            class="search-shortcut"
+            *ngIf="!searchTerm"
+            [title]="'GLOBAL_SEARCH.SHORTCUT' | translate"
+            >{{ shortcutText }}</kbd
+        >
     </label>
 </form>

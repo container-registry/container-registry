@@ -148,7 +148,8 @@
     "LOGOUT": "Выйти"
   },
   "GLOBAL_SEARCH": {
-    "PLACEHOLDER": "Поиск {{param}}..."
+    "PLACEHOLDER": "Поиск {{param}}...",
+    "SHORTCUT": "Press Ctrl+K (Cmd+K on Mac) to search from any page"
   },
   "TOP_NAV": {
     "DATETIME_RENDERING_DEFAULT": "По умолчанию"

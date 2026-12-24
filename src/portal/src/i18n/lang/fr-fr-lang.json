@@ -149,7 +149,8 @@
         "LOGOUT": "Se déconnecter"
     },
     "GLOBAL_SEARCH": {
-        "PLACEHOLDER": "Recherche {{param}}..."
+        "PLACEHOLDER": "Recherche {{param}}...",
+        "SHORTCUT": "Press Ctrl+K (Cmd+K on Mac) to search from any page"
     },
     "TOP_NAV": {
         "DATETIME_RENDERING_DEFAULT": "Défaut"

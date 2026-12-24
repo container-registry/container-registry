@@ -149,7 +149,8 @@
         "LOGOUT": "Çıkış"
     },
     "GLOBAL_SEARCH": {
-        "PLACEHOLDER": "Ara {{param}}..."
+        "PLACEHOLDER": "Ara {{param}}...",
+        "SHORTCUT": "Press Ctrl+K (Cmd+K on Mac) to search from any page"
     },
     "TOP_NAV": {
         "DATETIME_RENDERING_DEFAULT": "Default"

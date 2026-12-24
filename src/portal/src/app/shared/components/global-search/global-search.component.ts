@@ -25,7 +25,14 @@ import { debounceTime, distinctUntilChanged } from 'rxjs/operators';
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
-import { Component, OnDestroy, OnInit } from '@angular/core';
+import {
+    Component,
+    ElementRef,
+    HostListener,
+    OnDestroy,
+    OnInit,
+    ViewChild,
+} from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { Subject, Subscription } from 'rxjs';
 import { SearchTriggerService } from './search-trigger.service';
@@ -53,6 +60,9 @@ export class GlobalSearchComponent implements OnInit, OnDestroy {
     // To indicate if the result panel is opened
     isResPanelOpened: boolean = false;
     placeholderText: string;
+    isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+    shortcutText = this.isMac ? '⌘K' : 'Ctrl K';
+    @ViewChild('globalSearchBox') searchBox: ElementRef<HTMLInputElement>;
     private _searchTerm = '';
     constructor(
         private searchTrigger: SearchTriggerService,
@@ -111,6 +121,26 @@ export class GlobalSearchComponent implements OnInit, OnDestroy {
 
         if (this.closeSub) {
             this.closeSub.unsubscribe();
+        }
+    }
+
+    // Ctrl+K / Cmd+K jumps to the search box from anywhere
+    @HostListener('document:keydown', ['$event'])
+    focusOnShortcut(event: KeyboardEvent): void {
+        // Cmd+K on Mac (Ctrl+K deletes to end of line there), Ctrl+K elsewhere
+        const modifier = this.isMac
+            ? event.metaKey && !event.ctrlKey
+            : event.ctrlKey && !event.metaKey;
+        if (
+            modifier &&
+            !event.shiftKey &&
+            !event.altKey &&
+            event.key?.toLowerCase() === 'k' &&
+            this.searchBox
+        ) {
+            event.preventDefault();
+            this.searchBox.nativeElement.focus();
+            this.searchBox.nativeElement.select();
         }
     }
 
