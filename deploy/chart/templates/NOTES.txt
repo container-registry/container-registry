@@ -1,5 +1,12 @@
 
 Harbor has been installed!
+{{- if eq (.Values.image.source | default "8gcr") "upstream" }}
+
+DEPRECATED: image.source: upstream (docker.io/goharbor/* images) will be
+removed in the chart for Harbor 2.18. It still works as the rollback path
+to goharbor 2.15 and 2.16. Switch to the default 8gcr images (remove
+image.source or set it to 8gcr).
+{{- end }}
 
 1. Get the Harbor URL:
 {{- if .Values.ingress.enabled }}

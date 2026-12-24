@@ -48,6 +48,8 @@ image:
   # it; `global.imageRegistry` overrides the registry on top. See the
   # `harbor.image.sourceMap` helper for the exact map (upstream renames the
   # registry image to `registry-photon` and trivy to `trivy-adapter-photon`).
+  # `upstream` is DEPRECATED and will be removed in the chart for Harbor 2.18.
+  # Until then it stays the rollback path to goharbor 2.15 and 2.16.
   source: 8gcr
   # -- Image pull policy for all Harbor components
   pullPolicy: IfNotPresent

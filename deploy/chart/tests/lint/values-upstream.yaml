@@ -1,0 +1,17 @@
+# Lint fixture: otherwise clean values on the deprecated upstream goharbor
+# images. Expected: only the image.source deprecation warning (see
+# report-upstream.txt).
+externalURL: https://harbor.example.com
+existingSecretAdminPassword: harbor-admin
+existingSecretSecretKey: harbor-secret-key
+
+image:
+  source: upstream
+
+database:
+  host: pg.example.com
+  existingSecret: harbor-db
+
+registry:
+  persistence:
+    enabled: true
