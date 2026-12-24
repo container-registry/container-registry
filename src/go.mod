@@ -38,7 +38,7 @@ require (
 	github.com/go-openapi/strfmt v0.28.1
 	github.com/go-openapi/swag v0.30.1
 	github.com/go-openapi/validate v1.0.6
-	github.com/gocarina/gocsv v0.0.0-20261121203658-07c44a65ffb9
+	github.com/gocarina/gocsv v0.0.0-20261129215959-9e826906d645
 	github.com/goccy/go-yaml v1.19.2
 	github.com/gocraft/work v0.5.1
 	github.com/golang-jwt/jwt/v5 v5.4.0
