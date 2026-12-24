@@ -831,7 +831,10 @@ valkey:
     storageClass: standard
 ```
 
-The volume and its data are kept. Remove the whole `dataStorage` block from the
+The volume is kept. To keep the latest data on it too, do one of the two steps in
+[Keep the Valkey data](#keep-the-valkey-data) before the upgrade.
+
+Remove the whole `dataStorage` block from the
 file, even `enabled: false`; `--set valkey.dataStorage=null` does not help there.
 It only removes values stored in the release:
 
@@ -847,15 +850,44 @@ helm upgrade my-harbor oci://8gears.container-registry.com/8gcr/charts/harbor \
 Pass the `null` only while `helm get values my-harbor -n harbor` shows
 `dataStorage`. Without a stored value it stops the upgrade itself.
 
-With a ReadWriteOnce volume, the upgrade hangs if the new Valkey pod lands on
-another node. On a cluster with several nodes, switch to `Recreate`, which costs
-a short Redis outage on each upgrade. Run this first, then upgrade with
-`valkey.deploymentStrategy: Recreate`:
+### Keep the Valkey data
 
-```bash
-kubectl -n harbor patch deployment valkey \
-  -p '{"spec":{"strategy":{"type":"Recreate","rollingUpdate":null}}}'
-```
+This applies to every release with Valkey persistence, also on a single node.
+With the default `RollingUpdate`, the new Valkey pod reads the dump file before
+the old pod writes its last one. Everything since the last automatic save is
+lost. On a quiet instance that can be about an hour, and it can include queued
+jobs and login sessions.
+
+Do one of these right before the upgrade:
+
+1. Switch to `Recreate`, which stops the old pod first and keeps all data. Redis
+   is down for a short time on each upgrade. Run this, then upgrade with
+   `valkey.deploymentStrategy: Recreate`:
+
+   ```bash
+   kubectl -n harbor patch deployment valkey \
+     -p '{"spec":{"strategy":{"type":"Recreate","rollingUpdate":null}}}'
+   ```
+
+2. Keep `RollingUpdate` and save by hand. Only what is written between this
+   command and the switch to the new pod is lost. It must print `OK`:
+
+   ```bash
+   kubectl -n harbor exec deploy/valkey -c valkey -- valkey-cli save
+   ```
+
+   With `valkey.auth.enabled: true`, pass the password. If you set
+   `valkey.auth.usersExistingSecret`, read it from that Secret instead:
+
+   ```bash
+   VALKEY_PASSWORD=$(kubectl -n harbor get secret valkey-auth \
+     -o jsonpath='{.data.default-password}' | base64 -d)
+   kubectl -n harbor exec deploy/valkey -c valkey -- \
+     env REDISCLI_AUTH="$VALKEY_PASSWORD" valkey-cli save
+   ```
+
+On a cluster with several nodes, use `Recreate`. With a ReadWriteOnce volume, the
+upgrade hangs under `RollingUpdate` if the new pod lands on another node.
 
 ### Webhook egress policy
 
@@ -1342,7 +1374,7 @@ Kubernetes: `>=1.28.0-0`
 | trivy.vulnType | string | `"os,library"` | Vulnerability types to scan (os,library) |
 | valkey.architecture | string | `"standalone"` | Valkey architecture: standalone or replication |
 | valkey.auth | object | `{"enabled":false,"password":""}` | Valkey authentication settings |
-| valkey.deploymentStrategy | string | `"RollingUpdate"` | Valkey Deployment update strategy. RollingUpdate starts the new pod before the old one stops, as earlier chart versions did. With `persistence.enabled` on a ReadWriteOnce volume (the default), an upgrade hangs if the new pod lands on another node, and on the same node two Valkey processes use the same data for a moment. Set `Recreate` there; it costs a short Redis outage on each upgrade (see Troubleshooting in the README before switching an existing release). |
+| valkey.deploymentStrategy | string | `"RollingUpdate"` | Valkey Deployment update strategy. RollingUpdate starts the new pod before the old one stops, as earlier chart versions did. With `persistence.enabled`, the new pod then misses everything written since the last automatic save (up to about an hour), and on a ReadWriteOnce volume (the default) the upgrade hangs if it lands on another node. Set `Recreate` there; it keeps the data and costs a short Redis outage on each upgrade (see "Keep the Valkey data" and Troubleshooting in the README before switching an existing release). |
 | valkey.enabled | bool | `true` | Enable Valkey subchart |
 | valkey.fullnameOverride | string | `"valkey"` |  |
 | valkey.initResources | object | `{"limits":{"memory":"64Mi"},"requests":{"cpu":"10m","memory":"32Mi"}}` | Resources for the valkey init container (subchart passthrough) |
