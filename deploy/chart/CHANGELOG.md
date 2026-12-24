@@ -1,5 +1,38 @@
 # Changelog
 
+## [2.2.3](https://github.com/container-registry/container-registry/compare/chart-v2.2.2...chart-v2.2.3) (2026-12-24)
+
+
+### Features
+
+* **chart:** Add Harbor Security Hub Grafana Dashboards (backport [#1483](https://github.com/container-registry/container-registry/issues/1483)) ([#1823](https://github.com/container-registry/container-registry/issues/1823)) ([e866ef1](https://github.com/container-registry/container-registry/commit/e866ef1fbe045f03855b0d6fef76b812c1a6d27a))
+* **chart:** Add Opt-In harbor-scanner-trivy Subchart Mode For The Trivy Adapter (backport [#1565](https://github.com/container-registry/container-registry/issues/1565)) ([#1824](https://github.com/container-registry/container-registry/issues/1824)) ([e6d26c9](https://github.com/container-registry/container-registry/commit/e6d26c9f603420ee0e71fd254cb03822c2edb96e))
+
+
+### Bug Fixes
+
+* **chart:** Give Core One Hour For Database Migrations At Startup (backport [#1845](https://github.com/container-registry/container-registry/issues/1845)) ([#1846](https://github.com/container-registry/container-registry/issues/1846)) ([86190ee](https://github.com/container-registry/container-registry/commit/86190ee8968f9f2fe72ae8dd605c1202c2582dfa))
+* **chart:** Keep The Trivy Claim Template Labels On Upgrade (backport [#1843](https://github.com/container-registry/container-registry/issues/1843)) ([#1844](https://github.com/container-registry/container-registry/issues/1844)) ([85fa897](https://github.com/container-registry/container-registry/commit/85fa897f2b2a1a019e971653ade8ae4f1da6dcff))
+* **chart:** Keep Trivy And Persistence When Migrating 2.x Values (backport [#1841](https://github.com/container-registry/container-registry/issues/1841)) ([#1842](https://github.com/container-registry/container-registry/issues/1842)) ([1424e0a](https://github.com/container-registry/container-registry/commit/1424e0a01e2995ca9a5054aaa3105023728b4cca))
+* **chart:** Limit Core Startup To Five Minutes (backport [#1847](https://github.com/container-registry/container-registry/issues/1847)) ([#1848](https://github.com/container-registry/container-registry/issues/1848)) ([7349ff2](https://github.com/container-registry/container-registry/commit/7349ff239d0fd310808c4fd0ace047affabd47d0))
+* Move Valkey Values To The 1.x Chart Layout (backport [#1652](https://github.com/container-registry/container-registry/issues/1652)) ([#1825](https://github.com/container-registry/container-registry/issues/1825)) ([65619a3](https://github.com/container-registry/container-registry/commit/65619a354853b4369424dee4f9e6c2fa583629fc))
+* **network:** Remove HARBOR_ALLOW_PRIVATE_NETWORK_ACCESS (backport [#1537](https://github.com/container-registry/container-registry/issues/1537)) ([#1822](https://github.com/container-registry/container-registry/issues/1822)) ([a6d2889](https://github.com/container-registry/container-registry/commit/a6d288915a95340418e9fd60884ae218649967e5))
+
+
+### Documentation
+
+* **chart:** Add The Database Pod Wait And The 2.15 Rollback Limit (backport [#1839](https://github.com/container-registry/container-registry/issues/1839)) ([#1840](https://github.com/container-registry/container-registry/issues/1840)) ([764de6e](https://github.com/container-registry/container-registry/commit/764de6ec7839a637340591ca9174b5e2dcd6bd39))
+* **chart:** Clarify The Valkey Save Command With A Password (backport [#1880](https://github.com/container-registry/container-registry/issues/1880)) ([#1881](https://github.com/container-registry/container-registry/issues/1881)) ([a682fa7](https://github.com/container-registry/container-registry/commit/a682fa71f685068bcb30d337c84f41824e1147a5))
+* **chart:** Describe The Upgrade From Chart 2.2.2 Or Older (backport [#1858](https://github.com/container-registry/container-registry/issues/1858)) ([#1859](https://github.com/container-registry/container-registry/issues/1859)) ([940947d](https://github.com/container-registry/container-registry/commit/940947d7982de02eb331d2889864ee738e63d9ea))
+* **chart:** Explain The Valkey Update Strategy With Persistence (backport [#1852](https://github.com/container-registry/container-registry/issues/1852)) ([#1857](https://github.com/container-registry/container-registry/issues/1857)) ([75ee1a1](https://github.com/container-registry/container-registry/commit/75ee1a1ed86fc8b64833857e00d3cf23145b55db))
+* **chart:** Tell How To Keep The Valkey Data On An Upgrade (backport [#1877](https://github.com/container-registry/container-registry/issues/1877)) ([#1878](https://github.com/container-registry/container-registry/issues/1878)) ([b79686f](https://github.com/container-registry/container-registry/commit/b79686f71026d712631c293bd372ce35f5eddda9))
+
+
+### Harbor Releases
+
+* **chart:** Restore Comment Spacing In Chart.yaml ([#1813](https://github.com/container-registry/container-registry/issues/1813)) ([da6d9ee](https://github.com/container-registry/container-registry/commit/da6d9eec50de283b004843aeab45109b260a5639))
+* release 2.16.2 ([#1718](https://github.com/container-registry/container-registry/issues/1718)) ([7ad01f1](https://github.com/container-registry/container-registry/commit/7ad01f12c0132c6d30b23eb7f891c3bbe11ab3b1))
+
 ## [2.2.2](https://github.com/container-registry/container-registry/compare/chart-v2.2.1...chart-v2.2.2) (2026-12-04)
 
 
