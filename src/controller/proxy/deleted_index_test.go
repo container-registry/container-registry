@@ -218,8 +218,21 @@ func recordTags(t *testing.T) *tagRecorder {
 	tags := &tagRecorder{ensured: make(chan string, 1)}
 	origCtl, origDetach := tag.Ctl, detach
 	tag.Ctl, detach = tags, context.WithoutCancel
-	t.Cleanup(func() { tag.Ctl, detach = origCtl, origDetach })
+	t.Cleanup(func() {
+		waitCacheFills()
+		tag.Ctl, detach = origCtl, origDetach
+	})
 	return tags
+}
+
+// waitCacheFills returns once every background task has given its slot back.
+func waitCacheFills() {
+	for range cap(cacheFillSem) {
+		cacheFillSem <- struct{}{}
+	}
+	for range cap(cacheFillSem) {
+		<-cacheFillSem
+	}
 }
 
 // A restore that runs after the tag moved upstream must not bring the old index back.
@@ -232,7 +245,8 @@ func TestStaleRestoreKeepsTag(t *testing.T) {
 
 	tags := recordTags(t)
 	r.ctl.restoreTag(context.Background(), p, testUpstream, tagArt, r.dig)
-	require.Never(t, func() bool { return len(tags.ensured) > 0 }, 200*time.Millisecond, 10*time.Millisecond)
+	waitCacheFills()
+	require.Empty(t, tags.ensured)
 }
 
 // An index stored under one tag gets its missing tag back after one upstream check.
