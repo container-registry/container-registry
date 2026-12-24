@@ -665,6 +665,10 @@ Validate required values
 {{- if and .Values.metrics.serviceMonitor.enabled (not .Values.metrics.enabled) }}
 {{- fail "metrics.serviceMonitor.enabled requires metrics.enabled=true. Without metrics enabled, Harbor pods do not expose the /metrics endpoint the ServiceMonitor would scrape." }}
 {{- end }}
+{{- /* --reuse-values from an older chart has no harbor-scanner-trivy.enabled; Helm then deploys the subchart next to built-in Trivy. */}}
+{{- if not (hasKey (index .Values "harbor-scanner-trivy" | default dict) "enabled") }}
+{{- fail "Upgrading with --reuse-values from a chart without harbor-scanner-trivy is not supported: it drops the new chart defaults. Pass your values file (helm upgrade -f values.yaml) or use --reset-then-reuse-values." }}
+{{- end }}
 {{- $sub := index .Values "harbor-scanner-trivy" }}
 {{- if and $sub.enabled (eq (($sub.redis).url | default "") "redis://valkey:6379/5") (not ($sub.redis).existingSecret) (or (not .Values.valkey.enabled) (.Values.valkey.auth).enabled (ne (include "harbor.redis.host" .) "valkey")) }}
 {{- fail "harbor-scanner-trivy cannot inherit this chart's Redis settings: set harbor-scanner-trivy.redis.url (or redis.existingSecret) unless the bundled passwordless Valkey named valkey is used." }}
