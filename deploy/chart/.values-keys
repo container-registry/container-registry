@@ -588,6 +588,7 @@ registry.storageCredentials.s3
 registry.storageCredentials.s3.existingSecret
 registry.storageCredentials.s3.existingSecretAccessKeyKey
 registry.storageCredentials.s3.existingSecretSecretKeyKey
+registry.tmpVolume
 registry.tolerations
 registry.topologySpreadConstraints
 secretKey

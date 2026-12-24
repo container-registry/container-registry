@@ -1221,3 +1221,75 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: registry.controller.enabled=false with a goharbor registry image
+
+  # /tmp is the registry pod's only writable path besides the storage mount,
+  # so its emptyDir spec is what bounds an S3 spooldir.
+  - it: should render the /tmp emptyDir without limits by default
+    template: templates/registry.deployment.yaml
+    set:
+      externalURL: https://harbor.example.com
+      database.host: postgres.example.com
+      harborAdminPassword: Harbor12345
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: tmp
+            emptyDir: {}
+
+  - it: should render registry.tmpVolume as the /tmp emptyDir spec
+    template: templates/registry.deployment.yaml
+    set:
+      externalURL: https://harbor.example.com
+      database.host: postgres.example.com
+      harborAdminPassword: Harbor12345
+      registry.tmpVolume.sizeLimit: 2Gi
+      registry.tmpVolume.medium: Memory
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: tmp
+            emptyDir:
+              sizeLimit: 2Gi
+              medium: Memory
+
+  - it: should accept an S3 spooldir on /tmp
+    template: templates/registry.configmap.yaml
+    set:
+      externalURL: https://harbor.example.com
+      database.host: postgres.example.com
+      harborAdminPassword: Harbor12345
+      registry.config.storage.s3.bucket: b
+      registry.config.storage.s3.spooldir: /tmp/
+    asserts:
+      - matchRegex:
+          path: data["config.yml"]
+          pattern: "spooldir: /tmp/"
+
+  # An init container or the claim can provide a subdirectory of a volume.
+  - it: should accept an S3 spooldir below /tmp
+    template: templates/registry.deployment.yaml
+    set:
+      externalURL: https://harbor.example.com
+      database.host: postgres.example.com
+      harborAdminPassword: Harbor12345
+      registry.config.storage.s3.bucket: b
+      registry.config.storage.s3.spooldir: /tmp/spool
+    asserts:
+      - notFailedTemplate: {}
+
+  # The root filesystem is read-only, so a path outside the /tmp and storage
+  # volumes fails on the first push. Asserted against
+  # the deployment for the same reason as the two-driver guard above.
+  - it: should fail when the S3 spooldir is not writable in the pod
+    template: templates/registry.deployment.yaml
+    set:
+      externalURL: https://harbor.example.com
+      database.host: postgres.example.com
+      harborAdminPassword: Harbor12345
+      registry.config.storage.s3.bucket: b
+      registry.config.storage.s3.spooldir: /var/lib/registry/spool
+    asserts:
+      - failedTemplate:
+          errorPattern: "s3.spooldir is \"/var/lib/registry/spool\""

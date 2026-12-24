@@ -20,6 +20,17 @@
 {{- $_ := set $storage "filesystem" (dict "rootdirectory" "/storage") }}
 {{- $_ := set $merged "storage" $storage }}
 {{- end }}
+{{- /* The root filesystem is read-only, so an S3 spooldir outside the
+       /tmp and storage volumes can never be written. A subdirectory of
+       either is allowed: an init container or the claim may provide it. */}}
+{{- $s3 := $storage.s3 }}
+{{- if and (kindIs "map" $s3) $s3.spooldir }}
+{{- $spool := trimSuffix "/" (toString $s3.spooldir) }}
+{{- $mount := include "harbor.registry.storageMountPath" . }}
+{{- if not (or (eq $spool "/tmp") (hasPrefix "/tmp/" $spool) (eq $spool $mount) (hasPrefix (printf "%s/" $mount) $spool)) }}
+{{- fail (printf "registry.config.storage.s3.spooldir is %q, but the registry can only write under /tmp and %s (the root filesystem is read-only). Use spooldir: /tmp and size it with registry.tmpVolume." (toString $s3.spooldir) $mount) }}
+{{- end }}
+{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:

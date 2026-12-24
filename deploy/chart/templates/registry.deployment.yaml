@@ -272,7 +272,12 @@ spec:
         {{- end }}
       volumes:
         - name: tmp
+          {{- with .Values.registry.tmpVolume }}
+          emptyDir:
+            {{- toYaml . | nindent 12 }}
+          {{- else }}
           emptyDir: {}
+          {{- end }}
         - name: registry-htpasswd
           secret:
             items:
