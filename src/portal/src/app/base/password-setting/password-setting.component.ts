@@ -13,11 +13,16 @@
 // limitations under the License.
 import { Component, ViewChild, AfterViewChecked } from '@angular/core';
 import { NgForm } from '@angular/forms';
+import { Router } from '@angular/router';
 import { PasswordSettingService } from './password-setting.service';
 import { SessionService } from '../../shared/services/session.service';
 import { isEmptyForm } from '../../shared/units/shared.utils';
 import { MessageHandlerService } from '../../shared/services/message-handler.service';
 import { InlineAlertComponent } from '../../shared/components/inline-alert/inline-alert.component';
+import {
+    CommonRoutes,
+    httpStatusCode,
+} from '../../shared/entities/shared.const';
 import { DEFAULT_ADMIN_PASSWORD } from '../../services/password-change-required.service';
 
 @Component({
@@ -52,7 +57,8 @@ export class PasswordSettingComponent implements AfterViewChecked {
     constructor(
         private passwordService: PasswordSettingService,
         private session: SessionService,
-        private msgHandler: MessageHandlerService
+        private msgHandler: MessageHandlerService,
+        private router: Router
     ) {}
 
     // If form is valid
@@ -143,6 +149,13 @@ export class PasswordSettingComponent implements AfterViewChecked {
         this.forced = true;
     }
 
+    closeForced(): void {
+        if (this.forced) {
+            this.forced = false;
+            this.opened = false;
+        }
+    }
+
     // Close the modal dialog
     close(): void {
         if (this.forced) {
@@ -204,8 +217,17 @@ export class PasswordSettingComponent implements AfterViewChecked {
                 },
                 error => {
                     this.onCalling = false;
+                    if (
+                        this.forced &&
+                        error?.status === httpStatusCode.Unauthorized
+                    ) {
+                        this.closeForced();
+                        this.session.clear();
+                        this.router.navigate([CommonRoutes.EMBEDDED_SIGN_IN]);
+                        return;
+                    }
                     this.error = error;
-                    if (this.msgHandler.isAppLevel(error) && !this.forced) {
+                    if (this.msgHandler.isAppLevel(error)) {
                         this.opened = false;
                         this.msgHandler.handleError(error);
                     } else {

@@ -40,4 +40,12 @@ describe('PasswordChangeRequiredService', () => {
         service.check({ status: 403, error: 'CSRF token invalid' });
         expect(service.required$.value).toBeFalse();
     });
+
+    it('ignores a 403 whose errors is not an array', () => {
+        const service = new PasswordChangeRequiredService();
+        expect(() =>
+            service.check({ status: 403, error: { errors: 'denied' } })
+        ).not.toThrow();
+        expect(service.required$.value).toBeFalse();
+    });
 });

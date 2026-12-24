@@ -35,9 +35,14 @@ export class PasswordChangeRequiredService {
         }
         if (
             error?.status === 403 &&
-            body?.errors?.some(e => e?.code === PASSWORD_CHANGE_REQUIRED_CODE)
+            Array.isArray(body?.errors) &&
+            body.errors.some(e => e?.code === PASSWORD_CHANGE_REQUIRED_CODE)
         ) {
             this.required$.next(true);
         }
+    }
+
+    reset(): void {
+        this.required$.next(false);
     }
 }
