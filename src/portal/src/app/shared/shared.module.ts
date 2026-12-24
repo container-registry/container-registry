@@ -116,6 +116,10 @@ declare const ClarityIcons: ClarityIconsApi;
 // Add custom icons to ClarityIcons
 // Add robot head icon
 ClarityIcons.add({
+    gift: `
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36">
+<path d="M31,11H25.9A4.5,4.5,0,0,0,18,6.6,4.5,4.5,0,0,0,10.1,11H5a1,1,0,0,0-1,1v6a1,1,0,0,0,1,1H6V31a1,1,0,0,0,1,1H29a1,1,0,0,0,1-1V19h1a1,1,0,0,0,1-1V12A1,1,0,0,0,31,11ZM21.5,6A2.5,2.5,0,1,1,21.5,11H19V8.5A2.5,2.5,0,0,1,21.5,6ZM12,8.5a2.5,2.5,0,0,1,5,0V11H14.5A2.5,2.5,0,0,1,12,8.5ZM6,13H17v4H6ZM8,19h9V30H8Zm20,11H19V19h9Zm2-13H19V13H30Z"/>
+</svg>`,
     'robot-head': `
 <svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36">
 <defs><style>.cls-1{fill:none;}</style></defs><g id="Layer_2" data-name="Layer 2">

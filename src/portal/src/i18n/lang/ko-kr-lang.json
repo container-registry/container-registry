@@ -186,6 +186,8 @@
         "LEGACY_LOGS": "감사 로그 (레거시)",
         "TASKS": "테스크",
         "HARBOR_API_MANAGEMENT": "Harbor API V2.0",
+        "WHATS_NEW": "새로운 기능",
+        "DOCUMENTATION": "문서",
         "DISTRIBUTIONS": {
             "NAME": "배포",
             "INSTANCES": "인스턴스"
@@ -2156,5 +2158,10 @@
         "PUSH_PERMISSION_TOOLTIP": "Push 권한에는 Pull 권한도 필요합니다.",
         "NOT_FOUND": "역할을 찾을 수 없습니다!",
         "SEARCH_BY_NAME": "이름으로 검색"
+    },
+    "WHATS_NEW": {
+        "TITLE": "Harbor의 새로운 기능",
+        "EMPTY": "이 버전의 요약이 아직 없습니다.",
+        "FULL_NOTES": "GitHub의 전체 릴리스 노트"
     }
 }

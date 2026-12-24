@@ -186,6 +186,8 @@
         "LEGACY_LOGS": "Logs d'audit (ancienne version)",
         "TASKS": "Tâches",
         "HARBOR_API_MANAGEMENT": "Harbor API V2.0",
+        "WHATS_NEW": "Nouveautés",
+        "DOCUMENTATION": "Documentation",
         "DISTRIBUTIONS": {
             "NAME": "Distributions",
             "INSTANCES": "Instances"
@@ -2158,5 +2160,10 @@
         "PUSH_PERMISSION_TOOLTIP": "La permission push nécessite également la permission pull.",
         "NOT_FOUND": "Nous n'avons trouvé aucun rôle!",
         "SEARCH_BY_NAME": "Chercher par nom"
+    },
+    "WHATS_NEW": {
+        "TITLE": "Nouveautés de Harbor",
+        "EMPTY": "Pas encore de résumé pour cette version.",
+        "FULL_NOTES": "Notes de version complètes sur GitHub"
     }
 }

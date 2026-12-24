@@ -6,7 +6,7 @@
     position: relative !important;
 }
 
-.content-container{
+.content-container {
     position: relative;
 }
 
@@ -45,4 +45,24 @@ clr-vertical-nav {
     left: 2rem;
     right: 2rem;
     z-index: 600;
+}
+
+.help-links {
+    position: sticky;
+    bottom: 0;
+    display: flex;
+    justify-content: flex-end;
+    padding: 0 0.5rem;
+    background-color: var(--clr-vertical-nav-bg-color);
+}
+
+.help-link {
+    margin: 0;
+    color: inherit;
+}
+
+clr-vertical-nav.is-collapsed .help-links {
+    flex-direction: column;
+    align-items: center;
+    padding: 0;
 }

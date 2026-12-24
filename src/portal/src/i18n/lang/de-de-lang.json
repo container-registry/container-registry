@@ -186,6 +186,8 @@
         "LEGACY_LOGS": "Audit Logs (Legacy)",
         "TASKS": "Aufgaben",
         "HARBOR_API_MANAGEMENT": "Harbor API V2.0",
+        "WHATS_NEW": "Neuigkeiten",
+        "DOCUMENTATION": "Dokumentation",
         "DISTRIBUTIONS": {
             "NAME": "P2P-Verteilung",
             "INSTANCES": "Instanzen"
@@ -2156,5 +2158,10 @@
         "PUSH_PERMISSION_TOOLTIP": "Die Push-Berechtigung setzt die Pull-Berechtigung voraus.",
         "NOT_FOUND": "Es konnten keine Rollen gefunden werden!",
         "SEARCH_BY_NAME": "Rolle mittels Namen suchen"
+    },
+    "WHATS_NEW": {
+        "TITLE": "Neu in Harbor",
+        "EMPTY": "Für diese Version gibt es noch keine Zusammenfassung.",
+        "FULL_NOTES": "Vollständige Versionshinweise auf GitHub"
     }
 }
