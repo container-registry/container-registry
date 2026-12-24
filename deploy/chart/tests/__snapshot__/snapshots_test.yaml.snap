@@ -3705,8 +3705,7 @@
             service: registry
           level: info
         redis:
-          addrs:
-          - valkey:6379
+          addr: valkey:6379
           db: 2
           dialtimeout: 10s
           enableTLS: false

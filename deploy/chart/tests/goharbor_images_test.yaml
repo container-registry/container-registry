@@ -1,0 +1,223 @@
+# goharbor images (image.source=upstream) start through install_cert.sh, which
+# writes the CA bundle to the image filesystem, and registry-photon is
+# distribution v2.8, which only reads redis.addr (issue #1511).
+suite: goharbor image compatibility
+templates:
+  - templates/core.deployment.yaml
+  - templates/jobservice.deployment.yaml
+  - templates/exporter.deployment.yaml
+  - templates/registry.deployment.yaml
+  - templates/registry.configmap.yaml
+  - templates/core.configmap.yaml
+  - templates/core.secret.yaml
+  - templates/exporter.configmap-env.yaml
+  - templates/exporter.secret.yaml
+  - templates/jobservice.configmap-env.yaml
+  - templates/jobservice.configmap.yaml
+  - templates/jobservice.secret.yaml
+  - templates/registry.secret.yaml
+  - templates/registryctl.configmap.yaml
+  - templates/registryctl.secret.yaml
+chart:
+  appVersion: v2.17.0
+set:
+  externalURL: https://harbor.example.com
+  database.host: postgres.example.com
+  harborAdminPassword: Harbor12345
+tests:
+  - it: upstream core gets a CA bundle init container and writable cert paths
+    template: templates/core.deployment.yaml
+    set:
+      image.source: upstream
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: ca-bundle-core
+      - equal:
+          path: spec.template.spec.initContainers[0].image
+          value: docker.io/goharbor/harbor-core:v2.17.0
+      - equal:
+          path: spec.template.spec.initContainers[0].securityContext.readOnlyRootFilesystem
+          value: true
+      - equal:
+          path: spec.template.spec.initContainers[0].command[2]
+          value: mkdir -p /goharbor-ca/core/certs && cp /etc/pki/tls/certs/ca-bundle.crt /goharbor-ca/core/ca-bundle.crt.original
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
+          value: true
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: goharbor-ca
+            mountPath: /etc/pki/tls/certs
+            subPath: core/certs
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: goharbor-ca
+            mountPath: /harbor/ca-bundle.crt.original
+            subPath: core/ca-bundle.crt.original
+            readOnly: true
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: goharbor-ca
+            emptyDir: {}
+
+  - it: upstream jobservice gets the CA bundle init container
+    template: templates/jobservice.deployment.yaml
+    set:
+      image.source: upstream
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: ca-bundle-jobservice
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: goharbor-ca
+            mountPath: /harbor/ca-bundle.crt.original
+            subPath: jobservice/ca-bundle.crt.original
+            readOnly: true
+
+  - it: upstream exporter gets the CA bundle init container
+    template: templates/exporter.deployment.yaml
+    set:
+      image.source: upstream
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: ca-bundle-exporter
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: goharbor-ca
+            mountPath: /etc/pki/tls/certs
+            subPath: exporter/certs
+
+  - it: upstream registry pod prepares the bundle for registry and registryctl
+    template: templates/registry.deployment.yaml
+    set:
+      image.source: upstream
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.initContainers
+          count: 2
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: ca-bundle-registry
+      - equal:
+          path: spec.template.spec.initContainers[0].image
+          value: docker.io/goharbor/registry-photon:v2.17.0
+      - equal:
+          path: spec.template.spec.initContainers[1].name
+          value: ca-bundle-registryctl
+      - equal:
+          path: spec.template.spec.initContainers[1].image
+          value: docker.io/goharbor/harbor-registryctl:v2.17.0
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: goharbor-ca
+            mountPath: /home/harbor/ca-bundle.crt.original
+            subPath: registry/ca-bundle.crt.original
+            readOnly: true
+      - contains:
+          path: spec.template.spec.containers[1].volumeMounts
+          content:
+            name: goharbor-ca
+            mountPath: /etc/pki/tls/certs
+            subPath: registryctl/certs
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: goharbor-ca
+            emptyDir: {}
+          count: 1
+
+  - it: user init containers run after the chart's CA bundle init container
+    template: templates/core.deployment.yaml
+    set:
+      image.source: upstream
+      core.initContainers:
+        - name: wait
+          image: busybox
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.initContainers
+          count: 2
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: ca-bundle-core
+      - equal:
+          path: spec.template.spec.initContainers[1].name
+          value: wait
+
+  - it: a goharbor repository with the default source also gets the init container
+    template: templates/core.deployment.yaml
+    set:
+      core.image.repository: goharbor/harbor-core
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: ca-bundle-core
+
+  - it: a writable root filesystem needs no CA bundle init container
+    template: templates/core.deployment.yaml
+    set:
+      image.source: upstream
+      core.securityContext.readOnlyRootFilesystem: false
+    asserts:
+      - notExists:
+          path: spec.template.spec.initContainers
+      - notContains:
+          path: spec.template.spec.volumes
+          content:
+            name: goharbor-ca
+          any: true
+
+  - it: 8gcr images render no CA bundle init container
+    templates:
+      - templates/core.deployment.yaml
+      - templates/jobservice.deployment.yaml
+      - templates/exporter.deployment.yaml
+      - templates/registry.deployment.yaml
+    asserts:
+      - notExists:
+          path: spec.template.spec.initContainers
+      - notContains:
+          path: spec.template.spec.volumes
+          content:
+            name: goharbor-ca
+          any: true
+
+  - it: upstream registry config uses the distribution v2 redis.addr
+    template: templates/registry.configmap.yaml
+    set:
+      image.source: upstream
+    asserts:
+      - matchRegex:
+          path: data["config.yml"]
+          pattern: "(?m)^redis:\\n  addr: valkey:6379$"
+      - notMatchRegex:
+          path: data["config.yml"]
+          pattern: "addrs:"
+
+  - it: a registry-photon repository also gets redis.addr
+    template: templates/registry.configmap.yaml
+    set:
+      registry.image.repository: mirror.example.com/goharbor/registry-photon
+    asserts:
+      - matchRegex:
+          path: data["config.yml"]
+          pattern: "(?m)^redis:\\n  addr: valkey:6379$"
+
+  - it: 8gcr registry config keeps the distribution v3 redis.addrs
+    template: templates/registry.configmap.yaml
+    asserts:
+      - matchRegex:
+          path: data["config.yml"]
+          pattern: "(?m)^redis:\\n  addrs:\\n  - valkey:6379$"
+      - notMatchRegex:
+          path: data["config.yml"]
+          pattern: "(?m)^redis:\\n  addr:"
