@@ -12,7 +12,7 @@ templates:
   - templates/serviceaccounts.yaml
 tests:
   # A restart during a schema migration leaves the database marked dirty.
-  - it: should give database migrations one hour before the startup probe fails
+  - it: should give database migrations five minutes before the startup probe fails
     template: templates/core.deployment.yaml
     set:
       externalURL: https://harbor.example.com
@@ -24,7 +24,7 @@ tests:
           value: 2
       - equal:
           path: spec.template.spec.containers[0].startupProbe.failureThreshold
-          value: 1800
+          value: 150
 
   # Pins: image string is composed by chart from image.registry + image.repository + image.tag.
   - it: should compose image from registry + repository + tag
