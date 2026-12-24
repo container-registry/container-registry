@@ -147,6 +147,42 @@ certificate and proxy, have to be set again in `.env`. Webhooks to private
 addresses are blocked by default here. If you use them, set
 `HARBOR_WEBHOOK_EGRESS_POLICY=block_restricted` in `.env` before step 3.
 
+## Core Stops with `Dirty database version`
+
+Do not stop core during the first start after an upgrade. It migrates the
+database then. On a large database `docker compose up -d` can report core as
+unhealthy while the migration is still running. Leave it running, and run
+`docker compose up -d` again when `docker compose ps` shows core as healthy.
+
+If core was stopped during the migration to 2.16, it exits on every later start
+with `Dirty database version 190. Fix and force version.` That migration runs in
+one transaction and is safe to run again, so go back to version 181 and let core
+repeat it:
+
+```bash
+cd deploy/compose
+
+# 1. Stop core, jobservice and the portal. Check that the interrupted migration
+#    has left the database: repeat the query until it returns no rows
+docker compose stop core jobservice portal
+docker compose exec -T postgresql sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+SELECT pid, state, left(query, 60) FROM pg_stat_activity
+WHERE datname = current_database() AND query ~ 'artifact_accessory ADD COLUMN' AND pid <> pg_backend_pid();
+SQL
+
+# 2. Back up the database, reset the version and start Harbor. Each command runs
+#    only if the one before it worked. Core runs the migration again
+docker compose exec -T postgresql \
+  sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > before-repair.sql &&
+grep -q -- '-- PostgreSQL database dump complete' before-repair.sql && echo "dump OK" &&
+docker compose exec -T postgresql sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+  -c "UPDATE schema_migrations SET version = 181, dirty = false WHERE version = 190 AND dirty"' &&
+docker compose up -d
+```
+
+For any other version, look in the core log for the statement that failed before
+you change the version.
+
 ## TLS Certificates
 
 TLS is enabled by default. Set `TLS_CERT` and `TLS_KEY` in `.env` to absolute paths on the host:
