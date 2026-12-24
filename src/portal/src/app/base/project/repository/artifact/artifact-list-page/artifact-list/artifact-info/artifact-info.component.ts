@@ -15,6 +15,10 @@ import { Component, OnInit, ViewChild } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { TranslateService } from '@ngx-translate/core';
 import { RepositoryService } from 'ng-swagger-gen/services/repository.service';
+import { ArtifactService } from 'ng-swagger-gen/services/artifact.service';
+import { Artifact } from 'ng-swagger-gen/models/artifact';
+import { of } from 'rxjs';
+import { catchError, map, switchMap } from 'rxjs/operators';
 import { ConfirmationMessage } from 'src/app/base/global-confirmation-dialog/confirmation-message';
 import { ConfirmationAcknowledgement } from 'src/app/base/global-confirmation-dialog/confirmation-state-message';
 import { Project } from 'src/app/base/project/project';
@@ -31,6 +35,48 @@ import {
     USERSTATICPERMISSION,
 } from '../../../../../../../shared/services';
 
+const OCI = 'org.opencontainers.image.';
+
+export interface AnnotationOverview {
+    title?: string;
+    description?: string;
+    version?: string;
+    licenses?: string;
+    vendor?: string;
+    links: Array<{ key: string; url: string }>;
+    from: string;
+}
+
+// Builds a repo overview from the OCI annotations and image labels of an artifact
+export function overviewFromArtifact(artifact: Artifact): AnnotationOverview {
+    const attrs = (artifact?.extra_attrs || {}) as any;
+    const values: { [key: string]: string } = {
+        ...(attrs.config?.Labels || {}),
+        ...(artifact?.annotations || {}),
+    };
+    const get = (name: string) => values[OCI + name]?.trim() || undefined;
+    const links = ['source', 'documentation', 'url']
+        .map(key => ({ key, url: get(key) }))
+        .filter(link => /^https?:\/\//.test(link.url || ''));
+    const overview: AnnotationOverview = {
+        title: get('title'),
+        description: get('description'),
+        version: get('version'),
+        licenses: get('licenses'),
+        vendor: get('vendor'),
+        links,
+        from: artifact?.tags?.[0]?.name || artifact?.digest?.slice(0, 15),
+    };
+    const hasContent =
+        overview.title ||
+        overview.description ||
+        overview.version ||
+        overview.licenses ||
+        overview.vendor ||
+        links.length;
+    return hasContent ? overview : null;
+}
+
 @Component({
     selector: 'artifact-info',
     templateUrl: './artifact-info.component.html',
@@ -46,12 +92,14 @@ export class ArtifactInfoComponent implements OnInit {
     editing: boolean = false;
     imageInfo: string;
     orgImageInfo: string;
+    overview: AnnotationOverview;
     @ViewChild('confirmationDialog')
     confirmationDlg: ConfirmationDialogComponent;
 
     constructor(
         private errorHandler: ErrorHandler,
         private repositoryService: RepositoryService,
+        private artifactService: ArtifactService,
         private translate: TranslateService,
         private activatedRoute: ActivatedRoute,
         private permissionService: UserPermissionService
@@ -95,6 +143,9 @@ export class ArtifactInfoComponent implements OnInit {
                 response => {
                     this.orgImageInfo = response.description;
                     this.imageInfo = response.description;
+                    if (!response.description) {
+                        this.loadOverview();
+                    }
                 },
                 error => this.errorHandler.error(error)
             );
@@ -102,6 +153,52 @@ export class ArtifactInfoComponent implements OnInit {
 
     refresh() {
         this.retrieve();
+    }
+
+    // newest artifact, or its first image when it is an index, as the source of the annotations
+    loadOverview() {
+        const repositoryName = dbEncodeURIComponent(this.repoName);
+        this.artifactService
+            .listArtifacts({
+                projectName: this.projectName,
+                repositoryName,
+                withTag: true,
+                sort: '-push_time',
+                pageSize: 1,
+            })
+            .pipe(
+                switchMap(list => {
+                    const latest = list?.[0];
+                    const child = latest?.references?.[0]?.child_digest;
+                    if (!child) {
+                        return of(latest);
+                    }
+                    return this.artifactService
+                        .getArtifact({
+                            projectName: this.projectName,
+                            repositoryName,
+                            reference: child,
+                        })
+                        .pipe(
+                            map(image => ({
+                                ...image,
+                                annotations: {
+                                    ...(image.annotations || {}),
+                                    ...(latest.annotations || {}),
+                                },
+                                tags: latest.tags,
+                            })),
+                            // the index alone still gives an overview when its image cannot be read
+                            catchError(() => of(latest))
+                        );
+                }),
+                catchError(() => of(null))
+            )
+            .subscribe(artifact => {
+                this.overview = artifact
+                    ? overviewFromArtifact(artifact)
+                    : null;
+            });
     }
 
     hasChanges() {

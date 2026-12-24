@@ -857,7 +857,14 @@
         "ADDITIONAL_INFO": "Agregar Info Adicional",
         "REPO_NAME": "Repositorio",
         "MARKDOWN": "Se admite el estilo con Markdown",
-        "LAST_MODIFIED": "Última Modificación"
+        "LAST_MODIFIED": "Última Modificación",
+        "OVERVIEW_VERSION": "Version",
+        "OVERVIEW_LICENSES": "Licenses",
+        "OVERVIEW_VENDOR": "Vendor",
+        "OVERVIEW_SOURCE": "Source code",
+        "OVERVIEW_DOCUMENTATION": "Documentation",
+        "OVERVIEW_URL": "Website",
+        "OVERVIEW_FROM": "No description has been written yet. This overview comes from the image annotations of {{artifact}}."
     },
     "SUMMARY": {
         "QUOTAS": "cuotas",

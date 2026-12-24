@@ -854,7 +854,14 @@
         "ADDITIONAL_INFO": "Zusätzliche Informationen hinzufügen",
         "REPO_NAME": "Repository",
         "MARKDOWN": "Markdown wird unterstützt",
-        "LAST_MODIFIED": "Geändert am"
+        "LAST_MODIFIED": "Geändert am",
+        "OVERVIEW_VERSION": "Version",
+        "OVERVIEW_LICENSES": "Licenses",
+        "OVERVIEW_VENDOR": "Vendor",
+        "OVERVIEW_SOURCE": "Source code",
+        "OVERVIEW_DOCUMENTATION": "Documentation",
+        "OVERVIEW_URL": "Website",
+        "OVERVIEW_FROM": "No description has been written yet. This overview comes from the image annotations of {{artifact}}."
     },
     "SUMMARY": {
         "QUOTAS": "Beschränkungen",

@@ -855,7 +855,14 @@
         "ADDITIONAL_INFO": "新增資訊",
         "REPO_NAME": "映像檔儲存庫",
         "MARKDOWN": "支援使用 Markdown 進行樣式設定",
-        "LAST_MODIFIED": "最後修改時間"
+        "LAST_MODIFIED": "最後修改時間",
+        "OVERVIEW_VERSION": "Version",
+        "OVERVIEW_LICENSES": "Licenses",
+        "OVERVIEW_VENDOR": "Vendor",
+        "OVERVIEW_SOURCE": "Source code",
+        "OVERVIEW_DOCUMENTATION": "Documentation",
+        "OVERVIEW_URL": "Website",
+        "OVERVIEW_FROM": "No description has been written yet. This overview comes from the image annotations of {{artifact}}."
     },
     "SUMMARY": {
         "QUOTAS": "配額",

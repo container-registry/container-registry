@@ -43,3 +43,21 @@
     fill: gray;
   }
 }
+
+.overview {
+  padding-top: 12px;
+
+  h4 {
+    margin-top: 0;
+  }
+
+  .overview-facts span,
+  .overview-links a {
+    margin-right: 1.5rem;
+  }
+
+  .overview-note {
+    font-size: 12px;
+    opacity: 0.7;
+  }
+}
