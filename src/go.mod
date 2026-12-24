@@ -24,8 +24,11 @@ require (
 	github.com/cenkalti/backoff/v7 v7.0.3
 	github.com/cloudevents/sdk-go/v2 v2.16.2
 	github.com/coreos/go-oidc/v3 v3.21.0
+<<<<<<< HEAD
 	github.com/cucumber/godog v0.16.0
 	github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc
+=======
+>>>>>>> 4f4148d65 (fix(oidc): bump go-oidc to v3.21.0 to skip unparseable JWKS keys (#24570))
 	github.com/dghubble/sling v1.4.2
 	github.com/docker/distribution v2.8.3+incompatible
 	github.com/docker/libtrust v0.0.0-20160708172513-aabc10ec26b7
