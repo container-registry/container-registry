@@ -79,8 +79,14 @@ func (c *controller) tagStillUpstream(ctx context.Context, p *proModels.Project,
 	return rec.Digest == dig
 }
 
-func (c *controller) saveTagCheck(ctx context.Context, p *proModels.Project, upstream string, repo, tag, dig string) {
+// saveTagCheck records the digest upstream answered to a check sent at asked, unless a later check already answered.
+func (c *controller) saveTagCheck(ctx context.Context, p *proModels.Project, upstream string, repo, tag, dig string, asked time.Time) {
 	if c.cache == nil || p == nil || dig == "" {
+		return
+	}
+	key := tagCheckKey(recordScope(p.ProjectID, upstream), repo, tag)
+	var last tagCheck
+	if c.fetchRecord(ctx, key, &last) && last.CheckedAt.After(asked) {
 		return
 	}
 	// kept past the window so an unreachable upstream can still be answered with the last digest
@@ -88,7 +94,7 @@ func (c *controller) saveTagCheck(ctx context.Context, p *proModels.Project, ups
 	if ttl > 0 {
 		ttl += manifestListCacheInterval
 	}
-	c.saveRecord(ctx, tagCheckKey(recordScope(p.ProjectID, upstream), repo, tag), tagCheck{Digest: dig, CheckedAt: now()}, ttl)
+	c.saveRecord(ctx, key, tagCheck{Digest: dig, CheckedAt: asked}, ttl)
 }
 
 // recentMiss reports whether upstream answered 404 for ref inside the miss window.
