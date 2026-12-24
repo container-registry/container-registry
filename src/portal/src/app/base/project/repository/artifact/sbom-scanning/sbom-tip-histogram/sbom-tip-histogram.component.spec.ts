@@ -20,6 +20,8 @@ import { SbomTipHistogramComponent } from './sbom-tip-histogram.component';
 import { of } from 'rxjs';
 import { Project } from '../../../../../../../app/base/project/project';
 import { Artifact } from 'ng-swagger-gen/models';
+import { SBOM_SCAN_STATUS } from '../../../../../../shared/units/utils';
+import { HarborDatetimePipe } from '../../../../../../shared/pipes/harbor-datetime.pipe';
 
 describe('SbomTipHistogramComponent', () => {
     let component: SbomTipHistogramComponent;
@@ -74,7 +76,7 @@ describe('SbomTipHistogramComponent', () => {
                 { provide: Router, useValue: mockRouter },
                 { provide: ActivatedRoute, useValue: mockActivatedRoute },
             ],
-            declarations: [SbomTipHistogramComponent],
+            declarations: [SbomTipHistogramComponent, HarborDatetimePipe],
         }).compileComponents();
     });
 
@@ -111,5 +113,18 @@ describe('SbomTipHistogramComponent', () => {
                 `${mockedScanner.name}@${mockedScanner.version}`
             );
         });
+    });
+
+    it('should open the tooltip below and to the left of its trigger', () => {
+        component.sbomSummary = { scan_status: SBOM_SCAN_STATUS.SUCCESS };
+        fixture.detectChanges();
+        const trigger: HTMLElement =
+            fixture.nativeElement.querySelector('.tip-block');
+        trigger.dispatchEvent(new Event('focus'));
+        fixture.detectChanges();
+        const content: HTMLElement = fixture.nativeElement.querySelector(
+            'clr-tooltip-content'
+        );
+        expect(content.classList).toContain('tooltip-bottom-left');
     });
 });
