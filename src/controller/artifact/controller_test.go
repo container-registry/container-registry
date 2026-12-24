@@ -1130,6 +1130,7 @@ func (c *controllerTestSuite) TestCopyIndexWithExistingChild() {
 			c.Require().NoError(err)
 			c.accMgr.AssertCalled(c.T(), "Ensure", mock.Anything, childDigest, dstRepo, ids[childDigest]+100, ids[attestation]+100, int64(10), attestation, tc.accType)
 			c.False(target[signature])
+			c.regCli.AssertNotCalled(c.T(), "Copy", srcRepo, signature, dstRepo, signature, false)
 			// only the index gets its tag
 			c.tagCtl.AssertNumberOfCalls(c.T(), "Ensure", 1)
 		})
