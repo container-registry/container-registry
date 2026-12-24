@@ -648,7 +648,8 @@ func (gc *GarbageCollector) markOrSweepUntaggedBlobs(ctx job.Context) ([]*blobMo
 		ps := 1000
 		lastBlobID := int64(0)
 		timeRG := q.Range{
-			Max: time.Now().Add(-time.Duration(gc.timeWindowHours) * time.Hour).Format(time.RFC3339),
+			// update_time has no zone, so the database drops the offset of a local time
+			Max: time.Now().Add(-time.Duration(gc.timeWindowHours) * time.Hour).UTC().Format(time.RFC3339),
 		}
 
 		for {
