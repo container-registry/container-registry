@@ -334,7 +334,7 @@ describe('ProjectPolicyConfigComponent', () => {
 });
 
 describe('proxy cache durations', () => {
-    it('accepts -1 and positive minutes, rejects 0', () => {
+    it('accepts 0, -1 and positive minutes', () => {
         expect(validProxyCacheDuration(-1, 1)).toBeTrue();
         expect(validProxyCacheDuration(1440, 1, 525600)).toBeTrue();
         expect(validProxyCacheDuration(525601, 1, 525600)).toBeFalse();
@@ -343,7 +343,7 @@ describe('proxy cache durations', () => {
         expect(validProxyCacheDuration(1.5, 1)).toBeFalse();
         expect(validProxyCacheDuration(null, 1)).toBeFalse();
     });
-    it('bounds the miss duration to 5..30', () => {
+    it('bounds the miss duration to 0, -1 or 5..30', () => {
         expect(validProxyCacheDuration(-1, 5, 30)).toBeTrue();
         expect(validProxyCacheDuration(5, 5, 30)).toBeTrue();
         expect(validProxyCacheDuration(30, 5, 30)).toBeTrue();
