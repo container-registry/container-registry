@@ -154,8 +154,7 @@ services:
       SCANNER_STORE_REDIS_NAMESPACE: harbor.scanner.trivy:store
       SCANNER_JOB_QUEUE_REDIS_URL: redis://${REDIS_HOST:-redis}:${REDIS_PORT:-6379}/5
       SCANNER_JOB_QUEUE_REDIS_NAMESPACE: harbor.scanner.trivy:job-queue
-      # Not on the /tmp tmpfs: the vulnerability database alone is about 2 GB
-      SCANNER_TRIVY_CACHE_DIR: /home/scanner/.cache/trivy
+      SCANNER_TRIVY_CACHE_DIR: /tmp/trivy
       SCANNER_TRIVY_REPORTS_DIR: /tmp/reports
       SCANNER_TRIVY_VULN_TYPE: os,library
       SCANNER_TRIVY_SEVERITY: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
