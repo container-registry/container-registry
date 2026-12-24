@@ -886,8 +886,9 @@ Do one of these right before the upgrade:
      env REDISCLI_AUTH="$VALKEY_PASSWORD" valkey-cli save
    ```
 
-If you set `valkey.fullnameOverride`, the Deployment has that name and the Secret
-is `<name>-auth`.
+If you set `valkey.fullnameOverride`, use that name in these commands: replace
+`valkey` in `deployment valkey` and `deploy/valkey` with `<name>`, and
+`valkey-auth` with `<name>-auth`.
 
 On a cluster with several nodes, use `Recreate`. With a ReadWriteOnce volume, the
 upgrade hangs under `RollingUpdate` if the new pod lands on another node.
