@@ -29,31 +29,7 @@ jobs:
         with:
           version: 3.49.1
 
-      - name: Install jj
-        env:
-          JJ_VERSION: "0.44.0"
-        run: |
-          if command -v jj >/dev/null 2>&1; then
-            jj --version
-            exit 0
-          fi
-
-          case "$(uname -m)" in
-            x86_64|amd64) arch="x86_64" ;;
-            aarch64|arm64) arch="aarch64" ;;
-            *)
-              echo "::error::Unsupported architecture: $(uname -m)"
-              exit 1
-              ;;
-          esac
-
-          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 "https://github.com/jj-vcs/jj/releases/download/v${JJ_VERSION}/jj-v${JJ_VERSION}-${arch}-unknown-linux-musl.tar.gz" -o /tmp/jj.tar.gz
-          mkdir -p /tmp/jj-extract
-          tar -xzf /tmp/jj.tar.gz -C /tmp/jj-extract
-          sudo install -m 755 /tmp/jj-extract/jj /usr/local/bin/jj
-          rm -rf /tmp/jj.tar.gz /tmp/jj-extract
-
-          jj --version
+      - uses: $/.github/actions/setup-jj
 
       # Root Taskfile evaluation reads Go cache paths.
       - name: Setup Go
