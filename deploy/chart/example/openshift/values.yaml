@@ -48,7 +48,7 @@ valkey:
   architecture: standalone
   auth:
     enabled: false
-  dataStorage:
+  persistence:
     enabled: false
   # OpenShift SCC manages UIDs — clear subchart defaults
   podSecurityContext:

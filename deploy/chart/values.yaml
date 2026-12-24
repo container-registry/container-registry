@@ -1644,9 +1644,17 @@ valkey:
     enabled: false
     password: ""
   fullnameOverride: "valkey"
-  # -- Valkey persistence configuration
-  dataStorage:
+  # -- Valkey persistence configuration. Redis data is disposable, so it
+  # lives on an emptyDir by default.
+  persistence:
     enabled: false
+  # -- Valkey Deployment update strategy. RollingUpdate starts the new pod
+  # before the old one stops, as earlier chart versions did. With
+  # `persistence.enabled` both pods use one volume for a moment, and the new
+  # pod waits if it lands on another node; `Recreate` avoids that at the cost
+  # of a short Redis outage on each upgrade (see Troubleshooting in the README
+  # before switching an existing release).
+  deploymentStrategy: RollingUpdate
 
   podSecurityContext:
     fsGroup: 1000

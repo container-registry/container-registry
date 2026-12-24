@@ -1,12 +1,12 @@
 dependencies:
 - name: valkey
   repository: oci://ghcr.io/valkey-io/valkey-helm
-  version: 0.12.1
+  version: 1.1.0
 - name: postgres
   repository: oci://registry-1.docker.io/cloudpirates
   version: 0.22.1
 - name: harbor-scanner-trivy
   repository: oci://8gears.container-registry.com/8gcr/charts
   version: 1.1.4
-digest: sha256:e666e55d9470530db0b6fa1c86c44f4f0ec2302fa1b1ce25ed9337da8f2da01a
-generated: "2026-12-24T01:15:34.22020717+05:30"
+digest: sha256:c41ba8c227e38df3ba289ae37e110fe81e5777e0d6102f7a45b6866e58629928
+generated: "2026-12-24T01:16:33.373628102+05:30"
