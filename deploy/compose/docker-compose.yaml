@@ -72,6 +72,8 @@ services:
       # default of the removed HARBOR_ALLOW_PRIVATE_NETWORK_ACCESS=false
       HARBOR_WEBHOOK_EGRESS_POLICY: ${HARBOR_WEBHOOK_EGRESS_POLICY:-public_only}
       HARBOR_WEBHOOK_EGRESS_ALLOWLIST: ${HARBOR_WEBHOOK_EGRESS_ALLOWLIST:-}
+      # Removed setting. Passed on only if .env still has it, so Harbor logs that it is ignored
+      HARBOR_ALLOW_PRIVATE_NETWORK_ACCESS:
     depends_on:
       postgresql:
         condition: service_healthy
@@ -115,6 +117,7 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
       HARBOR_WEBHOOK_EGRESS_POLICY: ${HARBOR_WEBHOOK_EGRESS_POLICY:-public_only}
       HARBOR_WEBHOOK_EGRESS_ALLOWLIST: ${HARBOR_WEBHOOK_EGRESS_ALLOWLIST:-}
+      HARBOR_ALLOW_PRIVATE_NETWORK_ACCESS:
     depends_on:
       core:
         condition: service_healthy
