@@ -1663,11 +1663,12 @@ valkey:
     enabled: false
   # -- Valkey Deployment update strategy. RollingUpdate starts the new pod
   # before the old one stops, as earlier chart versions did. With
-  # `persistence.enabled` on a ReadWriteOnce volume (the default), an upgrade
-  # hangs if the new pod lands on another node, and on the same node two Valkey
-  # processes use the same data for a moment. Set `Recreate` there; it costs a
-  # short Redis outage on each upgrade (see Troubleshooting in the README
-  # before switching an existing release).
+  # `persistence.enabled`, the new pod then misses everything written since the
+  # last automatic save (up to about an hour), and on a ReadWriteOnce volume (the
+  # default) the upgrade hangs if it lands on another node. Set `Recreate` there;
+  # it keeps the data and costs a short Redis outage on each upgrade (see
+  # "Keep the Valkey data" and Troubleshooting in the README before switching an
+  # existing release).
   deploymentStrategy: RollingUpdate
 
   podSecurityContext:
