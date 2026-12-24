@@ -784,6 +784,114 @@ Notes:
   `registry.credentials.existingSecret` to stop that. The token-signing
   CA is generated once and reused from the cluster on upgrades.
 
+## Upgrading from chart 2.2.2 or older
+
+This applies to Harbor 2.15, 2.16.0 and 2.16.1. From 2.15, also read
+[Upgrading from Harbor 2.15](#upgrading-from-harbor-215).
+
+Upgrade with your values file:
+
+```bash
+helm upgrade my-harbor oci://8gears.container-registry.com/8gcr/charts/harbor \
+  --namespace harbor -f values.yaml
+```
+
+Without a file, use `--reset-then-reuse-values` (Helm 3.14 or later) instead of
+`-f values.yaml`. `--reuse-values` stops with an error, because it keeps the old
+chart defaults. When the chart stops an upgrade like this, the running release
+does not change.
+
+### Valkey persistence
+
+If you set `valkey.dataStorage`, rename it to `valkey.persistence`:
+
+| `valkey.dataStorage` | `valkey.persistence` |
+|---|---|
+| `enabled` | `enabled` |
+| `requestedSize` | `size` |
+| `className` | `storageClass` |
+| `persistentVolumeClaimName` | `existingClaim` (also set `enabled: true`) |
+| `keepPvc` | `keepOnUninstall` |
+
+`accessModes`, `subPath`, `hostPath`, `labels` and `annotations` keep their
+names; `volumeName` is gone. With `hostPath`, also set `enabled: true`.
+
+```yaml
+# before
+valkey:
+  dataStorage:
+    enabled: true
+    requestedSize: 5Gi
+    className: standard
+
+# after
+valkey:
+  persistence:
+    enabled: true
+    size: 5Gi
+    storageClass: standard
+```
+
+The volume and its data are kept. Remove the whole `dataStorage` block from the
+file, even `enabled: false`; `--set valkey.dataStorage=null` does not help there.
+It only removes values stored in the release:
+
+```bash
+helm upgrade my-harbor oci://8gears.container-registry.com/8gcr/charts/harbor \
+  --namespace harbor --reset-then-reuse-values \
+  --set valkey.dataStorage=null \
+  --set valkey.persistence.enabled=true \
+  --set valkey.persistence.size=5Gi \
+  --set valkey.persistence.storageClass=standard
+```
+
+Pass the `null` only while `helm get values my-harbor -n harbor` shows
+`dataStorage`. Without a stored value it stops the upgrade itself.
+
+With a ReadWriteOnce volume, the upgrade hangs if the new Valkey pod lands on
+another node. On a cluster with several nodes, switch to `Recreate`, which costs
+a short Redis outage on each upgrade. Run this first, then upgrade with
+`valkey.deploymentStrategy: Recreate`:
+
+```bash
+kubectl -n harbor patch deployment valkey \
+  -p '{"spec":{"strategy":{"type":"Recreate","rollingUpdate":null}}}'
+```
+
+### Webhook egress policy
+
+`network.allowPrivateNetworkAccess` was removed. If it is still `true` or
+`false`, the upgrade stops. Remove it and set `network.webhookEgress.policy`:
+
+| `network.allowPrivateNetworkAccess` | `network.webhookEgress.policy` |
+|---|---|
+| `true` | `allow_all` |
+| `false` | `public_only` |
+| not set | not set, which means `block_restricted` |
+
+In the 2.15 chart, not set meant `public_only`. Set `public_only` to keep that;
+`block_restricted` also lets webhooks reach private networks.
+
+With `--reset-then-reuse-values`, add
+`--set network.allowPrivateNetworkAccess=null` and
+`--set network.webhookEgress.policy=...` with the policy from the table.
+
+### Trivy image
+
+Trivy now runs from `8gcr/harbor-scanner-trivy`, with its own version. For an
+air-gapped registry, print the image to mirror:
+
+```bash
+helm template my-harbor oci://8gears.container-registry.com/8gcr/charts/harbor \
+  -f values.yaml | grep harbor-scanner-trivy:
+```
+
+Remove `trivy.image.repository` if it points to a copy of `trivy-adapter`, and
+remove `trivy.image.tag` if it is a Harbor version. With either one left in, the
+Trivy pod asks for an image that does not exist. With
+`--reset-then-reuse-values`, add `--set trivy.image.repository=null` and
+`--set trivy.image.tag=null`.
+
 ## Upgrading from Harbor 2.15
 
 Back up the database before you upgrade. Core migrates it on the first start,
