@@ -4,6 +4,7 @@ package systeminfo
 
 import (
 	"context"
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/suite"
@@ -100,6 +101,12 @@ func (s *sysInfoCtlTestSuite) TestGetInfo() {
 		} else {
 			// skip comparing exp.Protected.CurrentTime with res.Protected.CurrentTime
 			exp.Protected.CurrentTime = res.Protected.CurrentTime
+			// the certificate depends on the machine
+			_, statErr := os.Stat(defaultRootCert)
+			exp.Protected.HasCARoot = statErr == nil
+			// other packages can register more features
+			assert.Subset(res.Protected.Features, exp.Protected.Features)
+			exp.Protected.Features = res.Protected.Features
 			assert.Equal(*exp.Protected, *res.Protected)
 			exp.Protected = nil
 			res.Protected = nil
