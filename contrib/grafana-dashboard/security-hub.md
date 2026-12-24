@@ -12,7 +12,7 @@ to fix first. [Download the dashboard JSON](../../deploy/chart/dashboards/harbor
 | Project (collapsed row) | Project, Severity | Which CVEs affect the most artifacts in a project, and which repositories carry them |
 
 The CVE lookup and Project rows start collapsed. Grafana does not query a
-collapsed row, so opening the dashboard sends one request to Harbor, and each
+collapsed row, so opening the dashboard sends two requests to Harbor, and each
 row sends its own requests only when you expand it.
 
 The dashboard reads the [Security Hub API](../../api/v2.0/swagger.yaml)
