@@ -160,11 +160,15 @@ func (c *controller) dropDeletedIndex(ctx context.Context, repo, dig string) boo
 	return true
 }
 
-// restoreTag tags the stored index dig, so that later pulls of the tag find it locally.
-func (c *controller) restoreTag(ctx context.Context, art lib.ArtifactInfo, dig string) {
+// restoreTag tags the stored index dig, so that later pulls of the tag find it locally. A skipped one is retried by the next pull.
+func (c *controller) restoreTag(ctx context.Context, p *proModels.Project, upstream string, art lib.ArtifactInfo, dig string) {
 	GoCacheFill("restore-tag:"+art.Repository, func() {
+		bCtx := detach(ctx)
+		if !c.tagStillUpstream(bCtx, p, upstream, art.Repository, art.Tag, dig) {
+			return
+		}
 		stored := lib.ArtifactInfo{ProjectName: art.ProjectName, Repository: art.Repository, Digest: dig}
-		if err := c.EnsureTag(detach(ctx), stored, art.Tag); err != nil {
+		if err := c.EnsureTag(bCtx, stored, art.Tag); err != nil {
 			log.Debugf("failed to tag the cached index %s@%s as %s: %v", art.Repository, dig, art.Tag, err)
 		}
 	})

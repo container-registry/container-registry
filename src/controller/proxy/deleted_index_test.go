@@ -214,6 +214,27 @@ func (r *tagRecorder) Ensure(_ context.Context, _, _ int64, name string) (int64,
 	return 0, errors.New("nothing to update in this test")
 }
 
+func recordTags(t *testing.T) *tagRecorder {
+	tags := &tagRecorder{ensured: make(chan string, 1)}
+	origCtl, origDetach := tag.Ctl, detach
+	tag.Ctl, detach = tags, context.WithoutCancel
+	t.Cleanup(func() { tag.Ctl, detach = origCtl, origDetach })
+	return tags
+}
+
+// A restore that runs after the tag moved upstream must not bring the old index back.
+func TestStaleRestoreKeepsTag(t *testing.T) {
+	r := newIndexRig(t, false)
+	p := proxyProject(nil)
+	r.fill(tagArt)
+	delete(r.content, tagArt.Tag)
+	r.ctl.saveTagCheck(context.Background(), p, testUpstream, tagArt.Repository, tagArt.Tag, digestB, r.clock)
+
+	tags := recordTags(t)
+	r.ctl.restoreTag(context.Background(), p, testUpstream, tagArt, r.dig)
+	require.Never(t, func() bool { return len(tags.ensured) > 0 }, 200*time.Millisecond, 10*time.Millisecond)
+}
+
 // An index stored under one tag gets its missing tag back after one upstream check.
 func TestMissingTagOfStoredIndexIsRestored(t *testing.T) {
 	r := newIndexRig(t, true)
@@ -223,10 +244,7 @@ func TestMissingTagOfStoredIndexIsRestored(t *testing.T) {
 	r.fill(tagArt)
 	delete(r.content, tagArt.Tag)
 
-	tags := &tagRecorder{ensured: make(chan string, 1)}
-	origCtl, origDetach := tag.Ctl, detach
-	tag.Ctl, detach = tags, context.WithoutCancel
-	defer func() { tag.Ctl, detach = origCtl, origDetach }()
+	tags := recordTags(t)
 
 	got, err := r.serve(p, tagArt)
 	require.NoError(t, err)
