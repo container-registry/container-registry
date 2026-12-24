@@ -15,6 +15,7 @@
 package adminpassword
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -45,7 +46,15 @@ func storedAdmin(password string) *models.User {
 	}
 }
 
+func fresh(context.Context) (bool, error)    { return true, nil }
+func upgraded(context.Context) (bool, error) { return false, nil }
+
 func serve(t *testing.T, mgr *usertesting.Manager, sc security.Context, method, url string) *httptest.ResponseRecorder {
+	t.Helper()
+	return serveInstall(t, mgr, fresh, sc, method, url)
+}
+
+func serveInstall(t *testing.T, mgr *usertesting.Manager, newInstall func(context.Context) (bool, error), sc security.Context, method, url string) *httptest.ResponseRecorder {
 	t.Helper()
 	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	req := httptest.NewRequest(method, url, nil)
@@ -53,7 +62,7 @@ func serve(t *testing.T, mgr *usertesting.Manager, sc security.Context, method, 
 		req = req.WithContext(security.NewContext(req.Context(), sc))
 	}
 	rec := httptest.NewRecorder()
-	newMiddleware(mgr)(next).ServeHTTP(rec, req)
+	newMiddleware(mgr, newInstall)(next).ServeHTTP(rec, req)
 	return rec
 }
 
@@ -106,6 +115,29 @@ func TestAllowsAdminWithChangedPassword(t *testing.T) {
 	assert.Equal(t, http.StatusOK, rec.Code)
 }
 
+func TestUpgradedInstallKeepsDefaultPassword(t *testing.T) {
+	mgr := &usertesting.Manager{}
+	mgr.On("Get", mock.Anything, adminUserID).Return(storedAdmin(DefaultPassword), nil)
+
+	for _, url := range []string{"/api/v2.0/projects", "/service/token?service=harbor-registry", "/v2/library/busybox/manifests/latest"} {
+		rec := serveInstall(t, mgr, upgraded, adminCtx(), http.MethodGet, url)
+		assert.Equal(t, http.StatusOK, rec.Code, url)
+	}
+}
+
+func TestMarkerLookupFailureIsNotCached(t *testing.T) {
+	mgr := &usertesting.Manager{}
+	mgr.On("Get", mock.Anything, adminUserID).Return(storedAdmin(DefaultPassword), nil)
+	c := &checker{mgr: mgr, newInstall: func(context.Context) (bool, error) { return false, fmt.Errorf("db down") }}
+	_, err := c.mustChange(t.Context())
+	assert.Error(t, err)
+
+	c.newInstall = fresh
+	got, err := c.mustChange(t.Context())
+	assert.NoError(t, err)
+	assert.True(t, got)
+}
+
 func TestOtherCallersUnaffected(t *testing.T) {
 	mgr := &usertesting.Manager{}
 	mgr.On("Get", mock.Anything, adminUserID).Return(storedAdmin(DefaultPassword), nil)
@@ -135,7 +167,7 @@ func TestRechecksAfterPasswordChange(t *testing.T) {
 	mgr.On("Get", mock.Anything, adminUserID).Return(storedAdmin(DefaultPassword), nil).Once()
 	mgr.On("Get", mock.Anything, adminUserID).Return(storedAdmin("Changed12345"), nil).Once()
 
-	m := newMiddleware(mgr)
+	m := newMiddleware(mgr, fresh)
 	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	codes := []int{}
 	for range 2 {

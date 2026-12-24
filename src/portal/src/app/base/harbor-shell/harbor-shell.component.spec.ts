@@ -39,6 +39,7 @@ import { AccountSettingsModalComponent } from '../account-settings/account-setti
 import { PreferenceSettingsComponent } from '../preference-settings/preference-settings.component';
 import { InlineAlertComponent } from '../../shared/components/inline-alert/inline-alert.component';
 import { ScannerService } from '../../../../ng-swagger-gen/services/scanner.service';
+import { PasswordChangeRequiredService } from '../../services/password-change-required.service';
 import { UserService } from '../../../../ng-swagger-gen/services/user.service';
 import { FEEDBACK_FORM_URL } from './feedback.config';
 
@@ -188,6 +189,18 @@ describe('HarborShellComponent', () => {
         expect(link.querySelector('clr-icon').getAttribute('shape')).toBe(
             'chat-bubble'
         );
+    });
+
+    it('should not open the forced dialog after the session ended', async () => {
+        const service = TestBed.inject(PasswordChangeRequiredService);
+        const openForced = spyOn(component.pwdSetting, 'openForced');
+        service.required$.next(true);
+        service.reset();
+        await new Promise(resolve => setTimeout(resolve));
+        expect(openForced).not.toHaveBeenCalled();
+        service.required$.next(true);
+        await new Promise(resolve => setTimeout(resolve));
+        expect(openForced).toHaveBeenCalledTimes(1);
     });
 
     it('should open users profile', async () => {

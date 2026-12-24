@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package adminpassword blocks the built-in admin until its shipped default password is changed.
+// Package adminpassword blocks the built-in admin of a new install until its shipped default password is changed.
 package adminpassword
 
 import (
@@ -53,9 +53,10 @@ var allowed = map[route]bool{
 	{http.MethodPost, "/c/login"}:                                             true,
 }
 
-// checker reports whether the stored admin password is the shipped default.
+// checker reports whether this is a new install that still has the default admin password.
 type checker struct {
-	mgr user.Manager
+	mgr        user.Manager
+	newInstall func(context.Context) (bool, error)
 
 	mu     sync.Mutex
 	salt   string
@@ -63,7 +64,7 @@ type checker struct {
 	result bool
 }
 
-func (c *checker) isDefault(ctx context.Context) (bool, error) {
+func (c *checker) mustChange(ctx context.Context) (bool, error) {
 	u, err := c.mgr.Get(ctx, adminUserID)
 	if err != nil {
 		return false, err
@@ -72,31 +73,36 @@ func (c *checker) isDefault(ctx context.Context) (bool, error) {
 	defer c.mu.Unlock()
 	// pbkdf2 is slow, so compare once per stored hash
 	if u.Salt != c.salt || u.Password != c.hash {
-		c.salt, c.hash = u.Salt, u.Password
-		c.result = u.Salt != "" && utils.Encrypt(DefaultPassword, u.Salt, u.PasswordVersion) == u.Password
+		result := u.Salt != "" && utils.Encrypt(DefaultPassword, u.Salt, u.PasswordVersion) == u.Password
+		if result {
+			if result, err = c.newInstall(ctx); err != nil {
+				return false, err
+			}
+		}
+		c.salt, c.hash, c.result = u.Salt, u.Password, result
 	}
 	return c.result, nil
 }
 
-// Middleware refuses the built-in admin, except the allowed routes, while it uses the default password.
+// Middleware refuses the built-in admin of a new install, except the allowed routes, while it uses the default password.
 func Middleware(skippers ...middleware.Skipper) func(http.Handler) http.Handler {
-	return newMiddleware(user.Mgr, skippers...)
+	return newMiddleware(user.Mgr, isNewInstall, skippers...)
 }
 
-func newMiddleware(mgr user.Manager, skippers ...middleware.Skipper) func(http.Handler) http.Handler {
-	c := &checker{mgr: mgr}
+func newMiddleware(mgr user.Manager, newInstall func(context.Context) (bool, error), skippers ...middleware.Skipper) func(http.Handler) http.Handler {
+	c := &checker{mgr: mgr, newInstall: newInstall}
 	return middleware.New(func(w http.ResponseWriter, r *http.Request, next http.Handler) {
 		if !isAdmin(r.Context()) || allowed[route{r.Method, path.Clean(r.URL.EscapedPath())}] {
 			next.ServeHTTP(w, r)
 			return
 		}
-		isDefault, err := c.isDefault(r.Context())
+		mustChange, err := c.mustChange(r.Context())
 		if err != nil {
 			log.G(r.Context()).Errorf("failed to check the admin password: %v", err)
 			lib_http.SendError(w, errors.UnknownError(err).WithMessage("failed to check the admin password"))
 			return
 		}
-		if isDefault {
+		if mustChange {
 			lib_http.SendError(w, errors.New(nil).WithCode(errors.PasswordChangeRequiredCode).WithMessage(message))
 			return
 		}

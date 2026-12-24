@@ -103,7 +103,12 @@ export class HarborShellComponent implements OnInit, AfterViewInit, OnDestroy {
         this.passwordChangeSub =
             this.passwordChangeRequired.required$.subscribe(required => {
                 if (required) {
-                    setTimeout(() => this.pwdSetting.openForced());
+                    setTimeout(() => {
+                        // the session may have ended before this timer ran
+                        if (this.passwordChangeRequired.required$.value) {
+                            this.pwdSetting.openForced();
+                        }
+                    });
                 } else {
                     this.pwdSetting.closeForced();
                 }
