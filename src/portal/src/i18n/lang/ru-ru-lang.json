@@ -1441,8 +1441,8 @@
     "LEGACY_LOGS": "Журнал аудита (Старый)",
     "TASKS": "Задачи",
     "HARBOR_API_MANAGEMENT": "Harbor API V2.0",
-    "WHATS_NEW": "Что нового",
-    "DOCUMENTATION": "Документация",
+    "WHATS_NEW": "What's new",
+    "DOCUMENTATION": "Documentation",
     "DISTRIBUTIONS": {
       "NAME": "Распределения",
       "INSTANCES": "Экземпляры"
@@ -3404,8 +3404,8 @@
     "LABEL_MISSING": "Метка из этого фильтра больше не существует."
   },
   "WHATS_NEW": {
-    "TITLE": "Что нового в Harbor",
-    "EMPTY": "Для этой версии пока нет сводки.",
-    "FULL_NOTES": "Полные примечания к выпуску на GitHub"
+    "TITLE": "What's new in Harbor",
+    "EMPTY": "No summary for this version yet.",
+    "FULL_NOTES": "Full release notes on GitHub"
   }
 }

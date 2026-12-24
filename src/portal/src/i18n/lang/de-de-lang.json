@@ -186,8 +186,8 @@
         "LEGACY_LOGS": "Audit Logs (Legacy)",
         "TASKS": "Aufgaben",
         "HARBOR_API_MANAGEMENT": "Harbor API V2.0",
-        "WHATS_NEW": "Neuigkeiten",
-        "DOCUMENTATION": "Dokumentation",
+        "WHATS_NEW": "What's new",
+        "DOCUMENTATION": "Documentation",
         "DISTRIBUTIONS": {
             "NAME": "P2P-Verteilung",
             "INSTANCES": "Instanzen"
@@ -2160,8 +2160,8 @@
         "SEARCH_BY_NAME": "Rolle mittels Namen suchen"
     },
     "WHATS_NEW": {
-        "TITLE": "Neu in Harbor",
-        "EMPTY": "Für diese Version gibt es noch keine Zusammenfassung.",
-        "FULL_NOTES": "Vollständige Versionshinweise auf GitHub"
+        "TITLE": "What's new in Harbor",
+        "EMPTY": "No summary for this version yet.",
+        "FULL_NOTES": "Full release notes on GitHub"
     }
 }

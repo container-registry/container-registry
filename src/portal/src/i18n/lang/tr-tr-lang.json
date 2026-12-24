@@ -186,8 +186,8 @@
         "LEGACY_LOGS": "Audit Logs (Legacy)",
         "TASKS": "Görevler",
         "HARBOR_API_MANAGEMENT": "Harbor API V2.0",
-        "WHATS_NEW": "Yenilikler",
-        "DOCUMENTATION": "Belgeler",
+        "WHATS_NEW": "What's new",
+        "DOCUMENTATION": "Documentation",
         "DISTRIBUTIONS": {
             "NAME": "Distributions",
             "INSTANCES": "Instances"
@@ -2160,8 +2160,8 @@
         "SEARCH_BY_NAME": "İsme göre ara"
     },
     "WHATS_NEW": {
-        "TITLE": "Harbor'daki yenilikler",
-        "EMPTY": "Bu sürüm için henüz özet yok.",
-        "FULL_NOTES": "GitHub'daki tüm sürüm notları"
+        "TITLE": "What's new in Harbor",
+        "EMPTY": "No summary for this version yet.",
+        "FULL_NOTES": "Full release notes on GitHub"
     }
 }

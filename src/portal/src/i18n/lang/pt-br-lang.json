@@ -186,8 +186,8 @@
         "LEGACY_LOGS": "Audit Logs (Legacy)",
         "TASKS": "Tarefas",
         "HARBOR_API_MANAGEMENT": "Harbor API V2.0",
-        "WHATS_NEW": "Novidades",
-        "DOCUMENTATION": "Documentação",
+        "WHATS_NEW": "What's new",
+        "DOCUMENTATION": "Documentation",
         "DISTRIBUTIONS": {
             "NAME": "Distribuições",
             "INSTANCES": "Repositórios remotos para distribuição"
@@ -2169,8 +2169,8 @@
         "SEARCH_BY_NAME": "Procurar por nome"
     },
     "WHATS_NEW": {
-        "TITLE": "Novidades do Harbor",
-        "EMPTY": "Ainda não há resumo para esta versão.",
-        "FULL_NOTES": "Notas de versão completas no GitHub"
+        "TITLE": "What's new in Harbor",
+        "EMPTY": "No summary for this version yet.",
+        "FULL_NOTES": "Full release notes on GitHub"
     }
 }

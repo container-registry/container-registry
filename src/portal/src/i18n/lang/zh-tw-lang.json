@@ -186,8 +186,8 @@
         "LEGACY_LOGS": "稽核日誌（舊版）",
         "TASKS": "任務",
         "HARBOR_API_MANAGEMENT": "Harbor API V2.0",
-        "WHATS_NEW": "新功能",
-        "DOCUMENTATION": "文件",
+        "WHATS_NEW": "What's new",
+        "DOCUMENTATION": "Documentation",
         "DISTRIBUTIONS": {
             "NAME": "發佈",
             "INSTANCES": "執行個體"
@@ -2179,8 +2179,8 @@
         "SEARCH_BY_NAME": "依名稱搜尋"
     },
     "WHATS_NEW": {
-        "TITLE": "Harbor 新功能",
-        "EMPTY": "此版本尚無摘要。",
-        "FULL_NOTES": "GitHub 上的完整發行說明"
+        "TITLE": "What's new in Harbor",
+        "EMPTY": "No summary for this version yet.",
+        "FULL_NOTES": "Full release notes on GitHub"
     }
 }

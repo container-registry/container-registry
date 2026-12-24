@@ -320,9 +320,10 @@ Before merging a release-please PR:
 2. Version bump is correct for the branch.
 3. On `main`, `.release-please-manifest.json` and `CHANGELOG.md` match the release being published, while `VERSION` points at the following minor development target.
 4. On `release-X.Y`, `VERSION`, `.release-please-manifest.json`, and `CHANGELOG.md` all match the patch release being published.
-5. Merge method is **Squash and merge**.
-6. `Release Please` workflow completes.
-7. GitHub Release notes include images and cosign verification.
+5. `src/portal/src/whats-new.md` holds this release's `## Summary` text, without the heading. The portal's "What's new" panel shows it; when it is empty, the panel says there is no summary yet.
+6. Merge method is **Squash and merge**.
+7. `Release Please` workflow completes.
+8. GitHub Release notes include images and cosign verification.
 
 Before merging a backport PR:
 

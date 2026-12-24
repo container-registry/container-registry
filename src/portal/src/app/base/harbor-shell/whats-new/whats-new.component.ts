@@ -18,14 +18,15 @@ import { AppConfigService } from '../../../services/app-config.service';
 export const RELEASES_URL =
     'https://github.com/container-registry/container-registry/releases';
 export const DOCS_URL = 'https://container-registry.com/docs/';
-// Filled by the release process, shipped with the portal image; v busts the cache after an upgrade.
+// Filled at release time (RELEASE.md); v busts the browser cache after an upgrade.
 export const SUMMARY_PATH = 'whats-new.md';
 
-// harbor_version is "<release>-<8 char commit>", e.g. v2.16.2-1a2b3c4d.
+// harbor_version is "<release>-<commit>", e.g. v2.16.2-1a2b3c4d; the commit may be missing.
 export function releaseTag(harborVersion: string): string {
-    const match = /^v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)-[0-9a-f]{8}$/.exec(
-        harborVersion || ''
-    );
+    const match =
+        /^v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+?)??)(?:-[0-9a-f]*)?$/.exec(
+            harborVersion || ''
+        );
     return match ? `v${match[1]}` : '';
 }
 
@@ -70,7 +71,7 @@ export class WhatsNewComponent {
             })
             .subscribe({
                 next: text => {
-                    this.summary = text.replace(/<!--[\s\S]*?-->/g, '').trim();
+                    this.summary = text.trim();
                     this.loaded = true;
                 },
                 error: () => (this.loaded = true),
