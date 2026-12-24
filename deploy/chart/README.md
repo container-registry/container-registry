@@ -202,7 +202,7 @@ Each Harbor component (core, portal, registry, jobservice, exporter) supports:
 | `<component>.secret` | Sensitive config (becomes Secret env vars) |
 | `<component>.extraEnv` | Additional env vars with `valueFrom` support |
 | `<component>.lifecycle` | Container `preStop`/`postStart` hook spec — see [Lifecycle hooks](#lifecycle-hooks-prestop-drain) |
-| `<component>.probes` | Full K8s probe specs (`startup`/`liveness`/`readiness`), rendered verbatim. Defaults: 2s-period startupProbe (ready as soon as the endpoint responds, no fixed initialDelay; core gets 1h for database migrations), 5s readiness, 10s liveness. Set a probe to `null` to omit it |
+| `<component>.probes` | Full K8s probe specs (`startup`/`liveness`/`readiness`), rendered verbatim. Defaults: 2s-period startupProbe (ready as soon as the endpoint responds, no fixed initialDelay; core gets 5m for database migrations), 5s readiness, 10s liveness. Set a probe to `null` to omit it |
 | `<component>.hostAliases` | `/etc/hosts` entries (list of `{ip, hostnames}`) for private DNS targets |
 | `<component>.pdb.enabled` | Enable PodDisruptionBudget |
 | `<component>.pdb.minAvailable` | Minimum available pods during disruption |
@@ -853,7 +853,7 @@ Kubernetes: `>=1.28.0-0`
 | core.podAnnotations | object | `{}` | Additional pod annotations for Core |
 | core.podLabels | object | `{}` | Additional pod labels for Core |
 | core.podSecurityContext | object | `{"fsGroup":10000}` | Pod security context for Core |
-| core.probes | object | See [values.yaml](values.yaml) | Container probes, rendered verbatim (full Kubernetes probe spec — change paths, ports, timings, or swap httpGet for exec/grpc freely). `startup` gates liveness/readiness: its 2s period makes the pod Ready as soon as the endpoint responds instead of after a fixed initialDelay, while the failureThreshold gives database migrations a 1h budget (1800 x 2s). A restart in the middle of a migration leaves the schema marked dirty and core does not start again until that is cleared by hand. Disable a probe by setting it to null. |
+| core.probes | object | See [values.yaml](values.yaml) | Container probes, rendered verbatim (full Kubernetes probe spec — change paths, ports, timings, or swap httpGet for exec/grpc freely). `startup` gates liveness/readiness: its 2s period makes the pod Ready as soon as the endpoint responds instead of after a fixed initialDelay, while the failureThreshold gives database migrations a 5m budget (150 x 2s). A restart in the middle of a migration leaves the schema marked dirty and core does not start again until that is cleared by hand. Disable a probe by setting it to null. |
 | core.quotaUpdateProvider | string | `"db"` | Quota update provider (db or redis) |
 | core.replicas | int | `1` | Number of Core replicas (ignored when autoscaling.enabled=true) |
 | core.resources | object | `{"limits":{"memory":"512Mi"},"requests":{"cpu":"100m","memory":"256Mi"}}` | Core resource requests and limits. Core sets its Go soft memory limit (GOMEMLIMIT) to 90% of limits.memory at startup; set GOMEMLIMIT in core.extraEnv to override it. |
@@ -1343,10 +1343,12 @@ let core repeat it:
 Use your own replica count in the last command. For any other version, look at
 the core log for the statement that failed before you change the version.
 
-To avoid this, give Helm enough time as well. `helm upgrade` with
-`--rollback-on-failure` (`--atomic` in Helm 3) rolls back after five minutes by
-default, which also stops core during a longer migration. Pass a larger
-`--timeout`, for example `--timeout 1h`.
+Kubernetes restarts core if it is not up after five minutes. If your database
+is large and the migration may take longer, raise the limit for the upgrade, for
+example `--set core.probes.startup.failureThreshold=1800` for one hour. `helm
+upgrade` with `--rollback-on-failure` (`--atomic` in Helm 3) also rolls back
+after five minutes by default, so pass a larger `--timeout` as well, for example
+`--timeout 1h`.
 
 ### Switching to Recreate fails with `spec.strategy.rollingUpdate: Forbidden`
 
