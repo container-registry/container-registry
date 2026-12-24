@@ -1048,6 +1048,94 @@ func (c *controllerTestSuite) TestCopy() {
 	c.Require().Nil(err)
 }
 
+func (c *controllerTestSuite) TestCopyIndexWithExistingChild() {
+	const srcRepo, dstRepo = "library/app", "prod/app"
+	const indexDigest = "sha256:0000000000000000000000000000000000000000000000000000000000000001"
+	const childDigest = "sha256:0000000000000000000000000000000000000000000000000000000000000002"
+	const signature = "sha256:0000000000000000000000000000000000000000000000000000000000000003"
+	const oldAttestation = "sha256:0000000000000000000000000000000000000000000000000000000000000004"
+	const attestation = "sha256:0000000000000000000000000000000000000000000000000000000000000005"
+	ids := map[string]int64{indexDigest: 1, childDigest: 2, signature: 3, oldAttestation: 4, attestation: 5}
+
+	cases := []struct {
+		name    string
+		accType string
+		// attestations of the source child, the last one is missing in the target
+		attestations []string
+	}{
+		{"child exists without attestation", accessorymodel.TypeInTotoAttestation, []string{attestation}},
+		{"child exists without attestation, subject form", accessorymodel.TypeSubject, []string{attestation}},
+		{"rebuild with new provenance", accessorymodel.TypeInTotoAttestation, []string{oldAttestation, attestation}},
+		{"rebuild with new provenance, subject form", accessorymodel.TypeSubject, []string{oldAttestation, attestation}},
+	}
+	for _, tc := range cases {
+		c.Run(tc.name, func() {
+			c.SetupTest()
+			c.setupArtMgr()
+			c.setupProCtl()
+			c.setupRepoMgr()
+			c.setupTagCtl()
+			c.setupAccMgr()
+			c.setupRegCli()
+
+			target := map[string]bool{childDigest: true, oldAttestation: len(tc.attestations) > 1}
+			c.artMgr.On("GetByDigest", mock.Anything, mock.Anything, mock.Anything).Return(
+				func(_ context.Context, repository, dgst string) (*artifact.Artifact, error) {
+					art := &artifact.Artifact{ID: ids[dgst], Digest: dgst, RepositoryName: repository}
+					if repository == dstRepo {
+						if !target[dgst] {
+							return nil, errors.NotFoundError(nil)
+						}
+						art.ID += 100
+					}
+					if dgst == indexDigest {
+						art.References = []*artifact.Reference{{ChildID: ids[childDigest], ChildDigest: childDigest}}
+					}
+					return art, nil
+				})
+			c.artMgr.On("Create", mock.Anything, mock.Anything).Return(
+				func(_ context.Context, art *artifact.Artifact) (int64, error) {
+					target[art.Digest] = true
+					return ids[art.Digest] + 100, nil
+				})
+			// like the index abstractor, refuse an index whose attestation is missing
+			c.ctl.abstractor = stubAbstractor{fn: func(_ context.Context, art *artifact.Artifact) error {
+				if art.Digest == indexDigest && !target[attestation] {
+					return errors.NotFoundError(nil)
+				}
+				return nil
+			}}
+			c.accMgr.On("List", mock.Anything, mock.Anything).Return(
+				func(_ context.Context, query *q.Query) ([]accessorymodel.Accessory, error) {
+					if query.Keywords["SubjectArtifactID"] != ids[childDigest] {
+						return nil, nil
+					}
+					accs := []accessorymodel.Accessory{&basemodel.Default{Data: accessorymodel.AccessoryData{
+						ArtifactID: ids[signature], Digest: signature, Type: accessorymodel.TypeCosignSignature}}}
+					for _, dgst := range tc.attestations {
+						accs = append(accs, &basemodel.Default{Data: accessorymodel.AccessoryData{
+							ArtifactID: ids[dgst], Digest: dgst, Size: 10, Type: tc.accType}})
+					}
+					return accs, nil
+				})
+			c.accMgr.On("Ensure", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
+			c.proCtl.On("GetByName", mock.Anything, mock.Anything).Return(&projectModel.Project{ProjectID: 1, Name: "prod"}, nil)
+			c.repoMgr.On("GetByName", mock.Anything, mock.Anything).Return(&repomodel.RepoRecord{RepositoryID: 1, Name: dstRepo}, nil)
+			c.repoMgr.On("Touch", mock.Anything, mock.Anything).Return(nil)
+			c.tagCtl.On("List").Return([]*tag.Tag{{Tag: model_tag.Tag{ID: 1, Name: "v1"}}}, nil)
+			c.tagCtl.On("Ensure").Return(int64(1), nil)
+			c.regCli.On("Copy", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
+
+			_, err := c.ctl.Copy(orm.NewContext(nil, &ormtesting.FakeOrmer{}), srcRepo, indexDigest, dstRepo)
+			c.Require().NoError(err)
+			c.accMgr.AssertCalled(c.T(), "Ensure", mock.Anything, childDigest, dstRepo, ids[childDigest]+100, ids[attestation]+100, int64(10), attestation, tc.accType)
+			c.False(target[signature])
+			// only the index gets its tag
+			c.tagCtl.AssertNumberOfCalls(c.T(), "Ensure", 1)
+		})
+	}
+}
+
 func (c *controllerTestSuite) TestUpdatePullTime() {
 	c.setupTagCtl()
 	c.setupArtMgr()
