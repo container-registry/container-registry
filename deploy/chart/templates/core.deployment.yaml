@@ -182,11 +182,6 @@ spec:
             items:
               - key: {{ .Values.existingSecretSecretKeyKey | default "secretKey" }}
                 path: key
-            {{- else if .Values.core.existingSecret }}
-            secretName: {{ .Values.core.existingSecret }}
-            items:
-              - key: {{ .Values.core.existingSecretKey | default "secret" }}
-                path: key
             {{- else }}
             secretName: {{ include "harbor.core" . }}
             items:

@@ -180,6 +180,12 @@ defn check-required(legacy):
       'The Secret must now hold the key under BOTH names SECRET_KEY and
        secretKey, or set existingSecretSecretKeyKey to your key name.'
 
+  when present?(legacy.core.existingSecret) && not(present?(legacy.existingSecretSecretKey)):
+    add-error 'core.existingSecret' 'existingSecretSecretKey':
+      'The chart refuses core.existingSecret without existingSecretSecretKey.
+       Put the 2.x secretKey in a Secret under the key secretKey and set
+       existingSecretSecretKey to that Secret.'
+
 defn check-removed(legacy):
   when bool-of(legacy.notary.enabled false):
     add-error 'notary.*' nil:
