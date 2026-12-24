@@ -229,7 +229,7 @@ func (suite *DaoTestSuite) TestListBlobs() {
 	}
 
 	rg := q.Range{
-		Max: time.Now().Add(-time.Hour).Format(time.RFC3339),
+		Max: time.Now().Add(-time.Hour).UTC().Format(time.RFC3339),
 	}
 	blobs, err = suite.dao.ListBlobs(ctx, q.New(q.KeyWords{"update_time": &rg}))
 	if suite.Nil(err) {

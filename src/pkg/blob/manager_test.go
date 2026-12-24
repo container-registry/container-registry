@@ -329,7 +329,7 @@ func (suite *ManagerTestSuite) TestList() {
 	suite.Len(blobs, 2)
 
 	rg := q.Range{
-		Max: time.Now().Add(-time.Hour).Format(time.RFC3339),
+		Max: time.Now().Add(-time.Hour).UTC().Format(time.RFC3339),
 	}
 	blobs, err = Mgr.List(ctx, q.New(q.KeyWords{"update_time": &rg}))
 	if suite.Nil(err) {
