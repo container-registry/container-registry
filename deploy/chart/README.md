@@ -876,8 +876,8 @@ Do one of these right before the upgrade:
    kubectl -n harbor exec deploy/valkey -c valkey -- valkey-cli save
    ```
 
-   With `valkey.auth.enabled: true`, pass the password. If you set
-   `valkey.auth.usersExistingSecret`, read it from that Secret instead:
+   With `valkey.auth.enabled: true`, use this instead. It reads the password from
+   the same Secret as Harbor:
 
    ```bash
    VALKEY_PASSWORD=$(kubectl -n harbor get secret valkey-auth \
@@ -885,6 +885,9 @@ Do one of these right before the upgrade:
    kubectl -n harbor exec deploy/valkey -c valkey -- \
      env REDISCLI_AUTH="$VALKEY_PASSWORD" valkey-cli save
    ```
+
+If you set `valkey.fullnameOverride`, the Deployment has that name and the Secret
+is `<name>-auth`.
 
 On a cluster with several nodes, use `Recreate`. With a ReadWriteOnce volume, the
 upgrade hangs under `RollingUpdate` if the new pod lands on another node.
