@@ -854,7 +854,8 @@
         "ADDITIONAL_INFO": "추가 정보 추가",
         "REPO_NAME": "저장소",
         "MARKDOWN": "마크다운 스타일링 지원",
-        "LAST_MODIFIED": "마지막 수정 시간"
+        "LAST_MODIFIED": "마지막 수정 시간",
+        "MORE_PULL_COMMANDS": "More pull commands"
     },
     "SUMMARY": {
         "QUOTAS": "할당량",

@@ -856,7 +856,8 @@
         "ADDITIONAL_INFO": "Ajouter des informations additionnelles",
         "REPO_NAME": "Dépôt",
         "MARKDOWN": "La syntaxe Markdown est supportée",
-        "LAST_MODIFIED": "Dernière modification"
+        "LAST_MODIFIED": "Dernière modification",
+        "MORE_PULL_COMMANDS": "More pull commands"
     },
     "SUMMARY": {
         "QUOTAS": "Quotas",

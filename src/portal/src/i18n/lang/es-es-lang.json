@@ -857,7 +857,8 @@
         "ADDITIONAL_INFO": "Agregar Info Adicional",
         "REPO_NAME": "Repositorio",
         "MARKDOWN": "Se admite el estilo con Markdown",
-        "LAST_MODIFIED": "Última Modificación"
+        "LAST_MODIFIED": "Última Modificación",
+        "MORE_PULL_COMMANDS": "More pull commands"
     },
     "SUMMARY": {
         "QUOTAS": "cuotas",

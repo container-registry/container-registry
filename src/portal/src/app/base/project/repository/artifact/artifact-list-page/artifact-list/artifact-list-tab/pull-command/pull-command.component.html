@@ -7,7 +7,7 @@
         defaultValue="{{ getPullCommandForTopModel() }}"></hbr-copy-input>
 </div>
 
-<clr-dropdown *ngIf="!isTopModel && !isTagMode">
+<clr-dropdown class="pull-dropdown" *ngIf="!isTopModel && !isTagMode">
     <hbr-copy-input
         *ngIf="isImage(artifact)"
         [title]="getPullCommandForRuntimeByDigest(artifact)"
@@ -19,6 +19,28 @@
         [defaultValue]="
             getPullCommandForRuntimeByDigest(artifact)
         "></hbr-copy-input>
+    <ng-container *ngIf="isImage(artifact)">
+        <button
+            clrDropdownTrigger
+            type="button"
+            class="btn btn-link more-commands"
+            [title]="'REPOSITORY.MORE_PULL_COMMANDS' | translate">
+            <clr-icon shape="angle" direction="down"></clr-icon>
+        </button>
+        <clr-dropdown-menu *clrIfOpen clrPosition="bottom-left">
+            <button
+                *ngFor="let command of getMoreCommandsByDigest(artifact)"
+                type="button"
+                clrDropdownItem
+                class="command-item"
+                [title]="command"
+                ngxClipboard
+                [cbContent]="command"
+                (cbOnSuccess)="onCpSuccess(command)">
+                {{ command.split(' ').slice(0, 2).join(' ') }}
+            </button>
+        </clr-dropdown-menu>
+    </ng-container>
     <div
         *ngIf="isCNAB(artifact)"
         class="flex"

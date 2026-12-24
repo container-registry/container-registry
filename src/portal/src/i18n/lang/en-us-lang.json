@@ -854,7 +854,8 @@
         "ADDITIONAL_INFO": "Add Additional Info",
         "REPO_NAME": "Repository",
         "MARKDOWN": "Styling with Markdown is supported",
-        "LAST_MODIFIED": "Last Modified Time"
+        "LAST_MODIFIED": "Last Modified Time",
+        "MORE_PULL_COMMANDS": "More pull commands"
     },
     "SUMMARY": {
         "QUOTAS": "quotas",
