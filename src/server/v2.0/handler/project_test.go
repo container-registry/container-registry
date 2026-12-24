@@ -212,17 +212,19 @@ func (suite *ProjectTestSuite) TestUpdateProjectProxyCacheDurations() {
 		suite.Equal(400, res.StatusCode)
 	}
 
-	mock.OnAnything(suite.projectCtl, "Get").Return(proxy, nil).Once()
-	suite.projectCtl.On("Update", mock.Anything, mock.MatchedBy(func(p *models.Project) bool {
-		return p.Metadata[models.ProMetaProxyCacheRefreshDuration] == "-1" &&
-			p.Metadata[models.ProMetaProxyCacheMissDuration] == "15"
-	})).Return(nil).Once()
-	res, err := suite.PutJSON("/projects/2", &apiModels.ProjectReq{Metadata: &apiModels.ProjectMetadata{
-		ProxyCacheRefreshDuration: stringPtr("-1"),
-		ProxyCacheMissDuration:    stringPtr("15"),
-	}})
-	suite.NoError(err)
-	suite.Equal(200, res.StatusCode)
+	for _, want := range [][2]string{{"-1", "15"}, {"0", "0"}} {
+		mock.OnAnything(suite.projectCtl, "Get").Return(proxy, nil).Once()
+		suite.projectCtl.On("Update", mock.Anything, mock.MatchedBy(func(p *models.Project) bool {
+			return p.Metadata[models.ProMetaProxyCacheRefreshDuration] == want[0] &&
+				p.Metadata[models.ProMetaProxyCacheMissDuration] == want[1]
+		})).Return(nil).Once()
+		res, err := suite.PutJSON("/projects/2", &apiModels.ProjectReq{Metadata: &apiModels.ProjectMetadata{
+			ProxyCacheRefreshDuration: stringPtr(want[0]),
+			ProxyCacheMissDuration:    stringPtr(want[1]),
+		}})
+		suite.NoError(err)
+		suite.Equal(200, res.StatusCode)
+	}
 	suite.projectCtl.AssertExpectations(suite.T())
 }
 
