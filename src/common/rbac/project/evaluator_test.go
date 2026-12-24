@@ -78,6 +78,40 @@ func TestAnonymousAccess(t *testing.T) {
 	}
 }
 
+func TestAnonymousRepositoryRead(t *testing.T) {
+	for _, tc := range []struct {
+		project *proModels.Project
+		allowed bool
+	}{{public, true}, {private, false}} {
+		ctl := &projecttesting.Controller{}
+		mock.OnAnything(ctl, "Get").Return(tc.project, nil)
+		evaluator := NewEvaluator(ctl, NewBuilderForUser(nil, ctl))
+		resource := NewNamespace(tc.project.ProjectID).Resource(rbac.ResourceRepository)
+		assert.Equal(t, tc.allowed, evaluator.HasPermission(context.TODO(), resource, rbac.ActionRead), tc.project.Name)
+		for _, action := range []types.Action{rbac.ActionCreate, rbac.ActionUpdate, rbac.ActionDelete, rbac.ActionPush} {
+			assert.False(t, evaluator.HasPermission(context.TODO(), resource, action), "%s %s", tc.project.Name, action)
+		}
+	}
+}
+
+// The full public-project grant set, so any widening shows up in review.
+func TestPublicProjectPoliciesAreReadOnly(t *testing.T) {
+	var got []string
+	for _, p := range publicProjectPolicies {
+		got = append(got, p.Resource.String()+":"+p.Action.String())
+	}
+	assert.ElementsMatch(t, []string{
+		":read", // ResourceSelf, the project itself
+		"label:read", "label:list",
+		"repository:list", "repository:pull", "repository:read",
+		"scan:read", "scanner:read",
+		"tag:list",
+		"artifact:read", "artifact:list",
+		"artifact-addition:read",
+		"accessory:list",
+	}, got)
+}
+
 func TestProjectRoleAccess(t *testing.T) {
 	policytesting.Seed(t)
 	assert := assert.New(t)
