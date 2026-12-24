@@ -19,9 +19,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+<<<<<<< HEAD
 	"regexp"
 	"strconv"
 	"strings"
+=======
+>>>>>>> ee7abe7f9 (fix(audit): record the decoded principal of login events (#24448))
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -45,13 +48,10 @@ func init() {
 }
 
 const (
-	opLogout       = "logout"
-	opLogin        = "login"
-	logoutSuffix   = "log_out"
-	payloadPattern = `principal=(.*?)&password`
+	opLogout     = "logout"
+	opLogin      = "login"
+	logoutSuffix = "log_out"
 )
-
-var payloadRe = regexp.MustCompile(payloadPattern)
 
 type loginResolver struct {
 }
@@ -67,8 +67,10 @@ func (l *loginResolver) Resolve(ce *commonevent.Metadata, event *event.Event) er
 		IsSuccessful:         ce.ResponseCode <= http.StatusTemporaryRedirect,
 	}
 
-	// Extract the username from payload
+	// Extract the username from payload, which is the url-encoded login form. ParseQuery keeps
+	// the fields that parse even when another field is malformed, so its error is ignored.
 	if len(ce.RequestPayload) > 0 {
+<<<<<<< HEAD
 		match := payloadRe.FindStringSubmatch(ce.RequestPayload)
 		if len(match) > 1 {
 			principal := match[1]
@@ -79,6 +81,10 @@ func (l *loginResolver) Resolve(ce *commonevent.Metadata, event *event.Event) er
 			if !utf8.ValidString(principal) || strings.IndexFunc(principal, unicode.IsControl) >= 0 {
 				principal = strconv.Quote(principal)
 			}
+=======
+		form, _ := url.ParseQuery(ce.RequestPayload)
+		if principal := form.Get("principal"); len(principal) > 0 {
+>>>>>>> ee7abe7f9 (fix(audit): record the decoded principal of login events (#24448))
 			e.ResourceName = principal
 			e.Operator = principal
 		}
