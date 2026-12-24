@@ -161,6 +161,7 @@ func (d *daoTestSuite) TestCreate() {
 	d.Require().Nil(err)
 }
 
+<<<<<<< HEAD
 func (d *daoTestSuite) TestUpdateUsernameMasksTheSummary() {
 	create := func(desc string) int64 {
 		id, err := d.dao.Create(d.ctx, &model.AuditLogExt{
@@ -185,6 +186,9 @@ func (d *daoTestSuite) TestUpdateUsernameMasksTheSummary() {
 }
 
 func (d *daoTestSuite) TestUpdateUsernameForUserResourceMasksTheTarget() {
+=======
+func (d *daoTestSuite) TestUpdateUsernameForUserResource() {
+>>>>>>> 4d5085609 (fix: Add missing PII redaction to gdpr redaction job (#23660))
 	create := func(resourceType, desc string) int64 {
 		id, err := d.dao.Create(d.ctx, &model.AuditLogExt{
 			Operation: "create", ResourceType: resourceType, Resource: "carol",
@@ -193,18 +197,30 @@ func (d *daoTestSuite) TestUpdateUsernameForUserResourceMasksTheTarget() {
 		d.Require().Nil(err)
 		return id
 	}
+<<<<<<< HEAD
 	user := create("user", "admin created user carol")
 	member := create("member", "admin created member carol (user in project carol)")
 	group := create("member", "admin created member carol (group in project carol)")
+=======
+	user := create("user", "update user with name: carol, change user password")
+	member := create("member", "create user member carol in project carol")
+	group := create("member", "create group member carol in project carol")
+>>>>>>> 4d5085609 (fix: Add missing PII redaction to gdpr redaction job (#23660))
 	d.Require().Nil(d.dao.UpdateUsernameForUserResource(d.ctx, "carol", "5ac0176b"))
 
 	for _, c := range []struct {
 		id             int64
 		resource, desc string
 	}{
+<<<<<<< HEAD
 		{user, "5ac0176b", "admin created user 5ac0176b"},
 		{member, "5ac0176b", "admin created member 5ac0176b (user in project carol)"},
 		{group, "carol", "admin created member carol (group in project carol)"},
+=======
+		{user, "5ac0176b", "update user with name: 5ac0176b, change user password"},
+		{member, "5ac0176b", "create user member 5ac0176b in project carol"},
+		{group, "carol", "create group member carol in project carol"},
+>>>>>>> 4d5085609 (fix: Add missing PII redaction to gdpr redaction job (#23660))
 	} {
 		audit, err := d.dao.Get(d.ctx, c.id)
 		d.Require().Nil(err)
