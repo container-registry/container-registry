@@ -203,7 +203,7 @@ func TestRetryCancellableSleep(t *testing.T) {
 // dialTimeout returns the error of a real dial that timed out.
 func dialTimeout(t *testing.T) error {
 	t.Helper()
-	d := net.Dialer{Timeout: time.Nanosecond}
+	d := net.Dialer{Deadline: time.Now().Add(-time.Second)}
 	_, err := d.Dial("tcp", "127.0.0.1:1")
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
 	return err
