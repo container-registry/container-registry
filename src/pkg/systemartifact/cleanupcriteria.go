@@ -62,7 +62,8 @@ func (cleanupCriteria *defaultSelector) ListWithFilters(ctx context.Context, que
 func (cleanupCriteria *defaultSelector) List(ctx context.Context) ([]*model.SystemArtifact, error) {
 	currentTime := time.Now()
 	duration := time.Duration(DefaultCleanupWindowSeconds) * time.Second
-	timeRange := q.Range{Max: currentTime.Add(-duration).Format(time.RFC3339)}
+	// create_time has no zone, so the database drops the offset of a local time
+	timeRange := q.Range{Max: currentTime.Add(-duration).UTC().Format(time.RFC3339)}
 	logger.Debugf("Cleaning up system artifacts with range: %v", timeRange)
 	query := q.New(map[string]any{"create_time": &timeRange})
 	return cleanupCriteria.dao.List(ctx, query)
