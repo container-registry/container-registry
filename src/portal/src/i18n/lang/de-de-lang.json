@@ -1147,7 +1147,8 @@
             "HIGH": "Hoch",
             "MEDIUM": "Mittel",
             "LOW": "Niedrig",
-            "NONE": "Keine"
+            "NONE": "Keine",
+            "UNKNOWN": "Unknown"
         },
         "SINGULAR": "Schwachstelle",
         "OVERALL_SEVERITY": "Schwachstelle Schweregrad:",

@@ -1147,7 +1147,8 @@
             "HIGH": "Yüksek",
             "MEDIUM": "Orta",
             "LOW": "Düşük",
-            "NONE": "Hiç"
+            "NONE": "Hiç",
+            "UNKNOWN": "Unknown"
         },
         "SINGULAR": "güvenlik açığı",
         "OVERALL_SEVERITY": "Güvenlik açığı ciddiyeti:",
