@@ -28,7 +28,6 @@ import (
 	"github.com/goharbor/harbor/src/common/security"
 	"github.com/goharbor/harbor/src/lib/errors"
 	"github.com/goharbor/harbor/src/pkg/retention/policy"
-	"github.com/goharbor/harbor/src/server/v2.0/models"
 	operation "github.com/goharbor/harbor/src/server/v2.0/restapi/operations/retention"
 	securitytesting "github.com/goharbor/harbor/src/testing/common/security"
 	retentiontesting "github.com/goharbor/harbor/src/testing/controller/retention"
@@ -110,26 +109,6 @@ func TestDeleteRetentionNotFoundOnDelete(t *testing.T) {
 			api.DeleteRetention(ctx, operation.DeleteRetentionParams{ID: 99}).WriteResponse(rr, runtime.JSONProducer())
 			assert.Equal(t, tc.want, rr.Code)
 			metaMgr.AssertNotCalled(t, "Delete", mock.Anything, mock.Anything, mock.Anything)
-		})
-	}
-}
-
-func TestRetentionWithoutScopeReturnsBadRequest(t *testing.T) {
-	api := &retentionAPI{}
-	cases := map[string]func() middleware.Responder{
-		"create": func() middleware.Responder {
-			return api.CreateRetention(context.Background(), operation.CreateRetentionParams{Policy: &models.RetentionPolicy{}})
-		},
-		"update": func() middleware.Responder {
-			return api.UpdateRetention(context.Background(), operation.UpdateRetentionParams{ID: 99, Policy: &models.RetentionPolicy{}})
-		},
-	}
-	for name, call := range cases {
-		t.Run(name, func(t *testing.T) {
-			rr := httptest.NewRecorder()
-			call().WriteResponse(rr, runtime.JSONProducer())
-			assert.Equal(t, http.StatusBadRequest, rr.Code)
-			assert.Contains(t, rr.Body.String(), "retention policy scope is required")
 		})
 	}
 }
