@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.2.4](https://github.com/container-registry/container-registry/compare/chart-v2.2.3...chart-v2.2.4) (2026-12-25)
+
+
+### Harbor Releases
+
+* **chart:** Restore Comment Spacing In Chart.yaml ([#1896](https://github.com/container-registry/container-registry/issues/1896)) ([beed244](https://github.com/container-registry/container-registry/commit/beed244a4370df0aede1db37bb3633155297995d))
+
 ## [2.2.3](https://github.com/container-registry/container-registry/compare/chart-v2.2.2...chart-v2.2.3) (2026-12-24)
 
 
