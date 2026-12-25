@@ -862,7 +862,9 @@
         "ACTION": "AÇÃO",
         "ADDITIONAL_INFO": "Adicionar informação adicional",
         "MARKDOWN": "Estilização com Markdown suportada",
-        "LAST_MODIFIED": "Data da última alteração"
+        "LAST_MODIFIED": "Data da última alteração",
+        "LATEST": "Latest",
+        "PUSHED": "Pushed"
     },
     "SUMMARY": {
         "QUOTAS": "cotas",

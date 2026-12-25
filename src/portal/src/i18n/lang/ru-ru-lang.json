@@ -2110,7 +2110,9 @@
     "ADDITIONAL_INFO": "Добавить Дополнительную Информацию",
     "REPO_NAME": "Репозиторий",
     "MARKDOWN": "Поддерживается оформление с помощью Markdown",
-    "LAST_MODIFIED": "Время Последнего Изменения"
+    "LAST_MODIFIED": "Время Последнего Изменения",
+    "LATEST": "Latest",
+    "PUSHED": "Pushed"
   },
   "SUMMARY": {
     "QUOTAS": "квоты",
