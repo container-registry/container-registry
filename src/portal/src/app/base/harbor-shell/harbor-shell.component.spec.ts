@@ -284,7 +284,7 @@ describe('HarborShellComponent', () => {
         const open = jasmine.createSpy('open');
         (native.querySelector('whats-new') as any).open = open;
         const entry: HTMLElement = native
-            .querySelector('clr-icon[shape="new"]')
+            .querySelector('clr-icon[shape="compass"]')
             .closest('a');
         expect(entry.getAttribute('tabindex')).toBe('0');
         entry.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
