@@ -16,6 +16,7 @@ import { SharedModule } from '../shared/shared.module';
 import { RouterModule, Routes } from '@angular/router';
 import { HarborShellComponent } from './harbor-shell/harbor-shell.component';
 import { SidebarBookmarksComponent } from './harbor-shell/sidebar-bookmarks/sidebar-bookmarks.component';
+import { WhatsNewComponent } from './harbor-shell/whats-new/whats-new.component';
 import { SystemAdminGuard } from '../shared/router-guard/system-admin-activate.service';
 import { FeatureGuard } from '../shared/router-guard/feature-guard-activate.service';
 import { MemberGuard } from '../shared/router-guard/member-guard-activate.service';
@@ -188,6 +189,7 @@ const routes: Routes = [
     declarations: [
         HarborShellComponent,
         SidebarBookmarksComponent,
+        WhatsNewComponent,
         PasswordSettingComponent,
         AccountSettingsModalComponent,
         ForgotPasswordComponent,

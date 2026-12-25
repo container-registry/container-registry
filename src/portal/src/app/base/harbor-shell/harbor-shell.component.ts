@@ -46,6 +46,7 @@ import {
     BookmarkService,
     BOOKMARKS_FEATURE_KEY,
 } from '../../shared/services/bookmark.service';
+import { docsUrl } from './whats-new/whats-new.component';
 
 const HAS_STYLE_MODE: string = 'styleModeLocal';
 
@@ -179,6 +180,10 @@ export class HarborShellComponent implements OnInit, OnDestroy {
             this.bookmarkService.load() &&
             this.bookmarkService.bookmarks.length > 0
         );
+    }
+
+    public get docsUrl(): string {
+        return docsUrl(this.appConfigService.getConfig()?.harbor_version);
     }
 
     public get isUserExisting(): boolean {
