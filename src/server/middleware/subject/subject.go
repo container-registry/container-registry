@@ -46,6 +46,9 @@ var (
 	// cosign media type in artifact type (New Format)
 	mediaTypeCosignArtifactType = "application/vnd.dev.sigstore.bundle.v0.3+json"
 
+	// artifact type BuildKit sets on attestation manifests
+	mediaTypeBuildKitAttestation = "application/vnd.docker.attestation.manifest.v1+json"
+
 	// annotation of nydus image
 	layerAnnotationNydusBootstrap = "containerd.io/snapshot/nydus-bootstrap"
 
@@ -168,6 +171,8 @@ func Middleware() func(http.Handler) http.Handler {
 				accData.Type = model.TypeCosignSignature
 			case mediaTypeHarborSBOM:
 				accData.Type = model.TypeHarborSBOM
+			case mediaTypeBuildKitAttestation:
+				accData.Type = model.TypeInTotoAttestation
 			}
 			if subjectArt != nil {
 				accData.SubArtifactID = subjectArt.ID

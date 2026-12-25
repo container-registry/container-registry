@@ -132,7 +132,9 @@
         "NEW_PWD": "Neues Password",
         "CONFIRM_PWD": "Passwort bestätigen",
         "SAVE_SUCCESS": "Nutzerpasswort erfolgreich geändert.",
-        "PASS_TIPS": "8-128 Zeichen mit einem Groß-, einem Kleinbuchstaben und einer Ziffer"
+        "PASS_TIPS": "8-128 Zeichen mit einem Groß-, einem Kleinbuchstaben und einer Ziffer",
+        "FORCED_TITLE": "Set a New Admin Password",
+        "FORCED_TIPS": "The admin account still uses the default password. Set a new password to continue."
     },
     "CHANGE_PREF": {
         "TITLE": "Preferences",
@@ -186,6 +188,9 @@
         "LEGACY_LOGS": "Audit Logs (Legacy)",
         "TASKS": "Aufgaben",
         "HARBOR_API_MANAGEMENT": "Harbor API V2.0",
+        "WHATS_NEW": "What's new",
+        "DOCUMENTATION": "Documentation",
+        "FEEDBACK": "Feedback",
         "DISTRIBUTIONS": {
             "NAME": "P2P-Verteilung",
             "INSTANCES": "Instanzen"
@@ -2156,5 +2161,10 @@
         "PUSH_PERMISSION_TOOLTIP": "Die Push-Berechtigung setzt die Pull-Berechtigung voraus.",
         "NOT_FOUND": "Es konnten keine Rollen gefunden werden!",
         "SEARCH_BY_NAME": "Rolle mittels Namen suchen"
+    },
+    "WHATS_NEW": {
+        "TITLE": "What's new in Harbor",
+        "EMPTY": "No summary for this version yet.",
+        "FULL_NOTES": "Full release notes on GitHub"
     }
 }

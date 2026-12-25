@@ -138,7 +138,9 @@
         "NEW_PWD": "Yeni Şifre",
         "CONFIRM_PWD": "Şifreyi Onayla",
         "SAVE_SUCCESS": "Kullanıcı şifresi başarıyla değiştirildi.",
-        "PASS_TIPS": "1 büyük harf, 1 küçük harf ve 1 sayı ile 8-128 karakter"
+        "PASS_TIPS": "1 büyük harf, 1 küçük harf ve 1 sayı ile 8-128 karakter",
+        "FORCED_TITLE": "Set a New Admin Password",
+        "FORCED_TIPS": "The admin account still uses the default password. Set a new password to continue."
     },
     "ACCOUNT_SETTINGS": {
         "PROFILE": "Kullanıcı Profili",
@@ -186,6 +188,9 @@
         "LEGACY_LOGS": "Audit Logs (Legacy)",
         "TASKS": "Görevler",
         "HARBOR_API_MANAGEMENT": "Harbor API V2.0",
+        "WHATS_NEW": "What's new",
+        "DOCUMENTATION": "Documentation",
+        "FEEDBACK": "Feedback",
         "DISTRIBUTIONS": {
             "NAME": "Distributions",
             "INSTANCES": "Instances"
@@ -2156,5 +2161,10 @@
         "PUSH_PERMISSION_TOOLTIP": "Push izni aynı zamanda pull iznini de gerektirir.",
         "NOT_FOUND": "Hiçbir rol bulunamadı!",
         "SEARCH_BY_NAME": "İsme göre ara"
+    },
+    "WHATS_NEW": {
+        "TITLE": "What's new in Harbor",
+        "EMPTY": "No summary for this version yet.",
+        "FULL_NOTES": "Full release notes on GitHub"
     }
 }

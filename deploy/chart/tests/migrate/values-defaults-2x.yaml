@@ -1,0 +1,17 @@
+# No trivy or persistence block: 2.x enables both by default.
+expose:
+  type: ingress
+  tls:
+    enabled: false
+  ingress:
+    hosts:
+      core: harbor.example.com
+externalURL: http://harbor.example.com
+harborAdminPassword: "changeme"
+secretKey: "0123456789abcdef"
+database:
+  type: external
+  external:
+    host: pg.example.com
+    username: harbor
+    existingSecret: harbor-db

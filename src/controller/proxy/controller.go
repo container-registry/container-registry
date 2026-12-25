@@ -165,6 +165,7 @@ func (c *controller) UseLocalManifest(ctx context.Context, art lib.ArtifactInfo,
 	}
 	// digest pulls never refresh, so a cached original index needs no upstream call
 	if len(art.Digest) > 0 {
+		c.dropDeletedIndex(ctx, art.Repository, art.Digest)
 		if ok, man := c.servable(ctx, nil, art, art.Digest); ok {
 			return true, man, nil
 		}
@@ -179,6 +180,10 @@ func (c *controller) UseLocalManifest(ctx context.Context, art lib.ArtifactInfo,
 	var lastDigest string
 	if len(art.Digest) == 0 {
 		dig, fresh := c.lastTagCheck(ctx, p, upstream, art.Repository, art.Tag)
+		// a missing tag of an index that was stored has been deleted, so its record says nothing any more
+		if a == nil && c.dropDeletedIndex(ctx, art.Repository, dig) {
+			dig, fresh = "", false
+		}
 		if fresh {
 			if ok, man := c.servable(ctx, a, art, dig); ok {
 				log.Debugf("tag %v:%v checked inside the refresh window, digest %v", art.Repository, art.Tag, dig)
@@ -189,6 +194,7 @@ func (c *controller) UseLocalManifest(ctx context.Context, art lib.ArtifactInfo,
 		lastDigest = dig
 	}
 
+	asked := now()
 	exist, desc, err := remote.ManifestExist(GetRemoteRepo(art), ref) // HEAD
 	switch {
 	case err != nil:
@@ -213,9 +219,12 @@ func (c *controller) UseLocalManifest(ctx context.Context, art lib.ArtifactInfo,
 	}
 	c.clearMiss(ctx, p, upstream, art.Repository, ref)
 	if len(art.Digest) == 0 {
-		c.saveTagCheck(ctx, p, upstream, art.Repository, art.Tag, string(desc.Digest))
+		c.saveTagCheck(ctx, p, upstream, art.Repository, art.Tag, string(desc.Digest), asked)
 	}
 	ok, man := c.servable(ctx, a, art, string(desc.Digest))
+	if man != nil && a == nil && len(art.Digest) == 0 {
+		c.restoreTag(ctx, p, upstream, art, man.Digest)
+	}
 	return ok, man, nil
 }
 

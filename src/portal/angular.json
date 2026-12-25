@@ -23,6 +23,7 @@
             "tsConfig": "tsconfig.app.json",
             "assets": [
               "src/swagger.json",
+              "src/whats-new.md",
               {
                 "glob": "**/*",
                 "input": "src/openapi-ui",
@@ -134,6 +135,7 @@
             ],
             "assets": [
               "src/swagger.json",
+              "src/whats-new.md",
               {
                 "glob": "**/*",
                 "input": "src/openapi-ui",

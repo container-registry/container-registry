@@ -140,7 +140,7 @@ describe('MemberPermissionGuardActivateServiceGuard', () => {
         });
     });
 
-    it('should redirect when backend permission check fails', done => {
+    it('should redirect when backend permission check fails', () => {
         const error = { status: 401 };
         userPermissionService.getPermission.and.returnValue(
             throwError(() => error)
@@ -151,14 +151,14 @@ describe('MemberPermissionGuardActivateServiceGuard', () => {
             {} as any
         ) as Observable<boolean>;
 
-        result.subscribe(canActivate => {
-            expect(canActivate).toBeFalse();
-            expect(router.navigate).toHaveBeenCalledWith([
-                CommonRoutes.HARBOR_DEFAULT,
-            ]);
-            expect(errorHandler.error).toHaveBeenCalledWith(error);
-            done();
-        });
+        let canActivate: boolean;
+        result.subscribe(value => (canActivate = value));
+
+        expect(canActivate).toBeFalse();
+        expect(router.navigate).toHaveBeenCalledWith([
+            CommonRoutes.HARBOR_DEFAULT,
+        ]);
+        expect(errorHandler.error).toHaveBeenCalledWith(error);
     });
 
     function createRoute(permission, queryParams = {}) {

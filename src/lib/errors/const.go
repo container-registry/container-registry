@@ -51,6 +51,8 @@ const (
 	RequestEntityTooLargeCode = "REQUEST_ENTITY_TOO_LARGE"
 	// ServiceUnavailableCode is the error code for a dependency, such as the database, being unreachable
 	ServiceUnavailableCode = "SERVICE_UNAVAILABLE"
+	// PasswordChangeRequiredCode is returned while the built-in admin still uses the shipped default password
+	PasswordChangeRequiredCode = "PASSWORD_CHANGE_REQUIRED"
 )
 
 // NotFoundError is error for the case of object not found

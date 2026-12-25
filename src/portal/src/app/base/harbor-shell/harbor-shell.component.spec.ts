@@ -39,7 +39,9 @@ import { AccountSettingsModalComponent } from '../account-settings/account-setti
 import { PreferenceSettingsComponent } from '../preference-settings/preference-settings.component';
 import { InlineAlertComponent } from '../../shared/components/inline-alert/inline-alert.component';
 import { ScannerService } from '../../../../ng-swagger-gen/services/scanner.service';
+import { PasswordChangeRequiredService } from '../../services/password-change-required.service';
 import { UserService } from '../../../../ng-swagger-gen/services/user.service';
+import { FEEDBACK_FORM_URL } from './feedback.config';
 
 // Mocks
 const fakeSessionService = {
@@ -176,6 +178,31 @@ describe('HarborShellComponent', () => {
         expect(component).toBeTruthy();
     });
 
+    it('links to the feedback form in a new tab', () => {
+        const link: HTMLAnchorElement = fixture.nativeElement.querySelector(
+            `a[href="${FEEDBACK_FORM_URL}"]`
+        );
+        expect(link.target).toBe('_blank');
+        expect(link.rel).toBe('noopener noreferrer');
+        expect(link.title).toBe('SIDE_NAV.FEEDBACK');
+        expect(link.getAttribute('aria-label')).toBe('SIDE_NAV.FEEDBACK');
+        expect(link.querySelector('clr-icon').getAttribute('shape')).toBe(
+            'chat-bubble'
+        );
+    });
+
+    it('should not open the forced dialog after the session ended', async () => {
+        const service = TestBed.inject(PasswordChangeRequiredService);
+        const openForced = spyOn(component.pwdSetting, 'openForced');
+        service.required$.next(true);
+        service.reset();
+        await new Promise(resolve => setTimeout(resolve));
+        expect(openForced).not.toHaveBeenCalled();
+        service.required$.next(true);
+        await new Promise(resolve => setTimeout(resolve));
+        expect(openForced).toHaveBeenCalledTimes(1);
+    });
+
     it('should open users profile', async () => {
         component.openModal({
             modalName: modalEvents.USER_PROFILE,
@@ -276,5 +303,19 @@ describe('HarborShellComponent', () => {
 
         featureEnabled.and.callFake(key => key === 'enable_model_sync');
         expect(component.modelSyncEnabled).toBeTrue();
+    });
+
+    it('opens the what is new panel from the keyboard', () => {
+        fixture.detectChanges();
+        const native: HTMLElement = fixture.nativeElement;
+        const open = jasmine.createSpy('open');
+        (native.querySelector('whats-new') as any).open = open;
+        const entry: HTMLElement = native
+            .querySelector('clr-icon[shape="compass"]')
+            .closest('a');
+        expect(entry.getAttribute('tabindex')).toBe('0');
+        entry.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+        entry.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }));
+        expect(open).toHaveBeenCalledTimes(2);
     });
 });

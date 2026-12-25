@@ -132,7 +132,9 @@
     "NEW_PWD": "Новый пароль",
     "CONFIRM_PWD": "Подтвердите пароль",
     "SAVE_SUCCESS": "Пароль пользователя успешно изменен.",
-    "PASS_TIPS": "Длина от 8 до 128 символов с 1 заглавной, 1 строчной буквы и 1 цифрой"
+    "PASS_TIPS": "Длина от 8 до 128 символов с 1 заглавной, 1 строчной буквы и 1 цифрой",
+        "FORCED_TITLE": "Set a New Admin Password",
+        "FORCED_TIPS": "The admin account still uses the default password. Set a new password to continue."
   },
   "CHANGE_PREF": {
     "TITLE": "Настройки",
@@ -1441,6 +1443,9 @@
     "LEGACY_LOGS": "Журнал аудита (Старый)",
     "TASKS": "Задачи",
     "HARBOR_API_MANAGEMENT": "Harbor API V2.0",
+    "WHATS_NEW": "What's new",
+    "DOCUMENTATION": "Documentation",
+    "FEEDBACK": "Feedback",
     "DISTRIBUTIONS": {
       "NAME": "Распределения",
       "INSTANCES": "Экземпляры"
@@ -3400,5 +3405,10 @@
     "ADD_FAILED": "Не удалось сохранить закладку.",
     "LIMIT_REACHED": "У вас 100 закладок. Удалите одну, чтобы добавить новую.",
     "LABEL_MISSING": "Метка из этого фильтра больше не существует."
+  },
+  "WHATS_NEW": {
+    "TITLE": "What's new in Harbor",
+    "EMPTY": "No summary for this version yet.",
+    "FULL_NOTES": "Full release notes on GitHub"
   }
 }

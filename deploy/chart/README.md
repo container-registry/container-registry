@@ -27,7 +27,7 @@ This chart is a ground-up redesign of the Harbor Helm chart with modern Kubernet
 | Feature | Legacy harbor-helm | This Chart |
 |---------|-------------------|------------|
 | **Configuration** | 70+ helper templates, hardcoded env vars | `toEnvVars` pattern — any config works |
-| **Database** | Built-in PostgreSQL StatefulSet | External only (production best practice) |
+| **Database** | Built-in PostgreSQL StatefulSet | External (recommended) or the optional PostgreSQL subchart |
 | **Redis** | Built-in Redis Deployment | Valkey subchart or external |
 | **Ingress** | nginx reverse proxy + Ingress | Direct Ingress/Gateway API |
 | **Security** | Basic security context | PSS Restricted profile compliant |
@@ -130,7 +130,7 @@ Built-in `values.schema.json` provides:
 
 - Kubernetes 1.28+ (we follow [endoflife.date/kubernetes](https://endoflife.date/kubernetes) for supported versions)
 - Helm 3.x
-- **External PostgreSQL database** (required)
+- **PostgreSQL**: an external database, or the bundled one with `postgresql.enabled: true` (see [docs/postgresql.md](docs/postgresql.md))
 - PV provisioner (for filesystem storage)
 
 ## Installing the Chart
@@ -169,8 +169,8 @@ helm install my-harbor oci://8gears.container-registry.com/8gcr/charts/harbor \
 | Key | Description |
 |-----|-------------|
 | `externalURL` | Public URL for Harbor (e.g., `https://harbor.example.com`) |
-| `database.host` | PostgreSQL host |
-| `database.password` | PostgreSQL password (or use `database.existingSecret`) |
+| `database.host` | PostgreSQL host (not used with `postgresql.enabled: true`) |
+| `database.password` | PostgreSQL password (or use `database.existingSecret`; not used with `postgresql.enabled: true`) |
 
 ### Image source and registry
 
@@ -202,7 +202,7 @@ Each Harbor component (core, portal, registry, jobservice, exporter) supports:
 | `<component>.secret` | Sensitive config (becomes Secret env vars) |
 | `<component>.extraEnv` | Additional env vars with `valueFrom` support |
 | `<component>.lifecycle` | Container `preStop`/`postStart` hook spec — see [Lifecycle hooks](#lifecycle-hooks-prestop-drain) |
-| `<component>.probes` | Full K8s probe specs (`startup`/`liveness`/`readiness`), rendered verbatim. Defaults: 2s-period startupProbe (ready as soon as the endpoint responds, no fixed initialDelay), 5s readiness, 10s liveness. Set a probe to `null` to omit it |
+| `<component>.probes` | Full K8s probe specs (`startup`/`liveness`/`readiness`), rendered verbatim. Defaults: 2s-period startupProbe (ready as soon as the endpoint responds, no fixed initialDelay; core gets 5m for database migrations), 5s readiness, 10s liveness. Set a probe to `null` to omit it |
 | `<component>.hostAliases` | `/etc/hosts` entries (list of `{ip, hostnames}`) for private DNS targets |
 | `<component>.pdb.enabled` | Enable PodDisruptionBudget |
 | `<component>.pdb.minAvailable` | Minimum available pods during disruption |
@@ -770,6 +770,9 @@ Notes:
   + prerequisite Secret manifests with generation commands) lives at
   [`example/flux/`](example/flux/). The same values work unchanged in an
   Argo CD `Application` — no `ignoreDifferences` workarounds needed.
+- Argo CD needs one manual step when it upgrades an older install with
+  `trivy.persistence.enabled: true` and no `trivy.persistence.existingClaim`. See
+  [Trivy StatefulSet: updates to statefulset spec are forbidden](#trivy-statefulset-updates-to-statefulset-spec-are-forbidden).
 - CI enforces determinism: `task helm:gitops-determinism` renders the
   pinned values twice and requires byte-identical output.
 - Rotating a pinned Secret does **not** restart pods — trigger a rollout
@@ -779,6 +782,162 @@ Notes:
   registry each time. Pin `registry.credentials.htpasswdString` or
   `registry.credentials.existingSecret` to stop that. The token-signing
   CA is generated once and reused from the cluster on upgrades.
+
+## Upgrading from chart 2.2.2 or older
+
+This applies to Harbor 2.15, 2.16.0 and 2.16.1. From 2.15, also read
+[Upgrading from Harbor 2.15](#upgrading-from-harbor-215).
+
+Upgrade with your values file:
+
+```bash
+helm upgrade my-harbor oci://8gears.container-registry.com/8gcr/charts/harbor \
+  --namespace harbor -f values.yaml
+```
+
+Without a file, use `--reset-then-reuse-values` (Helm 3.14 or later) instead of
+`-f values.yaml`. `--reuse-values` stops with an error, because it keeps the old
+chart defaults. When the chart stops an upgrade like this, the running release
+does not change.
+
+### Valkey persistence
+
+If you set `valkey.dataStorage`, rename it to `valkey.persistence`:
+
+| `valkey.dataStorage` | `valkey.persistence` |
+|---|---|
+| `enabled` | `enabled` |
+| `requestedSize` | `size` |
+| `className` | `storageClass` |
+| `persistentVolumeClaimName` | `existingClaim` (also set `enabled: true`) |
+| `keepPvc` | `keepOnUninstall` |
+
+`accessModes`, `subPath`, `hostPath`, `labels` and `annotations` keep their
+names; `volumeName` is gone. With `hostPath`, also set `enabled: true`.
+
+```yaml
+# before
+valkey:
+  dataStorage:
+    enabled: true
+    requestedSize: 5Gi
+    className: standard
+
+# after
+valkey:
+  persistence:
+    enabled: true
+    size: 5Gi
+    storageClass: standard
+```
+
+The volume is kept. To keep the latest data on it too, do one of the two steps in
+[Keep the Valkey data](#keep-the-valkey-data) before the upgrade.
+
+Remove the whole `dataStorage` block from the
+file, even `enabled: false`; `--set valkey.dataStorage=null` does not help there.
+It only removes values stored in the release:
+
+```bash
+helm upgrade my-harbor oci://8gears.container-registry.com/8gcr/charts/harbor \
+  --namespace harbor --reset-then-reuse-values \
+  --set valkey.dataStorage=null \
+  --set valkey.persistence.enabled=true \
+  --set valkey.persistence.size=5Gi \
+  --set valkey.persistence.storageClass=standard
+```
+
+Pass the `null` only while `helm get values my-harbor -n harbor` shows
+`dataStorage`. Without a stored value it stops the upgrade itself.
+
+### Keep the Valkey data
+
+This applies to every release with Valkey persistence, also on a single node.
+With the default `RollingUpdate`, the new Valkey pod reads the dump file before
+the old pod writes its last one. Everything since the last automatic save is
+lost. On a quiet instance that can be about an hour, and it can include queued
+jobs and login sessions.
+
+Do one of these right before the upgrade:
+
+1. Switch to `Recreate`, which stops the old pod first and keeps all data. Redis
+   is down for a short time on each upgrade. Run this, then upgrade with
+   `valkey.deploymentStrategy: Recreate`:
+
+   ```bash
+   kubectl -n harbor patch deployment valkey \
+     -p '{"spec":{"strategy":{"type":"Recreate","rollingUpdate":null}}}'
+   ```
+
+2. Keep `RollingUpdate` and save by hand. Only what is written between this
+   command and the switch to the new pod is lost. It must print `OK`:
+
+   ```bash
+   kubectl -n harbor exec deploy/valkey -c valkey -- valkey-cli save
+   ```
+
+   With `valkey.auth.enabled: true`, use this instead. It reads the password from
+   the same Secret as Harbor:
+
+   ```bash
+   VALKEY_PASSWORD=$(kubectl -n harbor get secret valkey-auth \
+     -o jsonpath='{.data.default-password}' | base64 -d)
+   kubectl -n harbor exec deploy/valkey -c valkey -- \
+     env REDISCLI_AUTH="$VALKEY_PASSWORD" valkey-cli save
+   ```
+
+If you set `valkey.fullnameOverride`, use that name in these commands: replace
+`valkey` in `deployment valkey` and `deploy/valkey` with `<name>`, and
+`valkey-auth` with `<name>-auth`.
+
+On a cluster with several nodes, use `Recreate`. With a ReadWriteOnce volume, the
+upgrade hangs under `RollingUpdate` if the new pod lands on another node.
+
+### Webhook egress policy
+
+`network.allowPrivateNetworkAccess` was removed. If it is still `true` or
+`false`, the upgrade stops. Remove it and set `network.webhookEgress.policy`:
+
+| `network.allowPrivateNetworkAccess` | `network.webhookEgress.policy` |
+|---|---|
+| `true` | `allow_all` |
+| `false` | `public_only` |
+| not set | not set, which means `block_restricted` |
+
+In the 2.15 chart, not set meant `public_only`. Set `public_only` to keep that;
+`block_restricted` also lets webhooks reach private networks.
+
+With `--reset-then-reuse-values`, add
+`--set network.allowPrivateNetworkAccess=null` and
+`--set network.webhookEgress.policy=...` with the policy from the table.
+
+### Trivy image
+
+Trivy now runs from `8gcr/harbor-scanner-trivy`, with its own version. For an
+air-gapped registry, print the image to mirror:
+
+```bash
+helm template my-harbor oci://8gears.container-registry.com/8gcr/charts/harbor \
+  -f values.yaml | grep harbor-scanner-trivy:
+```
+
+Remove `trivy.image.repository` if it points to a copy of `trivy-adapter`, and
+remove `trivy.image.tag` if it is a Harbor version. With either one left in, the
+Trivy pod asks for an image that does not exist. With
+`--reset-then-reuse-values`, add `--set trivy.image.repository=null` and
+`--set trivy.image.tag=null`.
+
+## Upgrading from Harbor 2.15
+
+Back up the database before you upgrade. Core migrates it on the first start,
+from schema version 181 to 190, and there is no way back without that backup.
+After the migration, `helm rollback` to a 2.15 chart leaves core in a crash
+loop with `no migration found for version 190`. `helm upgrade` with
+`--rollback-on-failure` (`--atomic` in Helm 3) ends the same way when a later
+step of the upgrade fails.
+
+If you are in that state, upgrade again, or restore the backup before you
+start 2.15. Changes made after the backup are lost with a restore.
 
 ## Uninstalling the Chart
 
@@ -795,8 +954,8 @@ Kubernetes: `>=1.28.0-0`
 | Repository | Name | Version |
 |------------|------|---------|
 | oci://8gears.container-registry.com/8gcr/charts | harbor-scanner-trivy | 1.1.4 |
-| oci://ghcr.io/valkey-io/valkey-helm | valkey | 1.1.0 |
-| oci://registry-1.docker.io/cloudpirates | postgresql(postgres) | 0.22.1 |
+| oci://ghcr.io/valkey-io/valkey-helm | valkey | 1.1.1 |
+| oci://registry-1.docker.io/cloudpirates | postgresql(postgres) | 0.24.1 |
 
 ## Values
 
@@ -838,7 +997,7 @@ Kubernetes: `>=1.28.0-0`
 | core.podAnnotations | object | `{}` | Additional pod annotations for Core |
 | core.podLabels | object | `{}` | Additional pod labels for Core |
 | core.podSecurityContext | object | `{"fsGroup":10000}` | Pod security context for Core |
-| core.probes | object | See [values.yaml](values.yaml) | Container probes, rendered verbatim (full Kubernetes probe spec — change paths, ports, timings, or swap httpGet for exec/grpc freely). `startup` gates liveness/readiness: its 2s period makes the pod Ready as soon as the endpoint responds instead of after a fixed initialDelay, while the failureThreshold gives slow first boots (DB migrations) a 180s budget. Disable a probe by setting it to null. |
+| core.probes | object | See [values.yaml](values.yaml) | Container probes, rendered verbatim (full Kubernetes probe spec — change paths, ports, timings, or swap httpGet for exec/grpc freely). `startup` gates liveness/readiness: its 2s period makes the pod Ready as soon as the endpoint responds instead of after a fixed initialDelay, while the failureThreshold gives database migrations a 5m budget (150 x 2s). A restart in the middle of a migration leaves the schema marked dirty and core does not start again until that is cleared by hand. Disable a probe by setting it to null. |
 | core.quotaUpdateProvider | string | `"db"` | Quota update provider (db or redis) |
 | core.replicas | int | `1` | Number of Core replicas (ignored when autoscaling.enabled=true) |
 | core.resources | object | `{"limits":{"memory":"512Mi"},"requests":{"cpu":"100m","memory":"256Mi"}}` | Core resource requests and limits. Core sets its Go soft memory limit (GOMEMLIMIT) to 90% of limits.memory at startup; set GOMEMLIMIT in core.extraEnv to override it. |
@@ -1219,7 +1378,7 @@ Kubernetes: `>=1.28.0-0`
 | trivy.vulnType | string | `"os,library"` | Vulnerability types to scan (os,library) |
 | valkey.architecture | string | `"standalone"` | Valkey architecture: standalone or replication |
 | valkey.auth | object | `{"enabled":false,"password":""}` | Valkey authentication settings |
-| valkey.deploymentStrategy | string | `"RollingUpdate"` | Valkey Deployment update strategy. Valkey chart 1.x defaults to Recreate, which only matters with a ReadWriteOnce volume; without persistence RollingUpdate keeps upgrades free of downtime. |
+| valkey.deploymentStrategy | string | `"RollingUpdate"` | Valkey Deployment update strategy. RollingUpdate starts the new pod before the old one stops, as earlier chart versions did. With `persistence.enabled`, the new pod then misses everything written since the last automatic save (up to about an hour), and on a ReadWriteOnce volume (the default) the upgrade hangs if it lands on another node. Set `Recreate` there; it keeps the data and costs a short Redis outage on each upgrade (see "Keep the Valkey data" and Troubleshooting in the README before switching an existing release). |
 | valkey.enabled | bool | `true` | Enable Valkey subchart |
 | valkey.fullnameOverride | string | `"valkey"` |  |
 | valkey.initResources | object | `{"limits":{"memory":"64Mi"},"requests":{"cpu":"10m","memory":"32Mi"}}` | Resources for the valkey init container (subchart passthrough) |
@@ -1265,7 +1424,7 @@ This chart is a redesign, not a drop-in replacement. Migration steps:
 |---------------|-------------|
 | `expose.type: ingress` | `ingress.enabled: true` |
 | `expose.ingress.*` | `ingress.*` |
-| `database.type: internal` | Not supported — use external DB |
+| `database.type: internal` | `postgresql.enabled: true` (see [docs/postgresql.md](docs/postgresql.md)) or an external database |
 | `database.external.*` | `database.*` |
 | `redis.type: internal` | `valkey.enabled: true` |
 | `redis.external.*` | `externalRedis.*` |
@@ -1285,7 +1444,7 @@ database.
 
 If you see validation errors, check:
 - `externalURL` must be a valid URL starting with `http://` or `https://`
-- `database.host` is required
+- `database.host` is required unless `postgresql.enabled` is `true`
 - Resource values must be valid Kubernetes quantities
 
 ### Pods CrashLooping
@@ -1300,6 +1459,41 @@ Common issues:
 - Database connection failed — verify `database.host` and credentials
 - Redis connection failed — verify Valkey is running or `externalRedis` config
 
+### Core stops with `Dirty database version`
+
+Core migrates the database when it starts. If the pod is stopped during a
+migration, core exits on every later start with `Dirty database version 190.
+Fix and force version.` The migration to 2.16 (version 190) runs in one
+transaction and is safe to run again, so you can go back to version 181 and
+let core repeat it:
+
+1. Back up the database.
+2. Stop core and wait until the interrupted migration has left the database.
+   The second command must return no rows:
+
+   ```bash
+   kubectl scale deploy/my-harbor-core -n harbor --replicas=0
+   psql "$HARBOR_DB_URL" -c "SELECT pid, state, query FROM pg_stat_activity
+     WHERE datname = current_database() AND query ~ 'artifact_accessory ADD COLUMN' AND pid <> pg_backend_pid()"
+   ```
+
+3. Reset the version and start core again:
+
+   ```bash
+   psql "$HARBOR_DB_URL" -c "UPDATE schema_migrations SET version = 181, dirty = false WHERE version = 190 AND dirty"
+   kubectl scale deploy/my-harbor-core -n harbor --replicas=1
+   ```
+
+Use your own replica count in the last command. For any other version, look at
+the core log for the statement that failed before you change the version.
+
+Kubernetes restarts core if it is not up after five minutes. If your database
+is large and the migration may take longer, raise the limit for the upgrade, for
+example `--set core.probes.startup.failureThreshold=1800` for one hour. `helm
+upgrade` with `--rollback-on-failure` (`--atomic` in Helm 3) also rolls back
+after five minutes by default, so pass a larger `--timeout` as well, for example
+`--timeout 1h`.
+
 ### Switching to Recreate fails with `spec.strategy.rollingUpdate: Forbidden`
 
 The chart renders every Deployment strategy explicitly, so helm owns
@@ -1311,6 +1505,27 @@ RollingUpdate strategy, then switch to Recreate in a second upgrade. If your
 values already set both keys, a single upgrade is enough. A single
 `helm upgrade --server-side=false` also works, but the release then stays on
 client-side apply.
+
+### Trivy StatefulSet: updates to statefulset spec are forbidden
+
+Charts up to 2.2.2 put the chart and app version into the labels of the
+Trivy `volumeClaimTemplates`, which the chart renders when
+`trivy.persistence.enabled` is `true` and `trivy.persistence.existingClaim` is
+empty. Kubernetes does not allow changes to
+that field, so an upgrade to another version fails with `StatefulSet.apps
+"my-harbor-trivy" is invalid: spec: Forbidden: updates to statefulset spec`.
+
+Current charts read the labels from the running StatefulSet and keep them.
+This works with `helm upgrade` and with Flux, which runs real Helm upgrades.
+Argo CD renders the chart without cluster access, so it cannot read them.
+Delete the StatefulSet once and keep its pod and volume, then sync again:
+
+```bash
+kubectl delete statefulset my-harbor-trivy --namespace harbor --cascade=orphan
+```
+
+The new StatefulSet adopts the running pod and the existing volume. New
+installs have no version in these labels and do not need this step.
 
 ### Permission Denied Errors
 
@@ -1337,4 +1552,4 @@ task helm:ci                  # full quality gate (what Chart CI runs)
 ```
 
 ----------------------------------------------
-Autogenerated from chart metadata using [helm-docs v1.14.2](https://github.com/norwoodj/helm-docs/releases/v1.14.2)
+Autogenerated from chart metadata using [helm-docs v1.16.1](https://github.com/norwoodj/helm-docs/releases/v1.16.1)

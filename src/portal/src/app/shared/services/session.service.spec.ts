@@ -17,6 +17,7 @@ import {
     HttpTestingController,
 } from '@angular/common/http/testing';
 import { SessionService } from './session.service';
+import { PasswordChangeRequiredService } from '../../services/password-change-required.service';
 import { JobServiceDashboardHealthCheckService } from '../../base/left-side-nav/job-service-dashboard/job-service-dashboard-health-check.service';
 
 describe('SessionService', () => {
@@ -51,6 +52,13 @@ describe('SessionService', () => {
     it('should not check job service health for other users', () => {
         retrieve(false);
         expect(healthCheck.checkHealth).not.toHaveBeenCalled();
+    });
+
+    it('should drop the forced password change when the session is cleared', () => {
+        const { required$ } = TestBed.inject(PasswordChangeRequiredService);
+        required$.next(true);
+        TestBed.inject(SessionService).clear();
+        expect(required$.value).toBeFalse();
     });
 
     it('should be created', inject(

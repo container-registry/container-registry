@@ -77,23 +77,23 @@ func (ok *ObjectKey) Format(keysAndValues ...any) (string, error) {
 
 	var s strings.Builder
 	s.WriteString(ok.namespace)
-	for i := range len(keysAndValues) {
+	for i, kv := range keysAndValues {
 		// even is key
 		if i%2 == 0 {
-			key, match := keysAndValues[i].(string)
+			key, match := kv.(string)
 			if !match {
-				return "", errors.Errorf("key must be string, invalid key type: %#v", keysAndValues[i])
+				return "", errors.Errorf("key must be string, invalid key type: %#v", kv)
 			}
 
 			s.WriteString(fmt.Sprintf(":%s", key))
 		} else {
-			switch keysAndValues[i].(type) {
+			switch kv.(type) {
 			case int, int16, int32, int64:
-				s.WriteString(fmt.Sprintf(":%d", keysAndValues[i]))
+				s.WriteString(fmt.Sprintf(":%d", kv))
 			case string:
-				s.WriteString(fmt.Sprintf(":%s", keysAndValues[i]))
+				s.WriteString(fmt.Sprintf(":%s", kv))
 			default:
-				return "", errors.Errorf("unsupported value type: %#v", keysAndValues[i])
+				return "", errors.Errorf("unsupported value type: %#v", kv)
 			}
 		}
 	}

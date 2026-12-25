@@ -138,7 +138,9 @@
         "NEW_PWD": "Nova senha",
         "CONFIRM_PWD": "Confirmar senha",
         "SAVE_SUCCESS": "Senha do usuário alterada com sucesso.",
-        "PASS_TIPS": "Senhas devem ter entre 8 e 128 caracteres. Pecisam de pelo menos 1 letra maiuscula, 1 letra minuscula e 1 número"
+        "PASS_TIPS": "Senhas devem ter entre 8 e 128 caracteres. Pecisam de pelo menos 1 letra maiuscula, 1 letra minuscula e 1 número",
+        "FORCED_TITLE": "Set a New Admin Password",
+        "FORCED_TIPS": "The admin account still uses the default password. Set a new password to continue."
     },
     "ACCOUNT_SETTINGS": {
         "PROFILE": "Perfil do usuário",
@@ -186,6 +188,9 @@
         "LEGACY_LOGS": "Audit Logs (Legacy)",
         "TASKS": "Tarefas",
         "HARBOR_API_MANAGEMENT": "Harbor API V2.0",
+        "WHATS_NEW": "What's new",
+        "DOCUMENTATION": "Documentation",
+        "FEEDBACK": "Feedback",
         "DISTRIBUTIONS": {
             "NAME": "Distribuições",
             "INSTANCES": "Repositórios remotos para distribuição"
@@ -2165,5 +2170,10 @@
         "PUSH_PERMISSION_TOOLTIP": "A permissão de push também exige a permissão de pull.",
         "NOT_FOUND": "Nenhuma função encontrada!",
         "SEARCH_BY_NAME": "Procurar por nome"
+    },
+    "WHATS_NEW": {
+        "TITLE": "What's new in Harbor",
+        "EMPTY": "No summary for this version yet.",
+        "FULL_NOTES": "Full release notes on GitHub"
     }
 }

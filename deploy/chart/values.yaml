@@ -317,7 +317,7 @@ ipFamily:
 #   K8s settings: image, replicas, resources, etc.
 # ============================================================================
 
-# --- Core ---
+# === Core ===
 core:
   # -- Harbor Core application config (converted to env vars in ConfigMap)
   # Any Harbor Core config can be set here without chart changes
@@ -374,8 +374,10 @@ core:
   # change paths, ports, timings, or swap httpGet for exec/grpc freely).
   # `startup` gates liveness/readiness: its 2s period makes the pod Ready
   # as soon as the endpoint responds instead of after a fixed initialDelay,
-  # while the failureThreshold gives slow first boots (DB migrations) a
-  # 180s budget. Disable a probe by setting it to null.
+  # while the failureThreshold gives database migrations a 5m budget
+  # (150 x 2s). A restart in the middle of a migration leaves the schema
+  # marked dirty and core does not start again until that is cleared by hand.
+  # Disable a probe by setting it to null.
   # @default -- See [values.yaml](values.yaml)
   probes:
     startup:
@@ -383,7 +385,7 @@ core:
         path: /api/v2.0/ping
         port: core-http
       periodSeconds: 2
-      failureThreshold: 90
+      failureThreshold: 150
       timeoutSeconds: 2
     readiness:
       httpGet:
@@ -544,7 +546,7 @@ core:
   podSecurityContext:
     fsGroup: 10000
 
-# --- Registry ---
+# === Registry ===
 registry:
   # -- Use an externally-managed ConfigMap containing `config.yml` (plus
   # `ctl-config.yml` when the registryctl sidecar runs) instead of generating
@@ -950,7 +952,7 @@ registry:
     fsGroup: 10000
     fsGroupChangePolicy: OnRootMismatch
 
-# --- Portal ---
+# === Portal ===
 portal:
   # -- Deploy the portal (Harbor UI). Set `false` for API-only installs — core
   # serves the API, and the Ingress / Gateway route `/` to core instead of the
@@ -1120,7 +1122,7 @@ portal:
   podSecurityContext:
     fsGroup: 10000
 
-# --- Jobservice ---
+# === Jobservice ===
 jobservice:
   # -- Use an externally-managed ConfigMap containing `config.yml` instead
   # of generating one from `config:` below. Semantics match
@@ -1362,7 +1364,7 @@ jobservice:
     # -- Annotations for PVC
     annotations: {}
 
-# --- Exporter ---
+# === Exporter ===
 exporter:
   # -- Enable Harbor exporter for Prometheus metrics
   enabled: true
@@ -1533,7 +1535,7 @@ exporter:
 # 4. DEPENDENCIES
 # ============================================================================
 
-# --- Database (EXTERNAL ONLY) ---
+# === Database (EXTERNAL ONLY) ===
 database:
   # -- Database host (required)
   host: ""
@@ -1601,7 +1603,7 @@ database:
   # authentication. libpq fails if `sslcert` is set but the file is missing.
   clientCertEnabled: false
 
-# --- PostgreSQL subchart (cloudpirates/postgres, official postgres image) ---
+# === PostgreSQL subchart (cloudpirates/postgres, official postgres image) ===
 postgresql:
   # -- Deploy PostgreSQL in-cluster and point Harbor at it (`database.*` is
   # then ignored). Any cloudpirates/postgres value can be set here. See
@@ -1644,7 +1646,7 @@ postgresql:
       configMap:
         name: postgresql-upgrade
 
-# --- Valkey (Redis-compatible) ---
+# === Valkey (Redis-compatible) ===
 valkey:
   # -- Enable Valkey subchart
   enabled: true
@@ -1659,9 +1661,14 @@ valkey:
   # lives on an emptyDir by default.
   persistence:
     enabled: false
-  # -- Valkey Deployment update strategy. Valkey chart 1.x defaults to
-  # Recreate, which only matters with a ReadWriteOnce volume; without
-  # persistence RollingUpdate keeps upgrades free of downtime.
+  # -- Valkey Deployment update strategy. RollingUpdate starts the new pod
+  # before the old one stops, as earlier chart versions did. With
+  # `persistence.enabled`, the new pod then misses everything written since the
+  # last automatic save (up to about an hour), and on a ReadWriteOnce volume (the
+  # default) the upgrade hangs if it lands on another node. Set `Recreate` there;
+  # it keeps the data and costs a short Redis outage on each upgrade (see
+  # "Keep the Valkey data" and Troubleshooting in the README before switching an
+  # existing release).
   deploymentStrategy: RollingUpdate
 
   podSecurityContext:
@@ -1695,7 +1702,7 @@ valkey:
     limits:
       memory: 64Mi
 
-# --- External Redis (when valkey.enabled=false) ---
+# === External Redis (when valkey.enabled=false) ===
 externalRedis:
   # -- External Redis host
   host: ""
@@ -1729,7 +1736,7 @@ externalRedis:
     # bundle. Default `ca.crt` is the convention cert-manager uses.
     existingCaSecretKey: "ca.crt"
 
-# --- Trivy Scanner ---
+# === Trivy Scanner ===
 trivy:
   # -- Enable Trivy scanner
   enabled: false

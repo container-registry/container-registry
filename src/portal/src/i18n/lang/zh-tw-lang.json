@@ -132,7 +132,9 @@
         "NEW_PWD": "新密碼",
         "CONFIRM_PWD": "確認新密碼",
         "SAVE_SUCCESS": "使用者密碼變更成功。",
-        "PASS_TIPS": "密碼長度應為 8-128 個字元，且至少包含 1 個大寫字母、1 個小寫字母和 1 個數字。"
+        "PASS_TIPS": "密碼長度應為 8-128 個字元，且至少包含 1 個大寫字母、1 個小寫字母和 1 個數字。",
+        "FORCED_TITLE": "Set a New Admin Password",
+        "FORCED_TIPS": "The admin account still uses the default password. Set a new password to continue."
     },
     "CHANGE_PREF": {
         "TITLE": "偏好設定",
@@ -186,6 +188,9 @@
         "LEGACY_LOGS": "稽核日誌（舊版）",
         "TASKS": "任務",
         "HARBOR_API_MANAGEMENT": "Harbor API V2.0",
+        "WHATS_NEW": "What's new",
+        "DOCUMENTATION": "Documentation",
+        "FEEDBACK": "Feedback",
         "DISTRIBUTIONS": {
             "NAME": "發佈",
             "INSTANCES": "執行個體"
@@ -2175,5 +2180,10 @@
         "PUSH_PERMISSION_TOOLTIP": "推送權限同時需要拉取權限。",
         "NOT_FOUND": "找不到任何角色！",
         "SEARCH_BY_NAME": "依名稱搜尋"
+    },
+    "WHATS_NEW": {
+        "TITLE": "What's new in Harbor",
+        "EMPTY": "No summary for this version yet.",
+        "FULL_NOTES": "Full release notes on GitHub"
     }
 }
