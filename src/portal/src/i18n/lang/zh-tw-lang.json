@@ -188,6 +188,7 @@
         "HARBOR_API_MANAGEMENT": "Harbor API V2.0",
         "WHATS_NEW": "What's new",
         "DOCUMENTATION": "Documentation",
+        "FEEDBACK": "Feedback",
         "DISTRIBUTIONS": {
             "NAME": "發佈",
             "INSTANCES": "執行個體"
