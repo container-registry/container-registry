@@ -12,6 +12,4 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Placeholder, replace with the real feedback form of the release.
-export const FEEDBACK_FORM_URL =
-    'https://forms.gle/REPLACE-WITH-RELEASE-FEEDBACK-FORM';
+export const FEEDBACK_FORM_URL = 'https://forms.gle/4xdcofSwcjY8iN53A';
