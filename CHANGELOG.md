@@ -6,6 +6,15 @@ This changelog mirrors [GitHub Releases](https://github.com/container-registry/h
 
 ---
 
+## [2.16.3](https://github.com/container-registry/container-registry/compare/v2.16.2...v2.16.3) (2026-12-25)
+
+
+### Features
+
+* **portal:** Add A Feedback Link To The Sidebar (backport [#1899](https://github.com/container-registry/container-registry/issues/1899)) ([#1907](https://github.com/container-registry/container-registry/issues/1907)) ([af56ddd](https://github.com/container-registry/container-registry/commit/af56ddd1863c5ee3462449acb63a2e3a1a7599b2))
+* **portal:** Add What's New And Documentation Links To The Sidebar (backport [#1900](https://github.com/container-registry/container-registry/issues/1900)) ([#1905](https://github.com/container-registry/container-registry/issues/1905)) ([a5e5ea1](https://github.com/container-registry/container-registry/commit/a5e5ea123990b27ce76468d77bee26ec8d7ad846))
+* Require A New Admin Password While The Default Is Set (backport [#1901](https://github.com/container-registry/container-registry/issues/1901)) ([#1908](https://github.com/container-registry/container-registry/issues/1908)) ([4a0ba72](https://github.com/container-registry/container-registry/commit/4a0ba723760493f6514675929c8c1178abcaf363))
+
 ## [2.16.2](https://github.com/container-registry/container-registry/compare/v2.16.1...v2.16.2) (2026-12-24)
 
 
