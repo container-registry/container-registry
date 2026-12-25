@@ -28,6 +28,7 @@ const (
 	typeModelSource = "test-model-source"
 	typePlainSource = "test-plain-source"
 	typeSourceOnly  = "test-source-only"
+	typeProxyOnly   = "test-proxy-only"
 )
 
 type infoAdapter struct {
@@ -45,6 +46,12 @@ func (f infoFactory) Create(*model.Registry) (adapter.Adapter, error) {
 func (f infoFactory) AdapterPattern() *model.AdapterPattern { return nil }
 func (f infoFactory) SourceOnly() bool                      { return f.info.SourceOnly }
 
+type proxyOnlyFactory struct{ infoFactory }
+
+func (proxyOnlyFactory) AdapterPattern() *model.AdapterPattern {
+	return &model.AdapterPattern{ProxyOnly: true}
+}
+
 func init() {
 	_ = adapter.RegisterFactory(typeModelSource, infoFactory{info: &model.RegistryInfo{
 		SupportedResourceFilters: []*model.FilterStyle{{Type: model.FilterTypeName}, {Type: model.FilterTypeFile}},
@@ -54,6 +61,7 @@ func init() {
 		SupportedResourceFilters: []*model.FilterStyle{{Type: model.FilterTypeName}},
 	}})
 	_ = adapter.RegisterFactory(typeSourceOnly, infoFactory{info: &model.RegistryInfo{SourceOnly: true}})
+	_ = adapter.RegisterFactory(typeProxyOnly, proxyOnlyFactory{infoFactory{info: &model.RegistryInfo{}}})
 }
 
 func (r *replicationTestSuite) createPullPolicy(srcType string, filters ...*model.Filter) error {

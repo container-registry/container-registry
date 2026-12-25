@@ -84,3 +84,15 @@ func TestListRegisteredAdapterTypesOrder(t *testing.T) {
 	require.Equal(t, "b", types[1])
 	require.Equal(t, "c", types[2])
 }
+
+type proxyOnlyFactory struct{ fakedFactory }
+
+func (proxyOnlyFactory) AdapterPattern() *model.AdapterPattern {
+	return &model.AdapterPattern{ProxyOnly: true}
+}
+
+func TestIsProxyOnly(t *testing.T) {
+	require.Nil(t, RegisterFactory("test-proxy-only", proxyOnlyFactory{}))
+	assert.True(t, IsProxyOnly("test-proxy-only"))
+	assert.False(t, IsProxyOnly("test-not-registered"))
+}

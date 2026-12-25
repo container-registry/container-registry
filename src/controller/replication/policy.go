@@ -193,6 +193,9 @@ func (c *controller) validatePolicy(ctx context.Context, policy *model.Policy) e
 		if err := checkRegistryTypeEnabled(ctx, src); err != nil {
 			return err
 		}
+		if err := validateReplicable(src); err != nil {
+			return err
+		}
 		if err := validateSourceOptions(policy, src); err != nil {
 			return err
 		}
@@ -208,6 +211,9 @@ func (c *controller) validatePolicy(ctx context.Context, policy *model.Policy) e
 			return err
 		}
 		if err := checkRegistryTypeEnabled(ctx, dest); err != nil {
+			return err
+		}
+		if err := validateReplicable(dest); err != nil {
 			return err
 		}
 		if err := validateDestination(ctx, dest); err != nil {
@@ -250,6 +256,15 @@ func validateDestination(_ context.Context, dest *regmodel.Registry) error {
 	if adapter.IsSourceOnly(dest.Type) {
 		return errors.New(nil).WithCode(errors.BadRequestCode).
 			WithMessagef("the %s registry %s can only be a replication source", dest.Type, dest.Name)
+	}
+	return nil
+}
+
+// validateReplicable rejects a registry whose type only backs proxy cache projects.
+func validateReplicable(r *regmodel.Registry) error {
+	if adapter.IsProxyOnly(r.Type) {
+		return errors.New(nil).WithCode(errors.BadRequestCode).
+			WithMessagef("the %s registry %s only backs proxy cache projects and cannot be used for replication", r.Type, r.Name)
 	}
 	return nil
 }

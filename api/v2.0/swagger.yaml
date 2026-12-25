@@ -8286,6 +8286,10 @@ definitions:
         type: boolean
         description: Whether registries of this type can preview a copy, see POST /registries/{id}/preview.
         x-omitempty: true
+      proxy_only:
+        type: boolean
+        description: Whether registries of this type only back proxy cache projects and cannot be used in replication policies.
+        x-omitempty: true
       endpoint_pattern:
         description: The endpoint pattern
         $ref: '#/definitions/RegistryProviderEndpointPattern'
