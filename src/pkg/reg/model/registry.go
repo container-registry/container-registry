@@ -102,6 +102,7 @@ type Registry struct {
 	Credential      *Credential `json:"credential"`
 	Insecure        bool        `json:"insecure"`
 	CACertificate   string      `json:"ca_certificate,omitempty"`
+	SigningKeys     string      `json:"signing_keys,omitempty"`
 	Status          string      `json:"status"`
 	CreationTime    time.Time   `json:"creation_time"`
 	UpdateTime      time.Time   `json:"update_time"`
