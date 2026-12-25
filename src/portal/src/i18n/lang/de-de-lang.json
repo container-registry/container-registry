@@ -132,7 +132,9 @@
         "NEW_PWD": "Neues Password",
         "CONFIRM_PWD": "Passwort bestätigen",
         "SAVE_SUCCESS": "Nutzerpasswort erfolgreich geändert.",
-        "PASS_TIPS": "8-128 Zeichen mit einem Groß-, einem Kleinbuchstaben und einer Ziffer"
+        "PASS_TIPS": "8-128 Zeichen mit einem Groß-, einem Kleinbuchstaben und einer Ziffer",
+        "FORCED_TITLE": "Set a New Admin Password",
+        "FORCED_TIPS": "The admin account still uses the default password. Set a new password to continue."
     },
     "CHANGE_PREF": {
         "TITLE": "Preferences",

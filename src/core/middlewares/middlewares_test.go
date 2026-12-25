@@ -107,12 +107,15 @@ func TestTransactionRunsAfterTheDatabaseReadingMiddlewares(t *testing.T) {
 		t.Errorf("%q runs inside the request transaction; transaction must be the innermost middleware so nothing before the handler holds a pool connection while it waits for another", last)
 	}
 
-	for _, name := range []string{"security", "log", "security-unauthorized"} {
+	for _, name := range []string{"security", "log", "security-unauthorized", "adminpassword"} {
 		if _, ok := position[name]; !ok {
 			t.Fatalf("no %q middleware in the chain", name)
 		}
 	}
 	if position["log"] < position["security"] || position["log"] > position["security-unauthorized"] {
 		t.Error("log must run between security and security-unauthorized so the request's user is logged and 401s produce an audit event")
+	}
+	if position["adminpassword"] < position["security"] {
+		t.Error("adminpassword must run after security so it sees who is calling")
 	}
 }

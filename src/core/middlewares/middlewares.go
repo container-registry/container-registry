@@ -22,6 +22,7 @@ import (
 
 	"github.com/goharbor/harbor/src/pkg/distribution"
 	"github.com/goharbor/harbor/src/server/middleware"
+	"github.com/goharbor/harbor/src/server/middleware/adminpassword"
 	"github.com/goharbor/harbor/src/server/middleware/artifactinfo"
 	"github.com/goharbor/harbor/src/server/middleware/csrf"
 	"github.com/goharbor/harbor/src/server/middleware/log"
@@ -134,6 +135,7 @@ func middlewareChain() []middlewareEntry {
 		// log middleware should be after the security middleware so that the user info can be logged
 		{"log", log.Middleware()},
 		{"security-unauthorized", security.UnauthorizedMiddleware()},
+		{"adminpassword", adminpassword.Middleware(pingSkipper)},
 		{"readonly", readonly.Middleware(readonlySkippers...)},
 		{"transaction", transaction.Middleware(dbTxSkippers...)},
 	}
