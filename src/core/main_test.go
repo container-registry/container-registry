@@ -20,9 +20,43 @@ import (
 	"testing"
 
 	commonmodels "github.com/goharbor/harbor/src/common/models"
+	"github.com/goharbor/harbor/src/server/middleware/adminpassword"
 	usertesting "github.com/goharbor/harbor/src/testing/pkg/user"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 )
+
+func noMark(t *testing.T) func(context.Context) error {
+	return func(context.Context) error {
+		t.Error("must not mark a new install")
+		return nil
+	}
+}
+
+func TestUpdateInitPasswordWithMgr_MarksNewInstall(t *testing.T) {
+	ctx := context.Background()
+	mockMgr := usertesting.NewManager(t)
+	mockMgr.On("Get", ctx, adminUserID).Return(&commonmodels.User{UserID: adminUserID}, nil)
+
+	err := updateInitPasswordWithMgr(ctx, mockMgr, func(context.Context) error { return errors.New("db down") }, adminUserID, adminpassword.DefaultPassword)
+	assert.Error(t, err)
+
+	marked := false
+	mockMgr.On("UpdatePassword", ctx, adminUserID, adminpassword.DefaultPassword).
+		Run(func(mock.Arguments) { assert.True(t, marked, "mark before the password is set") }).Return(nil)
+	err = updateInitPasswordWithMgr(ctx, mockMgr, func(context.Context) error { marked = true; return nil }, adminUserID, adminpassword.DefaultPassword)
+	assert.NoError(t, err)
+	assert.True(t, marked)
+}
+
+func TestUpdateInitPasswordWithMgr_ExistingDefaultPassword(t *testing.T) {
+	ctx := context.Background()
+	mockMgr := usertesting.NewManager(t)
+	mockMgr.On("Get", ctx, adminUserID).Return(&commonmodels.User{UserID: adminUserID, Salt: "existingsalt"}, nil)
+
+	err := updateInitPasswordWithMgr(ctx, mockMgr, noMark(t), adminUserID, adminpassword.DefaultPassword)
+	assert.NoError(t, err)
+}
 
 func TestUpdateInitPasswordWithMgr_NewUser(t *testing.T) {
 	ctx := context.Background()
@@ -35,7 +69,7 @@ func TestUpdateInitPasswordWithMgr_NewUser(t *testing.T) {
 	}, nil)
 	mockMgr.On("UpdatePassword", ctx, 1, "newpassword").Return(nil)
 
-	err := updateInitPasswordWithMgr(ctx, mockMgr, 1, "newpassword")
+	err := updateInitPasswordWithMgr(ctx, mockMgr, noMark(t), 1, "newpassword")
 	assert.NoError(t, err)
 }
 
@@ -49,7 +83,7 @@ func TestUpdateInitPasswordWithMgr_ExistingUser(t *testing.T) {
 		Salt:   "existingsalt",
 	}, nil)
 
-	err := updateInitPasswordWithMgr(ctx, mockMgr, 1, "")
+	err := updateInitPasswordWithMgr(ctx, mockMgr, noMark(t), 1, "")
 	assert.NoError(t, err)
 }
 
@@ -64,7 +98,7 @@ func TestUpdateInitPasswordWithMgr_AdminPasswordIgnored(t *testing.T) {
 		Salt:   "existingsalt",
 	}, nil)
 
-	err := updateInitPasswordWithMgr(ctx, mockMgr, adminUserID, "configpassword")
+	err := updateInitPasswordWithMgr(ctx, mockMgr, noMark(t), adminUserID, "configpassword")
 	assert.NoError(t, err)
 }
 
@@ -78,7 +112,7 @@ func TestUpdateInitPasswordWithMgr_NonAdminExistingPassword(t *testing.T) {
 		Salt:   "existingsalt",
 	}, nil)
 
-	err := updateInitPasswordWithMgr(ctx, mockMgr, 2, "somepassword")
+	err := updateInitPasswordWithMgr(ctx, mockMgr, noMark(t), 2, "somepassword")
 	assert.NoError(t, err)
 }
 
@@ -88,7 +122,7 @@ func TestUpdateInitPasswordWithMgr_GetUserError(t *testing.T) {
 
 	mockMgr.On("Get", ctx, 1).Return(nil, errors.New("database error"))
 
-	err := updateInitPasswordWithMgr(ctx, mockMgr, 1, "password")
+	err := updateInitPasswordWithMgr(ctx, mockMgr, noMark(t), 1, "password")
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to get user")
 }
@@ -103,7 +137,7 @@ func TestUpdateInitPasswordWithMgr_UpdatePasswordError(t *testing.T) {
 	}, nil)
 	mockMgr.On("UpdatePassword", ctx, 1, "newpassword").Return(errors.New("update failed"))
 
-	err := updateInitPasswordWithMgr(ctx, mockMgr, 1, "newpassword")
+	err := updateInitPasswordWithMgr(ctx, mockMgr, noMark(t), 1, "newpassword")
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to update user encrypted password")
 }

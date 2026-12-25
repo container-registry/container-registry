@@ -27,6 +27,7 @@ import { FlushAll } from '../units/cache-util';
 import { SignInCredential } from '../../account/sign-in/sign-in-credential';
 import { ProjectMemberEntity } from '../../../../ng-swagger-gen/models/project-member-entity';
 import { DeFaultLang } from '../entities/shared.const';
+import { PasswordChangeRequiredService } from '../../services/password-change-required.service';
 import { JobServiceDashboardHealthCheckService } from '../../base/left-side-nav/job-service-dashboard/job-service-dashboard-health-check.service';
 
 const signInUrl = '/c/login';
@@ -56,7 +57,8 @@ export class SessionService {
     constructor(
         private http: HttpClient,
         public sessionViewmodel: SessionViewmodelFactory,
-        private jobServiceDashboardHealthCheckService: JobServiceDashboardHealthCheckService
+        private jobServiceDashboardHealthCheckService: JobServiceDashboardHealthCheckService,
+        private passwordChangeRequired: PasswordChangeRequiredService
     ) {}
 
     // Handle the related exceptions
@@ -68,6 +70,7 @@ export class SessionService {
     clear(): void {
         this.currentUser = null;
         this.projectMembers = [];
+        this.passwordChangeRequired.reset();
         FlushAll();
     }
 

@@ -45,6 +45,7 @@ var (
 		errors.GeneralCode:                     http.StatusInternalServerError,
 		errors.RequestEntityTooLargeCode:       http.StatusRequestEntityTooLarge,
 		errors.ServiceUnavailableCode:          http.StatusServiceUnavailable,
+		errors.PasswordChangeRequiredCode:      http.StatusForbidden,
 	}
 )
 
