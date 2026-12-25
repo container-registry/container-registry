@@ -132,7 +132,9 @@
     "NEW_PWD": "Новый пароль",
     "CONFIRM_PWD": "Подтвердите пароль",
     "SAVE_SUCCESS": "Пароль пользователя успешно изменен.",
-    "PASS_TIPS": "Длина от 8 до 128 символов с 1 заглавной, 1 строчной буквы и 1 цифрой"
+    "PASS_TIPS": "Длина от 8 до 128 символов с 1 заглавной, 1 строчной буквы и 1 цифрой",
+        "FORCED_TITLE": "Set a New Admin Password",
+        "FORCED_TIPS": "The admin account still uses the default password. Set a new password to continue."
   },
   "CHANGE_PREF": {
     "TITLE": "Настройки",

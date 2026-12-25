@@ -138,7 +138,9 @@
         "NEW_PWD": "Yeni Şifre",
         "CONFIRM_PWD": "Şifreyi Onayla",
         "SAVE_SUCCESS": "Kullanıcı şifresi başarıyla değiştirildi.",
-        "PASS_TIPS": "1 büyük harf, 1 küçük harf ve 1 sayı ile 8-128 karakter"
+        "PASS_TIPS": "1 büyük harf, 1 küçük harf ve 1 sayı ile 8-128 karakter",
+        "FORCED_TITLE": "Set a New Admin Password",
+        "FORCED_TIPS": "The admin account still uses the default password. Set a new password to continue."
     },
     "ACCOUNT_SETTINGS": {
         "PROFILE": "Kullanıcı Profili",

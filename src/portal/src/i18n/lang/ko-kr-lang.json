@@ -138,7 +138,9 @@
         "NEW_PWD": "새 비밀번호",
         "CONFIRM_PWD": "비밀번호 확인",
         "SAVE_SUCCESS": "사용자 비밀번호를 성공적으로 변경했습니다.",
-        "PASS_TIPS": "최소 1개의 대문자, 1개의 소문자, 1개의 숫자가 포함된 8~128자 길이"
+        "PASS_TIPS": "최소 1개의 대문자, 1개의 소문자, 1개의 숫자가 포함된 8~128자 길이",
+        "FORCED_TITLE": "Set a New Admin Password",
+        "FORCED_TIPS": "The admin account still uses the default password. Set a new password to continue."
     },
     "ACCOUNT_SETTINGS": {
         "PROFILE": "사용자 프로필",
