@@ -1272,6 +1272,8 @@ func (c *controllerTestSuite) TestIsInto() {
 }
 
 func TestControllerTestSuite(t *testing.T) {
+	// without it copyDeeply recurses forever on the mocked accessories
+	t.Setenv("UTTEST", "true")
 	suite.Run(t, &controllerTestSuite{})
 }
 
