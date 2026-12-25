@@ -242,6 +242,16 @@
                     <clr-icon shape="help" clrVerticalNavIcon></clr-icon>
                     {{ 'SIDE_NAV.DOCUMENTATION' | translate }}
                 </a>
+                <a
+                    rel="noopener noreferrer"
+                    clrVerticalNavLink
+                    target="_blank"
+                    [href]="feedbackUrl"
+                    [title]="'SIDE_NAV.FEEDBACK' | translate"
+                    [attr.aria-label]="'SIDE_NAV.FEEDBACK' | translate">
+                    <clr-icon shape="chat-bubble" clrVerticalNavIcon></clr-icon>
+                    {{ 'SIDE_NAV.FEEDBACK' | translate }}
+                </a>
             </div>
         </clr-vertical-nav>
         <hbr-operation-model *ngIf="isUserExisting"></hbr-operation-model>

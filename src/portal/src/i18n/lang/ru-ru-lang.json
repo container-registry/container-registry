@@ -1443,6 +1443,7 @@
     "HARBOR_API_MANAGEMENT": "Harbor API V2.0",
     "WHATS_NEW": "What's new",
     "DOCUMENTATION": "Documentation",
+    "FEEDBACK": "Feedback",
     "DISTRIBUTIONS": {
       "NAME": "Распределения",
       "INSTANCES": "Экземпляры"
