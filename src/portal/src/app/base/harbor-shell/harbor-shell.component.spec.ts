@@ -277,4 +277,18 @@ describe('HarborShellComponent', () => {
         featureEnabled.and.callFake(key => key === 'enable_model_sync');
         expect(component.modelSyncEnabled).toBeTrue();
     });
+
+    it('opens the what is new panel from the keyboard', () => {
+        fixture.detectChanges();
+        const native: HTMLElement = fixture.nativeElement;
+        const open = jasmine.createSpy('open');
+        (native.querySelector('whats-new') as any).open = open;
+        const entry: HTMLElement = native
+            .querySelector('clr-icon[shape="compass"]')
+            .closest('a');
+        expect(entry.getAttribute('tabindex')).toBe('0');
+        entry.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+        entry.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }));
+        expect(open).toHaveBeenCalledTimes(2);
+    });
 });

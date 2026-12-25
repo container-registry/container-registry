@@ -1,0 +1,26 @@
+<clr-modal [(clrModalOpen)]="opened" clrModalSize="lg">
+    <h3 class="modal-title">
+        {{ 'WHATS_NEW.TITLE' | translate }}
+        <span *ngIf="version" class="p5 version">{{ version }}</span>
+    </h3>
+    <div class="modal-body">
+        <span *ngIf="!loaded" class="spinner spinner-md"></span>
+        <markdown
+            *ngIf="loaded && summary"
+            class="summary"
+            [data]="summary"></markdown>
+        <p *ngIf="loaded && !summary">{{ 'WHATS_NEW.EMPTY' | translate }}</p>
+    </div>
+    <div class="modal-footer">
+        <a
+            class="full-notes"
+            [href]="releaseUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            >{{ 'WHATS_NEW.FULL_NOTES' | translate }}</a
+        >
+        <button type="button" class="btn btn-primary" (click)="opened = false">
+            {{ 'BUTTON.CLOSE' | translate }}
+        </button>
+    </div>
+</clr-modal>
