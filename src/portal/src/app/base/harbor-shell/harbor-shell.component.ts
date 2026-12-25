@@ -47,6 +47,7 @@ import {
     BOOKMARKS_FEATURE_KEY,
 } from '../../shared/services/bookmark.service';
 import { docsUrl } from './whats-new/whats-new.component';
+import { FEEDBACK_FORM_URL } from './feedback.config';
 
 const HAS_STYLE_MODE: string = 'styleModeLocal';
 
@@ -79,6 +80,7 @@ export class HarborShellComponent implements OnInit, OnDestroy {
     searchCloseSub: Subscription;
     themeArray: ThemeInterface[] = clone(THEME_ARRAY);
     styleMode = this.themeArray[0].showStyle;
+    readonly feedbackUrl = FEEDBACK_FORM_URL;
     @ViewChild('scrollDiv') scrollDiv: ElementRef;
     scrollToPositionSub: Subscription;
     constructor(

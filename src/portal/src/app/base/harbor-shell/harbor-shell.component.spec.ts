@@ -40,6 +40,7 @@ import { PreferenceSettingsComponent } from '../preference-settings/preference-s
 import { InlineAlertComponent } from '../../shared/components/inline-alert/inline-alert.component';
 import { ScannerService } from '../../../../ng-swagger-gen/services/scanner.service';
 import { UserService } from '../../../../ng-swagger-gen/services/user.service';
+import { FEEDBACK_FORM_URL } from './feedback.config';
 
 // Mocks
 const fakeSessionService = {
@@ -174,6 +175,19 @@ describe('HarborShellComponent', () => {
 
     it('should create', () => {
         expect(component).toBeTruthy();
+    });
+
+    it('links to the feedback form in a new tab', () => {
+        const link: HTMLAnchorElement = fixture.nativeElement.querySelector(
+            `a[href="${FEEDBACK_FORM_URL}"]`
+        );
+        expect(link.target).toBe('_blank');
+        expect(link.rel).toBe('noopener noreferrer');
+        expect(link.title).toBe('SIDE_NAV.FEEDBACK');
+        expect(link.getAttribute('aria-label')).toBe('SIDE_NAV.FEEDBACK');
+        expect(link.querySelector('clr-icon').getAttribute('shape')).toBe(
+            'chat-bubble'
+        );
     });
 
     it('should open users profile', async () => {
