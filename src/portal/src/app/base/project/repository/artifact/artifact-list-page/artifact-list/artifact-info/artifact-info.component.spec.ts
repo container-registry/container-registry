@@ -17,6 +17,7 @@ import { ArtifactInfoComponent } from './artifact-info.component';
 import { SharedTestingModule } from 'src/app/shared/shared.module';
 import { RepositoryService } from 'ng-swagger-gen/services/repository.service';
 import { UserPermissionService } from '../../../../../../../shared/services';
+import { SessionService } from 'src/app/shared/services/session.service';
 
 describe('ArtifactInfoComponent', () => {
     let compRepo: ArtifactInfoComponent;
@@ -25,6 +26,8 @@ describe('ArtifactInfoComponent', () => {
         updateRepository: () => of(null),
         getRepository: () => of({ description: '' }),
     };
+    let signedInUser: any = { username: 'admin' };
+    const fakeSession = { getCurrentUser: () => signedInUser };
     const fakedUserPermissionService = {
         getPermission() {
             return of(true);
@@ -35,6 +38,7 @@ describe('ArtifactInfoComponent', () => {
             imports: [SharedTestingModule],
             declarations: [ArtifactInfoComponent],
             providers: [
+                { provide: SessionService, useValue: fakeSession },
                 {
                     provide: RepositoryService,
                     useValue: FakedRepositoryService,
@@ -59,5 +63,18 @@ describe('ArtifactInfoComponent', () => {
     it('should check permission', async () => {
         await fixture.whenStable();
         expect(compRepo.hasEditPermission).toBeTruthy();
+    });
+
+    it('should hide Edit and the add hint from anonymous visitors', async () => {
+        await fixture.whenStable();
+        signedInUser = null;
+        fixture.detectChanges();
+        expect(
+            fixture.nativeElement.querySelector('#info-edit-button')
+        ).toBeNull();
+        expect(fixture.nativeElement.textContent).toContain(
+            'REPOSITORY.NO_INFO_READONLY'
+        );
+        signedInUser = { username: 'admin' };
     });
 });

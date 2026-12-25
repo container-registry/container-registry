@@ -40,6 +40,8 @@ import { Repository as NewRepository } from '../../../../../ng-swagger-gen/model
 import { SharedTestingModule } from '../../../shared/shared.module';
 import { GridViewComponent } from './gridview/grid-view.component';
 
+import { SessionService } from '../../../shared/services/session.service';
+
 describe('RepositoryComponentGridview (inline template)', () => {
     let compRepo: RepositoryGridviewComponent;
     let fixtureRepo: ComponentFixture<RepositoryGridviewComponent>;
@@ -244,6 +246,54 @@ describe('RepositoryComponentGridview (inline template)', () => {
         const listView =
             fixtureRepo.nativeElement.querySelector('clr-datagrid');
         expect(listView).toBeTruthy();
+    });
+
+    it('shows Delete only to signed-in users', async () => {
+        const deleteButton = () =>
+            fixtureRepo.nativeElement.querySelector('clr-dg-action-bar button');
+        await fixtureRepo.whenStable();
+        expect(compRepo.hasSignedIn).toBeFalse();
+        expect(deleteButton()).toBeNull();
+        fixtureRepo.destroy();
+        spyOn(TestBed.inject(SessionService), 'getCurrentUser').and.returnValue(
+            { username: 'admin' } as any
+        );
+        fixtureRepo = TestBed.createComponent(RepositoryGridviewComponent);
+        compRepo = fixtureRepo.componentInstance;
+        compRepo.projectId = 1;
+        compRepo.projectName = 'library';
+        compRepo.mode = '';
+        fixtureRepo.detectChanges();
+        await fixtureRepo.whenStable();
+        fixtureRepo.detectChanges();
+        expect(compRepo.hasSignedIn).toBeTrue();
+        expect(deleteButton()).toBeTruthy();
+    });
+
+    it('shows card actions only to signed-in users', async () => {
+        const currentUser = spyOn(
+            TestBed.inject(SessionService),
+            'getCurrentUser'
+        );
+        const cardActions = async (user: any) => {
+            fixtureRepo.destroy();
+            currentUser.and.returnValue(user);
+            fixtureRepo = TestBed.createComponent(RepositoryGridviewComponent);
+            compRepo = fixtureRepo.componentInstance;
+            compRepo.projectId = 1;
+            compRepo.projectName = 'library';
+            compRepo.mode = '';
+            compRepo.isCardView = true;
+            fixtureRepo.detectChanges();
+            // the card grid polls, so wait in real time instead of whenStable
+            await new Promise(resolve => setTimeout(resolve, 300));
+            fixtureRepo.detectChanges();
+            return fixtureRepo.nativeElement.querySelectorAll(
+                '.card-footer clr-dropdown'
+            ).length;
+        };
+        expect(await cardActions({ username: 'admin' })).toBeGreaterThan(0);
+        expect(await cardActions(null)).toEqual(0);
     });
 
     describe('empty project push guide', () => {

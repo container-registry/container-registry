@@ -42,6 +42,10 @@ import {
     VULNERABILITY_SCAN_STATUS,
 } from '../../../../../../../shared/units/utils';
 import { Scanner } from '../../../../../../left-side-nav/interrogation-services/scanner/scanner';
+import { SessionService } from 'src/app/shared/services/session.service';
+
+let signedInUser: any = { username: 'admin' };
+const fakeSession = { getCurrentUser: () => signedInUser };
 
 describe('ArtifactListTabComponent', () => {
     let comp: ArtifactListTabComponent;
@@ -305,6 +309,7 @@ describe('ArtifactListTabComponent', () => {
             schemas: [NO_ERRORS_SCHEMA],
             declarations: [ArtifactListTabComponent],
             providers: [
+                { provide: SessionService, useValue: fakeSession },
                 {
                     provide: ArtifactListPageService,
                     useValue: mockedArtifactListPageService,
@@ -549,6 +554,29 @@ describe('ArtifactListTabComponent', () => {
         expect(comp.canScanNow()).toBeFalsy();
         expect(comp.hasEnabledSbom()).toBeTruthy();
         expect(comp.canAddLabel()).toBeFalsy();
+    });
+    it('should hide scan, SBOM and other actions from anonymous visitors', async () => {
+        fixture.detectChanges();
+        await fixture.whenStable();
+        expect(fixture.nativeElement.querySelector('#scan-btn')).toBeTruthy();
+        signedInUser = null;
+        fixture.detectChanges();
+        ['#scan-btn', '#generate-sbom-btn'].forEach(id =>
+            expect(fixture.nativeElement.querySelector(id)).toBeNull()
+        );
+        comp.projectId = 1;
+        fixture.nativeElement.querySelector('#artifact-list-action').click();
+        fixture.detectChanges();
+        await fixture.whenStable();
+        const menu = document.body;
+        expect(menu.querySelector('#artifact-list-copy-digest')).toBeTruthy();
+        [
+            '#stop-scan',
+            '#stop-sbom-btn',
+            '#artifact-list-add-labels',
+            '#artifact-list-copy',
+        ].forEach(id => expect(menu.querySelector(id)).toBeNull());
+        signedInUser = { username: 'admin' };
     });
 });
 

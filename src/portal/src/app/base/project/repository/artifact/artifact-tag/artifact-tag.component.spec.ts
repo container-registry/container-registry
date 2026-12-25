@@ -26,6 +26,10 @@ import {
 } from '../../../../../shared/services';
 import { delay } from 'rxjs/operators';
 import { SharedTestingModule } from '../../../../../shared/shared.module';
+import { SessionService } from 'src/app/shared/services/session.service';
+
+let signedInUser: any = { username: 'admin' };
+const fakeSession = { getCurrentUser: () => signedInUser };
 
 describe('ArtifactTagComponent', () => {
     let component: ArtifactTagComponent;
@@ -60,6 +64,7 @@ describe('ArtifactTagComponent', () => {
             schemas: [CUSTOM_ELEMENTS_SCHEMA],
             declarations: [ArtifactTagComponent],
             providers: [
+                { provide: SessionService, useValue: fakeSession },
                 { provide: ErrorHandler, useValue: mockErrorHandler },
                 { provide: ArtifactService, useValue: mockArtifactService },
                 { provide: SystemInfoService, useValue: mockSystemInfoService },
@@ -87,5 +92,14 @@ describe('ArtifactTagComponent', () => {
 
     it('should create', () => {
         expect(component).toBeTruthy();
+    });
+
+    it('should hide tag actions from anonymous visitors', () => {
+        expect(fixture.nativeElement.querySelector('#delete-tag')).toBeTruthy();
+        signedInUser = null;
+        fixture.detectChanges();
+        expect(fixture.nativeElement.querySelector('#new-tag')).toBeNull();
+        expect(fixture.nativeElement.querySelector('#delete-tag')).toBeNull();
+        signedInUser = { username: 'admin' };
     });
 });
