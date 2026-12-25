@@ -186,6 +186,8 @@
         "LEGACY_LOGS": "Audit Logs (Legacy)",
         "TASKS": "Tarefas",
         "HARBOR_API_MANAGEMENT": "Harbor API V2.0",
+        "WHATS_NEW": "What's new",
+        "DOCUMENTATION": "Documentation",
         "DISTRIBUTIONS": {
             "NAME": "Distribuições",
             "INSTANCES": "Repositórios remotos para distribuição"
@@ -2165,5 +2167,10 @@
         "PUSH_PERMISSION_TOOLTIP": "A permissão de push também exige a permissão de pull.",
         "NOT_FOUND": "Nenhuma função encontrada!",
         "SEARCH_BY_NAME": "Procurar por nome"
+    },
+    "WHATS_NEW": {
+        "TITLE": "What's new in Harbor",
+        "EMPTY": "No summary for this version yet.",
+        "FULL_NOTES": "Full release notes on GitHub"
     }
 }
