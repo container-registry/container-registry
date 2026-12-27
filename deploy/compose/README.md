@@ -346,7 +346,7 @@ Portal (nginx) serves the Angular UI and reverse-proxies `/v2/`, `/api/`, `/pkg/
 - **JobService** (`:8888`) — asynchronous jobs (scan, replication, GC, retention).
 - **Registry** (`:5000`) — `distribution/distribution` with the patches in `patches/distribution`; blob/manifest storage, plus the GC delete API (`/api/registry/*`) that JobService calls.
 - **registry-data** — Docker volume mounted at `/var/lib/registry`.
-- **core-spool** — Docker volume mounted at `/spool` in Core for the temporary files of large uploads. Its disk needs room for all uploads running at once. A file left by a killed Core is deleted only by a `docker compose up` more than an hour later, not by a restart of Core alone.
+- **core-spool** — Docker volume mounted at `/spool` in Core for the temporary files of large uploads and proxy fetches. Its disk needs room for all of them running at once. A file left by a killed Core is deleted only by a `docker compose up` more than a day later, not by a restart of Core alone.
 - **Trivy Adapter** — vulnerability scanner. **Exporter** — Prometheus `/metrics`.
 - **Infrastructure** — PostgreSQL (`:5432`) and Redis/Valkey (`:6379`) are shared by Core, JobService, Trivy, and Exporter; the Registry uses Redis db 1 for its blob descriptor cache.
 

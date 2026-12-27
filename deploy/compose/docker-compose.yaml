@@ -25,7 +25,7 @@ services:
     # Core is not root and its image has no /spool, so hand it the volume. Also drops
     # temporary files a killed core left behind; the age keeps those still in use.
     image: docker.io/library/postgres:19-alpine
-    entrypoint: ["sh", "-c", "chown 10000:10000 /spool && find /spool -type f -mmin +60 -delete"]
+    entrypoint: ["sh", "-c", "chown 10000:10000 /spool && find /spool -type f -mmin +1440 -delete"]
     volumes:
       - core-spool:/spool
     restart: "no"
