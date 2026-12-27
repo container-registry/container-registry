@@ -1124,6 +1124,8 @@
             "OTHER_STATUS": "No Escaneado",
             "QUEUED": "En cola",
             "ERROR": "Ver log",
+            "SCAN_FAILED": "The scan failed. No result is available.",
+            "SCAN_STOPPED": "The scan was stopped. No result is available.",
             "SCANNING": "Escaneando",
             "STOPPED": "Escaneado Detenido"
         },
