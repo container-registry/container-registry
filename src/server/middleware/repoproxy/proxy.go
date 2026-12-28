@@ -135,9 +135,12 @@ func handleBlob(w http.ResponseWriter, r *http.Request, next http.Handler) error
 	if p.IsProxy() && config.Metric().Enabled {
 		metric.TotalProxyReq.WithLabelValues(p.Name, r.Method).Inc()
 	}
-	if !canProxy(r.Context(), p) || proxyCtl.UseLocalBlob(ctx, art) {
+	if !p.IsProxy() || proxyCtl.UseLocalBlob(ctx, art) {
 		next.ServeHTTP(w, r)
 		return nil
+	}
+	if !canProxy(ctx, p) {
+		return errors.ServiceUnavailableError(errors.Errorf("blob %s is not cached and the upstream registry is unhealthy", art.Digest))
 	}
 
 	if p.MaxUpstreamConnection() > 0 {
@@ -160,14 +163,23 @@ func handleBlob(w http.ResponseWriter, r *http.Request, next http.Handler) error
 	}
 	size, contentRange, reader, err := proxyCtl.ProxyBlobRange(ctx, p, art, singleRange(r))
 	if err != nil {
-		return err
+		return upstreamBlobError(err)
 	}
 	defer reader.Close()
 	if contentRange != "" {
 		serveBlobRange(w, reader, size, contentRange, art.Digest)
 		return nil
 	}
-	return serveBlob(w, reader, size, art.Digest)
+	return upstreamBlobError(serveBlob(w, reader, size, art.Digest))
+}
+
+// upstreamBlobError turns an unclassified upstream failure into a 503, so clients see a temporary
+// error. Answers with a meaning of their own, such as 401, 404 and 429, are kept.
+func upstreamBlobError(err error) error {
+	if err == nil || errors.ErrCode(err) != errors.GeneralCode {
+		return err
+	}
+	return errors.ServiceUnavailableError(err)
 }
 
 // singleRange returns the Range header to pass to the upstream. Several ranges, conditional ranges and

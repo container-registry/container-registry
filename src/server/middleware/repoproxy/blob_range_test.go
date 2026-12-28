@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -46,7 +47,7 @@ import (
 // pushed receives every blob a cache fill stores in the local registry.
 var pushed = make(chan string, 1)
 
-// TestMain points the package at its own local registry, which has no blob. The proxy controller is
+// TestMain points the package at its own local registry, which has only cachedBlob. The proxy controller is
 // created once per process and keeps the first address, by default a port that others may use.
 func TestMain(m *testing.M) {
 	local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -55,11 +56,16 @@ func TestMain(m *testing.M) {
 			w.Header().Set("Location", "/upload")
 			w.WriteHeader(http.StatusAccepted)
 		case http.MethodPut:
-			b, _ := io.ReadAll(r.Body)
+			b, err := io.ReadAll(r.Body)
+			if err != nil {
+				return // the upstream dropped the body
+			}
 			pushed <- string(b)
 			w.WriteHeader(http.StatusCreated)
 		default:
-			w.WriteHeader(http.StatusNotFound)
+			if !strings.HasSuffix(r.URL.Path, cachedBlob) {
+				w.WriteHeader(http.StatusNotFound)
+			}
 		}
 	}))
 	config.DefaultMgr().Set(context.Background(), common.CoreLocalURL, local.URL)
@@ -141,7 +147,7 @@ func TestBlobGetMiddlewareRange(t *testing.T) {
 				w.WriteHeader(http.StatusPartialContent)
 				_, _ = w.Write(blob[4:])
 			},
-			wantCode: http.StatusInternalServerError,
+			wantCode: http.StatusServiceUnavailable,
 		},
 	}
 
