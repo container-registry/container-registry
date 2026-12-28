@@ -60,7 +60,10 @@ export function roleDisplayName(role: Role): string {
 
 function roleRank(role: Role): number {
     const rank = BUILTIN_ROLE_ORDER.indexOf(role.id);
-    return role.is_builtin && rank !== -1 ? rank : BUILTIN_ROLE_ORDER.length;
+    if (!role.is_builtin) {
+        return BUILTIN_ROLE_ORDER.length + 1;
+    }
+    return rank !== -1 ? rank : BUILTIN_ROLE_ORDER.length;
 }
 
 /** Shipped roles from most to fewest rights, then custom roles by name. */
