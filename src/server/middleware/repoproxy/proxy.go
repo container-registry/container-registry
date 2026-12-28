@@ -173,11 +173,11 @@ func handleBlob(w http.ResponseWriter, r *http.Request, next http.Handler) error
 // singleRange returns the Range header to pass to the upstream. Several ranges, conditional ranges and
 // other units than bytes return empty, the client then gets the whole blob, which RFC 9110 allows.
 func singleRange(r *http.Request) string {
-	byteRange := r.Header.Get("Range")
-	if !strings.HasPrefix(byteRange, "bytes=") || strings.Contains(byteRange, ",") || r.Header.Get("If-Range") != "" {
+	unit, byteRange, found := strings.Cut(r.Header.Get("Range"), "=")
+	if !found || !strings.EqualFold(unit, "bytes") || strings.Contains(byteRange, ",") || r.Header.Get("If-Range") != "" {
 		return ""
 	}
-	return byteRange
+	return "bytes=" + byteRange // in lower case, as some upstreams know no other
 }
 
 // serveBlobRange streams a part of the blob as 206. A failed copy leaves the response short of

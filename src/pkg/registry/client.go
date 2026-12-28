@@ -21,6 +21,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -428,11 +429,32 @@ func (c *client) PullBlobRange(repository, digest, byteRange string) (int64, str
 		return max(resp.ContentLength, 0), "", resp.Body, nil
 	}
 	contentRange := resp.Header.Get("Content-Range")
-	if contentRange == "" || resp.ContentLength < 0 {
-		resp.Body.Close()
-		return 0, "", nil, errors.Errorf("partial content of blob %s without Content-Range or Content-Length", digest)
+	size, err := contentRangeSize(contentRange)
+	// a chunked answer has no Content-Length
+	if err == nil && resp.ContentLength >= 0 && resp.ContentLength != size {
+		err = errors.Errorf("Content-Range %q does not match Content-Length %d", contentRange, resp.ContentLength)
 	}
-	return resp.ContentLength, contentRange, resp.Body, nil
+	if err != nil {
+		resp.Body.Close()
+		return 0, "", nil, errors.Wrapf(err, "partial content of blob %s", digest)
+	}
+	return size, contentRange, resp.Body, nil
+}
+
+// at most 18 digits, so every number fits an int64
+var contentRangePattern = regexp.MustCompile(`^(?i:bytes) (\d{1,18})-(\d{1,18})/(\d{1,18}|\*)$`)
+
+// contentRangeSize returns the length of the part named by a Content-Range such as "bytes 4-9/10".
+func contentRangeSize(contentRange string) (int64, error) {
+	if m := contentRangePattern.FindStringSubmatch(contentRange); m != nil {
+		first, _ := strconv.ParseInt(m[1], 10, 64)
+		last, _ := strconv.ParseInt(m[2], 10, 64)
+		total, _ := strconv.ParseInt(m[3], 10, 64)
+		if first <= last && (last < total || m[3] == "*") {
+			return last - first + 1, nil
+		}
+	}
+	return 0, errors.Errorf("missing or invalid Content-Range %q", contentRange)
 }
 
 func (c *client) PushBlob(repository, digest string, size int64, blob io.Reader) error {

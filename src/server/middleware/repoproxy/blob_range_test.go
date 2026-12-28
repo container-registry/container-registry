@@ -97,6 +97,24 @@ func TestBlobGetMiddlewareRange(t *testing.T) {
 			wantCode: http.StatusPartialContent, wantContentRange: "bytes 0-1/10", wantBody: "01",
 		},
 		{
+			name: "range unit in capitals", header: map[string]string{"Range": "Bytes=0-1"}, upstream: withRange,
+			wantCode: http.StatusPartialContent, wantContentRange: "bytes 0-1/10", wantBody: "01",
+		},
+		{
+			name: "upstream sends a part without Content-Length", header: map[string]string{"Range": "bytes=4-"},
+			upstream: func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Range") != "" {
+					w.Header().Set("Content-Range", "bytes 4-9/10")
+					w.WriteHeader(http.StatusPartialContent)
+					w.(http.Flusher).Flush()
+					_, _ = w.Write(blob[4:])
+					return
+				}
+				_, _ = w.Write(blob)
+			},
+			wantCode: http.StatusPartialContent, wantContentRange: "bytes 4-9/10", wantBody: "456789",
+		},
+		{
 			name: "several ranges get the whole blob", header: map[string]string{"Range": "bytes=0-1,4-5"}, upstream: withRange,
 			wantCode: http.StatusOK, wantBody: "0123456789",
 		},
