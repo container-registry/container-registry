@@ -21,11 +21,21 @@ services:
       retries: 3
     restart: unless-stopped
 
+  core-spool-init:
+    # Core is not root and its image has no /spool, so hand it the volume. Also drops
+    # temporary files a killed core left behind; the age keeps those still in use.
+    image: docker.io/library/postgres:18-alpine
+    entrypoint: ["sh", "-c", "chown 10000:10000 /spool && find /spool -type f -mmin +1440 -delete"]
+    volumes:
+      - core-spool:/spool
+    restart: "no"
+
   core:
     image: ${IMAGE_REPO:-}harbor-core:${HARBOR_TAG}
     tmpfs:
       - /tmp:size=256M,mode=1777
     volumes:
+      - core-spool:/spool
       - ./config/token_service_key.pem:/etc/core/token_service_key.pem:ro
       # 16-byte AES key for stored credentials (registry endpoints, OIDC); Core reads /etc/core/key by default.
       # Long syntax so a missing key fails the start instead of being created as an empty directory.
@@ -36,6 +46,8 @@ services:
         bind:
           create_host_path: false
     environment:
+      # Temporary files of large uploads go to disk: /tmp is memory and holds 256 MB in all
+      TMPDIR: /spool
       # Database
       POSTGRESQL_HOST: postgresql
       POSTGRESQL_PORT: "5432"
@@ -77,6 +89,8 @@ services:
       # Removed setting. Passed on only if .env still has it, so Harbor logs that it is ignored
       HARBOR_ALLOW_PRIVATE_NETWORK_ACCESS:
     depends_on:
+      core-spool-init:
+        condition: service_completed_successfully
       postgresql:
         condition: service_healthy
       redis:
@@ -257,6 +271,7 @@ services:
     restart: unless-stopped
 
 volumes:
+  core-spool:
   postgres-data:
   redis-data:
   registry-data:
