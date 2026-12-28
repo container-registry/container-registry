@@ -35,7 +35,10 @@ const (
 	tagSecretSubkey = 7
 )
 
-const armorBegin = "-----BEGIN PGP "
+const (
+	armorBegin   = "-----BEGIN PGP "
+	privateBlock = "PRIVATE KEY BLOCK"
+)
 
 // ValidateSigningKeys accepts empty input or one or more armored OpenPGP public keys.
 func ValidateSigningKeys(armored string) error {
@@ -51,8 +54,12 @@ func ParseSigningKeys(armored string) (openpgp.EntityList, error) {
 	if len(armored) > MaxSigningKeysSize {
 		return nil, fmt.Errorf("invalid signing keys: larger than %d bytes", MaxSigningKeysSize)
 	}
+	// the name of a private key block is refused anywhere in the input
+	if strings.Contains(strings.ToUpper(strings.Join(strings.Fields(armored), " ")), privateBlock) {
+		return nil, errPrivateKey
+	}
 	var keys openpgp.EntityList
-	// text before the first block is ignored, as gpg does
+	// other text outside the blocks is ignored, as gpg does
 	for _, block := range strings.Split(armored, armorBegin)[1:] {
 		ring, err := parseKeyBlock(armorBegin + block)
 		if err != nil {
@@ -66,7 +73,10 @@ func ParseSigningKeys(armored string) (openpgp.EntityList, error) {
 	return keys, nil
 }
 
-var errNotPublicKeys = errors.New("invalid signing keys: must be armored OpenPGP public keys")
+var (
+	errNotPublicKeys = errors.New("invalid signing keys: must be armored OpenPGP public keys")
+	errPrivateKey    = errors.New("invalid signing keys: must not contain a private key")
+)
 
 func parseKeyBlock(armored string) (openpgp.EntityList, error) {
 	block, err := armor.Decode(strings.NewReader(armored))
@@ -87,7 +97,7 @@ func parseKeyBlock(armored string) (openpgp.EntityList, error) {
 			return nil, errNotPublicKeys
 		}
 		if p.Tag == tagSecretKey || p.Tag == tagSecretSubkey {
-			return nil, errors.New("invalid signing keys: must not contain a private key")
+			return nil, errPrivateKey
 		}
 	}
 	ring, err := openpgp.ReadKeyRing(bytes.NewReader(raw))
