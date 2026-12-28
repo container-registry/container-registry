@@ -28,6 +28,8 @@ const (
 	SigningIssueNoKeys = "no_signing_keys"
 	// SigningIssueUnverified means the endpoint's keys did not verify the upstream content.
 	SigningIssueUnverified = "signature_not_verified"
+	// SigningIssueIndex means the upstream content is signed, but an index it lists cannot be used.
+	SigningIssueIndex = "index_unusable"
 )
 
 var signingIssue SigningIssueFunc
