@@ -689,9 +689,10 @@ registry:
   #      mounted into the registry). Nothing is generated. Deterministic.
   #   2. `htpasswdString` + `password` — fixed htpasswd line in the
   #      generated Secret. Deterministic.
-  #   3. `password` only — the chart runs `htpasswd` at render time;
-  #      bcrypt re-salts on every render (fails when
-  #      `autoGenSecrets: false`).
+  #   3. `password` only — the chart runs `htpasswd` at render time and
+  #      `helm upgrade` keeps the line while username and password stay the
+  #      same. Without cluster access (`helm template`, Argo CD) bcrypt
+  #      re-salts on every render (fails when `autoGenSecrets: false`).
   # Generate the htpasswd line with:
   #   docker run --rm --entrypoint htpasswd httpd:2 -nbB <username> <password>
   credentials:
