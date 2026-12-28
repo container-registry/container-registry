@@ -90,6 +90,33 @@ func TestParseSigningKeysReadsEveryBlock(t *testing.T) {
 	assert.Error(t, err, "a cut-off second key must not be dropped silently")
 }
 
+func TestParseSigningKeysTextOutsideBlocks(t *testing.T) {
+	one, two, private := armoredKey(t, false), armoredKey(t, false), armoredKey(t, true)
+	damage := func(block string) string {
+		return strings.Replace(block, "-----BEGIN PGP ", "-----BEGIN  PGP ", 1)
+	}
+	for name, in := range map[string]string{
+		"private block before the key": damage(private) + "\n" + one,
+		"private block after the key":  one + "\n" + damage(private),
+		"private block between keys":   one + "\n" + damage(private) + "\n" + two,
+		"no begin line":                private[strings.Index(private, "\n"):] + one,
+		"other case and spacing":       "-----begin pgp private  key block-----\n" + one,
+	} {
+		_, err := ParseSigningKeys(in)
+		assert.ErrorContains(t, err, "private key", name)
+	}
+
+	for name, in := range map[string]string{
+		"text before the key":        "junk\n" + one,
+		"text after the key":         one + "\njunk\n",
+		"public block after the key": one + "\n" + damage(two),
+	} {
+		keys, err := ParseSigningKeys(in)
+		require.NoError(t, err, name)
+		assert.Len(t, keys, 1, name)
+	}
+}
+
 func TestParseSigningKeysIsBounded(t *testing.T) {
 	assert.Error(t, ValidateSigningKeys(armoredKey(t, false)+strings.Repeat("\n", MaxSigningKeysSize)))
 }
