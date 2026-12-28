@@ -266,7 +266,12 @@ func (bc *basicController) Scan(ctx context.Context, artifact *ar.Artifact, opti
 	if err != nil {
 		return err
 	}
-	return bc.submitScan(ctx, pending)
+	orm.AfterCommit(ctx, func() {
+		if err := bc.submitScan(orm.ReuseContext(ctx), pending); err != nil {
+			log.G(ctx).Errorf("failed to submit the scan jobs: %v", err)
+		}
+	})
+	return nil
 }
 
 // planScan resolves the scanner and the artifacts to scan. It only reads. It
@@ -427,7 +432,7 @@ func (bc *basicController) dispatchScan(ctx context.Context, artifact *ar.Artifa
 	return pending, nil
 }
 
-// submitScan submits the jobs dispatchScan prepared; Scan All calls it after the commit.
+// submitScan submits the jobs dispatchScan prepared. A job may start at once, so call it after the commit.
 func (bc *basicController) submitScan(ctx context.Context, pending *pendingScan) error {
 	for _, sub := range pending.submissions {
 		if err := bc.taskMgr.Submit(ctx, sub.taskID, sub.job); err != nil {

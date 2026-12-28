@@ -834,3 +834,42 @@ func (suite *ControllerTestSuite) TestScanAllSubmitsAfterTheTransaction() {
 	suite.Require().True(submitted, "the job must be submitted")
 	suite.False(submitInTransaction, "the job must be submitted after the dispatch transaction commits")
 }
+
+// TestScanSubmitsAfterTheTransaction covers a scan started inside the transaction of its caller, as the API does.
+func (suite *ControllerTestSuite) TestScanSubmitsAfterTheTransaction() {
+	ormtesting.RegisterLimitedPool(suite.T(), 1)
+
+	var submitted, submitInTransaction bool
+	mock.OnAnything(suite.taskMgr, "Submit").Return(nil).Run(func(args mock.Arguments) {
+		submitted = true
+		submitInTransaction = inTransaction(args.Get(0).(context.Context))
+	})
+
+	for _, txErr := range []error{nil, fmt.Errorf("roll back")} {
+		submitted, submitInTransaction = false, false
+
+		mock.OnAnything(suite.ar, "Walk").Return(nil).Run(func(args mock.Arguments) {
+			walkFn := args.Get(2).(func(*artifact.Artifact) error)
+			walkFn(suite.artifact)
+		}).Once()
+		mock.OnAnything(suite.ar, "HasUnscannableLayer").Return(false, nil).Once()
+		mock.OnAnything(suite.accessoryMgr, "List").Return([]accessoryModel.Accessory{}, nil).Once()
+		mock.OnAnything(suite.scanHandler, "MakePlaceHolder").Return([]*scan.Report{{UUID: "rp-uuid-031", MimeType: v1.MimeTypeNativeReport}}, nil).Once()
+		mock.OnAnything(suite.scanHandler, "RequiredPermissions").Return([]*types.Policy{
+			{Resource: rbac.ResourceRepository, Action: rbac.ActionPull},
+			{Resource: rbac.ResourceRepository, Action: rbac.ActionScannerPull},
+		}).Once()
+		mock.OnAnything(suite.execMgr, "Create").Return(int64(31), nil).Once()
+		mock.OnAnything(suite.taskMgr, "CreateRecord").Return(int64(31), nil).Once()
+
+		err := orm.WithTransaction(func(ctx context.Context) error {
+			suite.Require().NoError(suite.c.Scan(ctx, suite.artifact))
+			suite.False(submitted, "the job must not be submitted before the commit")
+			return txErr
+		})(orm.NewContext(context.TODO(), &ormtesting.FakeOrmer{}))
+
+		suite.Equal(txErr, err)
+		suite.Equal(txErr == nil, submitted, "the job must be submitted only when the transaction commits")
+		suite.False(submitInTransaction, "the job must be submitted outside the transaction")
+	}
+}
