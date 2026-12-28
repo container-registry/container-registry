@@ -15,12 +15,15 @@
 package handler
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/ProtonMail/go-crypto/openpgp"
+	"github.com/ProtonMail/go-crypto/openpgp/armor"
 	testifymock "github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/suite"
 
@@ -385,6 +388,84 @@ func (suite *RegistryTestSuite) TestProviderListsHideDisabledRegistryType() {
 		_, hasHF := infos[model.RegistryTypeHuggingFace]
 		suite.Equal(enabled, hasHF)
 		suite.Contains(infos, model.RegistryTypeHarbor)
+	}
+}
+
+func (suite *RegistryTestSuite) armoredKey(private bool) string {
+	e, err := openpgp.NewEntity("test", "", "test@example.com", nil)
+	suite.Require().NoError(err)
+	blockType := openpgp.PublicKeyType
+	if private {
+		blockType = openpgp.PrivateKeyType
+	}
+	var buf bytes.Buffer
+	w, err := armor.Encode(&buf, blockType, nil)
+	suite.Require().NoError(err)
+	if private {
+		suite.Require().NoError(e.SerializePrivate(w, nil))
+	} else {
+		suite.Require().NoError(e.Serialize(w))
+	}
+	suite.Require().NoError(w.Close())
+	return buf.String()
+}
+
+func (suite *RegistryTestSuite) badSigningKeys() map[string]string {
+	private := suite.armoredKey(true)
+	return map[string]string{
+		"junk":                    "not a key",
+		"private key":             private,
+		"public then private key": suite.armoredKey(false) + "\n" + private,
+	}
+}
+
+func (suite *RegistryTestSuite) TestCreateRegistrySigningKeys() {
+	create := func(keys string) int {
+		suite.SetupTest()
+		suite.allowRequest()
+		suite.regCtl.On("Create", mock.Anything, mock.Anything).Return(int64(7), nil).Maybe()
+		res, err := suite.PostJSON("/registries", &models.Registry{
+			Name: "deb", Type: model.RegistryTypeHarbor, URL: "https://deb.example.com", SigningKeys: &keys,
+		})
+		suite.Require().NoError(err)
+		return res.StatusCode
+	}
+
+	key := suite.armoredKey(false)
+	suite.Equal(201, create(key))
+	suite.regCtl.AssertCalled(suite.T(), "Create", testifymock.Anything,
+		testifymock.MatchedBy(func(r *model.Registry) bool { return r.SigningKeys == key }))
+
+	for name, keys := range suite.badSigningKeys() {
+		suite.Equal(400, create(keys), name)
+		suite.regCtl.AssertNotCalled(suite.T(), "Create", testifymock.Anything, testifymock.Anything)
+	}
+}
+
+func (suite *RegistryTestSuite) TestUpdateRegistrySigningKeys() {
+	const stored = "stored keys"
+	update := func(keys string) (int, *model.Registry) {
+		suite.SetupTest()
+		suite.allowRequest()
+		reg := &model.Registry{ID: 1, Type: model.RegistryTypeHarbor, URL: "https://deb.example.com", SigningKeys: stored}
+		mock.OnAnything(suite.regCtl, "Get").Return(reg, nil).Once()
+		suite.regCtl.On("Update", mock.Anything, mock.Anything).Return(nil).Maybe()
+		res, err := suite.PutJSON("/registries/1", &models.RegistryUpdate{SigningKeys: &keys})
+		suite.Require().NoError(err)
+		return res.StatusCode, reg
+	}
+
+	key := suite.armoredKey(false)
+	code, _ := update(key)
+	suite.Equal(200, code)
+	suite.regCtl.AssertCalled(suite.T(), "Update", testifymock.Anything,
+		testifymock.MatchedBy(func(r *model.Registry) bool { return r.SigningKeys == key }))
+
+	for name, keys := range suite.badSigningKeys() {
+		code, reg := update(keys)
+		suite.Equal(400, code, name)
+		suite.Equal(stored, reg.SigningKeys, name)
+		suite.regCtl.AssertNotCalled(suite.T(), "Update", testifymock.Anything, testifymock.Anything)
 	}
 }
 
