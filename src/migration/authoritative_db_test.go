@@ -69,6 +69,8 @@ func TestAuthoritativeSchemaAgainstPostgreSQL(t *testing.T) {
 		"CREATE TABLE execution (id SERIAL PRIMARY KEY, revision INTEGER)",
 		"CREATE TABLE role_permission (id BIGSERIAL PRIMARY KEY, role_type VARCHAR(255), role_id BIGINT, permission_policy_id BIGINT)",
 		"CREATE TABLE permission_policy (id BIGSERIAL PRIMARY KEY, scope VARCHAR(255), resource VARCHAR(255), action VARCHAR(255), effect VARCHAR(255))",
+		"CREATE TABLE registry (id SERIAL PRIMARY KEY)",
+		"INSERT INTO registry DEFAULT VALUES",
 	}
 	for _, statement := range legacyDependencies {
 		if _, err := schemaPool.DB().ExecContext(ctx, statement); err != nil {
@@ -210,6 +212,9 @@ func TestAuthoritativeSchemaAgainstPostgreSQL(t *testing.T) {
 		"audit_log_ext": {
 			"client_address", "user_agent",
 		},
+		"registry": {
+			"signing_keys",
+		},
 	}
 	for table, tableColumns := range columns {
 		for _, column := range tableColumns {
@@ -244,6 +249,26 @@ func TestAuthoritativeSchemaAgainstPostgreSQL(t *testing.T) {
 		t.Errorf("look up execution.revision type: %v", err)
 	} else if revisionType != "bigint" {
 		t.Errorf("execution.revision is %q, want bigint", revisionType)
+	}
+
+	// added to a table the numbered migrations own, which already has rows
+	var signingKeysType, signingKeysNullable string
+	err = schemaPool.DB().QueryRowContext(ctx, `
+		SELECT data_type, is_nullable
+		FROM information_schema.columns
+		WHERE table_schema = current_schema()
+		  AND table_name = 'registry'
+		  AND column_name = 'signing_keys'`).Scan(&signingKeysType, &signingKeysNullable)
+	if err != nil {
+		t.Errorf("look up registry.signing_keys type: %v", err)
+	} else if signingKeysType != "text" || signingKeysNullable != "YES" {
+		t.Errorf("registry.signing_keys is %q nullable=%q, want text nullable=YES", signingKeysType, signingKeysNullable)
+	}
+	var nullKeys int
+	if err := schemaPool.DB().QueryRowContext(ctx, "SELECT count(*) FROM registry WHERE signing_keys IS NULL").Scan(&nullKeys); err != nil {
+		t.Errorf("count registry rows: %v", err)
+	} else if nullKeys != 1 {
+		t.Errorf("existing registry rows with NULL signing_keys = %d, want 1", nullKeys)
 	}
 }
 
@@ -437,8 +462,8 @@ func TestExecutionRevisionGuardResolvesThroughSearchPath(t *testing.T) {
 	}
 }
 
-// A relation named execution that is not a table must not take the schema
-// apply down with it. to_regclass resolves any relation, so an index of that
+// A relation named execution or registry that is not a table must not take
+// the schema apply down with it. to_regclass resolves any relation, so an index of that
 // name earlier in search_path shadows the table; the guard declines rather
 // than sending ALTER TABLE at an index, which would abort the whole file.
 func TestExecutionRevisionGuardIgnoresNonTableRelations(t *testing.T) {
@@ -472,6 +497,7 @@ func TestExecutionRevisionGuardIgnoresNonTableRelations(t *testing.T) {
 	for _, statement := range []string{
 		"CREATE TABLE decoy (id BIGSERIAL PRIMARY KEY, revision INTEGER)",
 		"CREATE INDEX execution ON decoy (revision)",
+		"CREATE INDEX registry ON decoy (id)",
 		"CREATE TABLE robot (id BIGSERIAL PRIMARY KEY)",
 		"CREATE TABLE audit_log_ext (id BIGSERIAL PRIMARY KEY)",
 		"CREATE TABLE project (project_id SERIAL PRIMARY KEY, name VARCHAR(255), deleted BOOLEAN NOT NULL DEFAULT false)",
