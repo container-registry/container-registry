@@ -999,6 +999,8 @@
             "OTHER_STATUS": "Nicht gescannt",
             "QUEUED": "In Warteschlange",
             "ERROR": "Log anzeigen",
+            "SCAN_FAILED": "The scan failed. No result is available.",
+            "SCAN_STOPPED": "The scan was stopped. No result is available.",
             "SCANNING": "Scan wird ausgeführt",
             "STOPPED": "Scan angehalten"
         },

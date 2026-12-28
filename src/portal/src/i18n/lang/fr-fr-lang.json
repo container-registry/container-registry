@@ -999,6 +999,8 @@
             "OTHER_STATUS": "Non analysé",
             "QUEUED": "En fil d'attente",
             "ERROR": "Voir le log",
+            "SCAN_FAILED": "The scan failed. No result is available.",
+            "SCAN_STOPPED": "The scan was stopped. No result is available.",
             "SCANNING": "En cours d'analyse",
             "STOPPED": "Analyse arrêtée"
         },
