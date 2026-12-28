@@ -25,6 +25,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	beegocontext "github.com/beego/beego/v2/server/web/context"
 	"github.com/docker/distribution"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/stretchr/testify/mock"
@@ -265,6 +266,56 @@ func TestServeBlob(t *testing.T) {
 		if !bytes.Equal(body, partial) {
 			t.Errorf("body = %d bytes, want the %d streamed bytes with no error payload appended", len(body), len(partial))
 		}
+	})
+}
+
+func TestServeBlobWithoutUpstreamContentLength(t *testing.T) {
+	const dig = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	body := bytes.Repeat([]byte("a"), 8192)
+
+	// get pulls a blob from an upstream that never sends Content-Length and serves it the way core does.
+	get := func(t *testing.T, upstream http.HandlerFunc) (*http.Response, []byte, error) {
+		up := httptest.NewServer(upstream)
+		t.Cleanup(up.Close)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			size, reader, err := pkgRegistry.NewClient(up.URL, "", "", true).PullBlob("library/app", dig)
+			if err != nil {
+				t.Errorf("PullBlob failed: %v", err)
+				return
+			}
+			defer reader.Close()
+			rw := &beegocontext.Response{ResponseWriter: lib.NewResponseRecorder(lib.NewResponseRecorder(w))}
+			if err := serveBlob(rw, reader, size, dig); err != nil {
+				t.Errorf("serveBlob returned error: %v", err)
+			}
+		}))
+		t.Cleanup(srv.Close)
+		resp, err := http.Get(srv.URL)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		got, err := io.ReadAll(resp.Body)
+		return resp, got, err
+	}
+
+	t.Run("whole blob is sent", func(t *testing.T) {
+		resp, got, err := get(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.(http.Flusher).Flush()
+			_, _ = w.Write(body)
+		})
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		require.Equal(t, dig, resp.Header.Get("Docker-Content-Digest"))
+		require.Len(t, got, len(body))
+	})
+
+	t.Run("cut upstream answer does not look complete", func(t *testing.T) {
+		_, got, err := get(t, func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write(body)
+			w.(http.Flusher).Flush()
+			panic(http.ErrAbortHandler)
+		})
+		require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+		require.LessOrEqual(t, len(got), len(body))
 	})
 }
 

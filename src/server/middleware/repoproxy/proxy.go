@@ -207,10 +207,19 @@ func serveBlobRange(w http.ResponseWriter, reader io.Reader, size int64, content
 // commits the status line and headers, so setting Content-Length (and the
 // digest/ETag headers) afterwards is a no-op and truncated upstream reads
 // would be framed as complete chunked 200 responses that caches may store.
+// A size of 0 means the upstream did not send one (or the blob is empty): the
+// body is then sent without Content-Length.
 func serveBlob(w http.ResponseWriter, reader io.Reader, size int64, dig string) error {
 	setHeaders(w, size, "", dig)
-	// Use io.CopyN to avoid out of memory when pulling big blob
-	written, err := io.CopyN(w, reader, size)
+	var written int64
+	var err error
+	if size > 0 {
+		// Use io.CopyN to avoid out of memory when pulling big blob
+		written, err = io.CopyN(w, reader, size)
+	} else {
+		w.Header().Del(contentLength)
+		written, err = io.Copy(w, reader)
+	}
 	if err == nil {
 		return nil
 	}
@@ -227,7 +236,18 @@ func serveBlob(w http.ResponseWriter, reader io.Reader, size int64, dig string) 
 	// The 200 and Content-Length are committed. Returning an error would make the
 	// caller append an error body to the blob stream; returning nil instead leaves
 	// the response short of Content-Length so clients and caches reject it.
-	log.Errorf("failed to stream blob %s after %d of %d bytes: %v", dig, written, size, err)
+	if size > 0 {
+		log.Errorf("failed to stream blob %s after %d of %d bytes: %v", dig, written, size, err)
+		return nil
+	}
+	log.Errorf("failed to stream blob %s of unknown size after %d bytes: %v", dig, written, err)
+	// Without Content-Length only a closed connection shows that the blob is incomplete.
+	conn, _, err := http.NewResponseController(w).Hijack()
+	if err != nil {
+		log.Errorf("failed to abort the response for blob %s: %v", dig, err)
+		return nil
+	}
+	_ = conn.Close()
 	return nil
 }
 
