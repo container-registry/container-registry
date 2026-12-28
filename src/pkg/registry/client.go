@@ -16,6 +16,7 @@ package registry
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -24,6 +25,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/docker/distribution"
 	"github.com/docker/distribution/manifest/manifestlist"
@@ -71,6 +73,9 @@ type InvalidManifestError struct {
 func (e *InvalidManifestError) Error() string { return e.Err.Error() }
 
 func (e *InvalidManifestError) Unwrap() error { return e.Err }
+
+// blobIdleTimeout is how long a pulled blob may go without new data before the pull is given up
+const blobIdleTimeout = 5 * time.Minute
 
 // Client defines the methods that a registry client should implements
 type Client interface {
@@ -145,6 +150,7 @@ func NewClientWithAuthorizer(url string, authorizer lib.Authorizer, insecure boo
 			Transport: transport,
 			Timeout:   config.RegistryHTTPClientTimeout(),
 		},
+		blobIdleTimeout: blobIdleTimeout,
 	}
 }
 
@@ -153,6 +159,8 @@ type client struct {
 	authorizer   lib.Authorizer
 	interceptors []interceptor.Interceptor
 	client       *http.Client
+
+	blobIdleTimeout time.Duration
 }
 
 func (c *client) Ping() error {
@@ -377,7 +385,7 @@ func (c *client) PullBlob(repository, digest string) (int64, io.ReadCloser, erro
 	}
 
 	req.Header.Add("Accept-Encoding", "identity")
-	resp, err := c.do(req)
+	resp, err := c.doBlob(req)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -431,7 +439,7 @@ func (c *client) PullBlobRange(repository, digest, byteRange string) (int64, str
 	}
 	req.Header.Set("Accept-Encoding", "identity")
 	req.Header.Set("Range", byteRange)
-	resp, err := c.do(req)
+	resp, err := c.doBlob(req)
 	if err != nil {
 		return 0, "", nil, err
 	}
@@ -717,6 +725,46 @@ func (c *client) Copy(srcRepo, srcRef, dstRepo, dstRef string, override bool) er
 
 func (c *client) Do(req *http.Request) (*http.Response, error) {
 	return c.do(req)
+}
+
+// doBlob is do for a blob body: the client timeout covers the request up to the response headers only,
+// the body may take any time as long as data keeps coming
+func (c *client) doBlob(req *http.Request) (*http.Response, error) {
+	ctx, cancel := context.WithCancelCause(req.Context())
+	timer := time.AfterFunc(c.client.Timeout, func() {
+		cancel(fmt.Errorf("no response from the registry within %s", c.client.Timeout))
+	})
+	defer timer.Stop()
+
+	stream := *c
+	stream.client = &http.Client{Transport: c.client.Transport}
+	resp, err := stream.do(req.WithContext(ctx))
+	if err != nil {
+		cancel(nil)
+		return nil, err
+	}
+	resp.Body = &idleTimeoutBody{ReadCloser: resp.Body, timeout: c.blobIdleTimeout, cancel: cancel}
+	return resp, nil
+}
+
+// idleTimeoutBody cancels the request when a single Read waits longer than timeout for data
+type idleTimeoutBody struct {
+	io.ReadCloser
+	timeout time.Duration
+	cancel  context.CancelCauseFunc
+}
+
+func (b *idleTimeoutBody) Read(p []byte) (int, error) {
+	timer := time.AfterFunc(b.timeout, func() {
+		b.cancel(fmt.Errorf("no data from the registry for %s", b.timeout))
+	})
+	defer timer.Stop()
+	return b.ReadCloser.Read(p)
+}
+
+func (b *idleTimeoutBody) Close() error {
+	defer b.cancel(nil)
+	return b.ReadCloser.Close()
 }
 
 func (c *client) do(req *http.Request) (*http.Response, error) {

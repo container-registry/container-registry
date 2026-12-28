@@ -18,8 +18,10 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/docker/distribution/manifest/schema2"
 	"github.com/stretchr/testify/suite"
@@ -323,6 +325,93 @@ func (c *clientTestSuite) TestPullBlob() {
 	b, err := io.ReadAll(blob)
 	c.Require().Nil(err)
 	c.EqualValues(data, b)
+}
+
+func (c *clientTestSuite) TestPullBlobSlowBody() {
+	const chunks = 10
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", strconv.Itoa(chunks))
+		for range chunks {
+			_, _ = w.Write([]byte{'a'})
+			w.(http.Flusher).Flush()
+			time.Sleep(100 * time.Millisecond)
+		}
+	}))
+	defer server.Close()
+
+	cli := NewClient(server.URL, "", "", true).(*client)
+	cli.client.Timeout = 500 * time.Millisecond
+	size, blob, err := cli.PullBlob("library/hello-world", "digest")
+	c.Require().NoError(err)
+	defer blob.Close()
+	c.EqualValues(chunks, size)
+
+	b, err := io.ReadAll(blob)
+	c.Require().NoError(err)
+	c.Len(b, chunks)
+}
+
+func (c *clientTestSuite) TestPullBlobRangeSlowAndStalled() {
+	stop := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Range") == "" {
+			return // the ping of the authorizer
+		}
+		w.Header().Set("Content-Length", "10")
+		w.Header().Set("Content-Range", "bytes 10-19/20")
+		w.WriteHeader(http.StatusPartialContent)
+		for range 9 {
+			_, _ = w.Write([]byte{'a'})
+			w.(http.Flusher).Flush()
+			time.Sleep(100 * time.Millisecond)
+		}
+		<-stop
+	}))
+	defer server.Close()
+	defer close(stop)
+
+	cli := NewClient(server.URL, "", "", true).(*client)
+	cli.client.Timeout = 500 * time.Millisecond
+	cli.blobIdleTimeout = time.Second
+	size, contentRange, blob, err := cli.PullBlobRange("library/hello-world", "digest", "bytes=10-19")
+	c.Require().NoError(err)
+	defer blob.Close()
+	c.EqualValues(10, size)
+	c.Equal("bytes 10-19/20", contentRange)
+
+	b, err := io.ReadAll(blob)
+	c.ErrorContains(err, "no data from the registry for 1s")
+	c.Len(b, 9)
+}
+
+func (c *clientTestSuite) TestPullBlobStalled() {
+	stop := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v2/library/hello-world/blobs/body":
+			w.Header().Set("Content-Length", "2")
+			_, _ = w.Write([]byte{'a'})
+			w.(http.Flusher).Flush()
+			<-stop
+		case "/v2/library/hello-world/blobs/headers":
+			<-stop
+		}
+	}))
+	defer server.Close()
+	defer close(stop)
+
+	cli := NewClient(server.URL, "", "", true).(*client)
+	cli.blobIdleTimeout = 100 * time.Millisecond
+	_, blob, err := cli.PullBlob("library/hello-world", "body")
+	c.Require().NoError(err)
+	defer blob.Close()
+	b, err := io.ReadAll(blob)
+	c.ErrorContains(err, "no data from the registry for 100ms")
+	c.Len(b, 1)
+
+	cli.client.Timeout = 100 * time.Millisecond
+	_, _, err = cli.PullBlob("library/hello-world", "headers")
+	c.ErrorContains(err, "no response from the registry within 100ms")
 }
 
 func (c *clientTestSuite) TestPushBlob() {
