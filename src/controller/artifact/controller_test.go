@@ -109,6 +109,7 @@ func (c *controllerTestSuite) SetupTest() {
 
 func (c *controllerTestSuite) setupRepoMgr() {
 	c.repoMgr = &repotesting.Manager{}
+	c.repoMgr.On("HoldForPush", mock.Anything, mock.Anything).Return(nil).Maybe()
 	c.ctl.repoMgr = c.repoMgr
 }
 

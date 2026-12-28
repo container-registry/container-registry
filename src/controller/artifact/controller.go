@@ -275,6 +275,9 @@ func (c *controller) ensureArtifact(ctx context.Context, repository, digest stri
 	// the recovery below handles, and must not be retried as one.
 	var accessoryErr error
 	if err = orm.WithTransaction(func(ctx context.Context) error {
+		if err := c.repoMgr.HoldForPush(ctx, repo.RepositoryID); err != nil {
+			return err
+		}
 		id, err := c.artMgr.Create(ctx, artifact)
 		if err != nil {
 			return err

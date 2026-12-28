@@ -1090,6 +1090,14 @@ paths:
               type: string
           schema:
             $ref: '#/definitions/Errors'
+        '409':
+          description: Conflict. Images are being pushed to the repository. The delete can be sent again when the pushes have finished.
+          headers:
+            X-Request-Id:
+              description: The ID of the corresponding request for the response
+              type: string
+          schema:
+            $ref: '#/definitions/Errors'
         '412':
           description: Precondition failed. The repository contains images protected by an immutable tag rule and cannot be deleted.
           headers:
