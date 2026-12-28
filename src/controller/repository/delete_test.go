@@ -18,11 +18,13 @@ package repository
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/suite"
 
+	"github.com/goharbor/harbor/src/lib/errors"
 	"github.com/goharbor/harbor/src/lib/orm"
 	"github.com/goharbor/harbor/src/pkg"
 	"github.com/goharbor/harbor/src/pkg/artifact"
@@ -74,12 +76,17 @@ func (s *deleteTestSuite) count(sql string, args ...any) (n int) {
 	return n
 }
 
-// waitForBlockedDelete returns once the delete waits for the repository row
-func (s *deleteTestSuite) waitForBlockedDelete() {
-	s.Require().Eventually(func() bool {
+// waitForBlockedDelete returns once the delete of this repository waits for its row.
+// Query parameters are sent inline, so pg_stat_activity shows the repository id.
+func (s *deleteTestSuite) waitForBlockedDelete() error {
+	lock := fmt.Sprintf("^SELECT repository_id FROM repository WHERE repository_id = +%d +FOR UPDATE$", s.repositoryID)
+	if !s.Eventually(func() bool {
 		return s.count(`SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()
-			AND wait_event_type = 'Lock' AND query LIKE '%FROM%repository%' AND query NOT LIKE '%pg_stat_activity%'`) > 0
-	}, 10*time.Second, 10*time.Millisecond)
+			AND wait_event_type = 'Lock' AND query ~ ?`, lock) > 0
+	}, 10*time.Second, 10*time.Millisecond) {
+		return errors.New("the delete did not wait for the repository row")
+	}
+	return nil
 }
 
 // The push has stored its artifact and bumped the repository, which holds the row until it commits.
@@ -93,10 +100,16 @@ func (s *deleteTestSuite) TestAnArtifactPushedDuringTheDeleteIsDeletedToo() {
 			return err
 		}
 		go func() { deleted <- Ctl.Delete(s.Context(), s.repositoryID) }()
-		s.waitForBlockedDelete()
-		return nil
+		return s.waitForBlockedDelete()
 	})(s.Context()))
-	s.Require().NoError(<-deleted)
+	select {
+	case err := <-deleted:
+		s.Require().NoError(err)
+	case <-time.After(30 * time.Second):
+		// end the stuck delete, its locks would block the teardown
+		s.ExecSQL("SELECT pg_terminate_backend(pid) FROM pg_locks WHERE relation = 'repository'::regclass AND pid <> pg_backend_pid()")
+		s.Require().Fail("the delete did not return within 30s of the push commit")
+	}
 
 	s.Zero(s.count("SELECT count(*) FROM repository WHERE repository_id = ?", s.repositoryID))
 	s.Zero(s.count("SELECT count(*) FROM artifact WHERE repository_id = ?", s.repositoryID), "artifacts left behind")
