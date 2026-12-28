@@ -83,6 +83,9 @@ type Client interface {
 	PullBlob(repository, digest string) (size int64, blob io.ReadCloser, err error)
 	// PullBlobChunk pulls the specified blob, but by chunked
 	PullBlobChunk(repository, digest string, blobSize, start, end int64) (size int64, blob io.ReadCloser, err error)
+	// PullBlobRange pulls the part of the blob named by the Range header value byteRange. contentRange is the
+	// Content-Range of the answer, empty when the registry ignored the range and sent the whole blob
+	PullBlobRange(repository, digest, byteRange string) (size int64, contentRange string, blob io.ReadCloser, err error)
 	// PushBlob pushes the specified blob
 	PushBlob(repository, digest string, size int64, blob io.Reader) error
 	// PushBlobChunk pushes the specified blob, but by chunked
@@ -410,6 +413,28 @@ func (c *client) PullBlobChunk(repository, digest string, _ int64, start, end in
 	return size, resp.Body, nil
 }
 
+func (c *client) PullBlobRange(repository, digest, byteRange string) (int64, string, io.ReadCloser, error) {
+	req, err := http.NewRequest(http.MethodGet, buildBlobURL(c.url, repository, digest), nil)
+	if err != nil {
+		return 0, "", nil, err
+	}
+	req.Header.Set("Accept-Encoding", "identity")
+	req.Header.Set("Range", byteRange)
+	resp, err := c.do(req)
+	if err != nil {
+		return 0, "", nil, err
+	}
+	if resp.StatusCode != http.StatusPartialContent {
+		return max(resp.ContentLength, 0), "", resp.Body, nil
+	}
+	contentRange := resp.Header.Get("Content-Range")
+	if contentRange == "" || resp.ContentLength < 0 {
+		resp.Body.Close()
+		return 0, "", nil, errors.Errorf("partial content of blob %s without Content-Range or Content-Length", digest)
+	}
+	return resp.ContentLength, contentRange, resp.Body, nil
+}
+
 func (c *client) PushBlob(repository, digest string, size int64, blob io.Reader) error {
 	location, _, err := c.initiateBlobUpload(repository)
 	if err != nil {
@@ -694,6 +719,8 @@ func (c *client) do(req *http.Request) (*http.Response, error) {
 			code = errors.NotFoundCode
 		case http.StatusTooManyRequests:
 			code = errors.RateLimitCode
+		case http.StatusRequestedRangeNotSatisfiable:
+			code = errors.RangeNotSatisfiableCode
 		}
 		return nil, errors.New(nil).WithCode(code).
 			WithMessagef("http status code: %d, body: %s", resp.StatusCode, string(body)).

@@ -51,6 +51,8 @@ func TestLazyRemoteReturnsBuildError(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 	_, _, err = l.BlobReader("library/nginx", "sha256:x")
 	require.ErrorIs(t, err, context.Canceled)
+	_, _, _, err = l.BlobRangeReader("library/nginx", "sha256:x", "bytes=1-")
+	require.ErrorIs(t, err, context.Canceled)
 	_, err = l.ListTags("library/nginx")
 	require.ErrorIs(t, err, context.Canceled)
 	_, _, err = l.ListReferrers("library/nginx", "sha256:x", "")

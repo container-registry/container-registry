@@ -63,6 +63,9 @@ type Controller interface {
 	// ProxyBlob proxy the blob request to the remote server, p is the proxy project
 	// art is the ArtifactInfo which includes the digest of the blob
 	ProxyBlob(ctx context.Context, p *proModels.Project, art lib.ArtifactInfo) (int64, io.ReadCloser, error)
+	// ProxyBlobRange is ProxyBlob for the part of the blob named by the Range header value byteRange,
+	// contentRange is empty when the reader returns the whole blob
+	ProxyBlobRange(ctx context.Context, p *proModels.Project, art lib.ArtifactInfo, byteRange string) (size int64, contentRange string, reader io.ReadCloser, err error)
 	// ProxyManifest proxy the manifest request to the remote server, p is the proxy project,
 	// art is the ArtifactInfo which includes the tag or digest of the manifest
 	ProxyManifest(ctx context.Context, art lib.ArtifactInfo, remote RemoteInterface, p *proModels.Project, upstream string) (distribution.Manifest, error)
@@ -378,19 +381,24 @@ func (c *controller) HeadManifest(_ context.Context, art lib.ArtifactInfo, remot
 }
 
 func (c *controller) ProxyBlob(ctx context.Context, p *proModels.Project, art lib.ArtifactInfo) (int64, io.ReadCloser, error) {
+	size, _, reader, err := c.ProxyBlobRange(ctx, p, art, "")
+	return size, reader, err
+}
+
+func (c *controller) ProxyBlobRange(ctx context.Context, p *proModels.Project, art lib.ArtifactInfo, byteRange string) (int64, string, io.ReadCloser, error) {
 	remoteRepo := GetRemoteRepo(art)
 	log.Debugf("The blob doesn't exist, proxy the request to the target server, url:%v", remoteRepo)
 	rHelper, err := NewRemoteHelper(ctx, p.RegistryID, WithSpeed(p.ProxyCacheSpeed()))
 	if err != nil {
-		return 0, nil, err
+		return 0, "", nil, err
 	}
 
-	size, bReader, err := rHelper.BlobReader(remoteRepo, art.Digest)
+	size, contentRange, bReader, err := rHelper.BlobRangeReader(remoteRepo, art.Digest, byteRange)
 	if err != nil {
 		log.Errorf("failed to pull blob, error %v", err)
-		return 0, nil, err
+		return 0, "", nil, err
 	}
-	desc := distribution.Descriptor{Size: size, Digest: digest.Digest(art.Digest)}
+	desc := distribution.Descriptor{Digest: digest.Digest(art.Digest)}
 	// Populate the local cache in the background, bounded by the global
 	// proxy-cache concurrency limit (see GoCacheFill).
 	GoCacheFill("blob:"+art.Repository, func() {
@@ -398,17 +406,18 @@ func (c *controller) ProxyBlob(ctx context.Context, p *proModels.Project, art li
 			log.Errorf("error while putting blob to local repo, %v", err)
 		}
 	})
-	return size, bReader, nil
+	return size, contentRange, bReader, nil
 }
 
 func (c *controller) putBlobToLocal(remoteRepo string, localRepo string, desc distribution.Descriptor, r RemoteInterface) error {
 	log.Debugf("Put blob to local registry!, sourceRepo:%v, localRepo:%v, digest: %v", remoteRepo, localRepo, desc.Digest)
-	_, bReader, err := r.BlobReader(remoteRepo, string(desc.Digest))
+	size, bReader, err := r.BlobReader(remoteRepo, string(desc.Digest))
 	if err != nil {
 		log.Errorf("failed to create blob reader, error %v", err)
 		return err
 	}
 	defer bReader.Close()
+	desc.Size = size
 	err = c.local.PushBlob(localRepo, desc, bReader)
 	return err
 }

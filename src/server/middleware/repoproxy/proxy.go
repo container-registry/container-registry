@@ -158,12 +158,37 @@ func handleBlob(w http.ResponseWriter, r *http.Request, next http.Handler) error
 	if config.Metric().Enabled {
 		metric.TotalProxyUpstreamReq.WithLabelValues(p.Name, r.Method).Inc()
 	}
-	size, reader, err := proxyCtl.ProxyBlob(ctx, p, art)
+	size, contentRange, reader, err := proxyCtl.ProxyBlobRange(ctx, p, art, singleRange(r))
 	if err != nil {
 		return err
 	}
 	defer reader.Close()
+	if contentRange != "" {
+		serveBlobRange(w, reader, size, contentRange, art.Digest)
+		return nil
+	}
 	return serveBlob(w, reader, size, art.Digest)
+}
+
+// singleRange returns the Range header to pass to the upstream. Several ranges, conditional ranges and
+// other units than bytes return empty, the client then gets the whole blob, which RFC 9110 allows.
+func singleRange(r *http.Request) string {
+	byteRange := r.Header.Get("Range")
+	if !strings.HasPrefix(byteRange, "bytes=") || strings.Contains(byteRange, ",") || r.Header.Get("If-Range") != "" {
+		return ""
+	}
+	return byteRange
+}
+
+// serveBlobRange streams a part of the blob as 206. A failed copy leaves the response short of
+// Content-Length, so the client sees the cut and can resume again.
+func serveBlobRange(w http.ResponseWriter, reader io.Reader, size int64, contentRange, dig string) {
+	setHeaders(w, size, "", dig)
+	w.Header().Set("Content-Range", contentRange)
+	w.WriteHeader(http.StatusPartialContent)
+	if written, err := io.CopyN(w, reader, size); err != nil {
+		log.Errorf("failed to stream range %q of blob %s after %d of %d bytes: %v", contentRange, dig, written, size, err)
+	}
 }
 
 // serveBlob sets the blob headers before streaming the body: the first write

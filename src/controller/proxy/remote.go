@@ -33,6 +33,9 @@ import (
 type RemoteInterface interface {
 	// BlobReader create a reader for remote blob
 	BlobReader(repo, dig string) (int64, io.ReadCloser, error)
+	// BlobRangeReader create a reader for the part of the remote blob named by the Range header value byteRange,
+	// contentRange is empty when the reader returns the whole blob
+	BlobRangeReader(repo, dig, byteRange string) (size int64, contentRange string, reader io.ReadCloser, err error)
 	// Manifest get manifest by reference
 	Manifest(repo string, ref string) (distribution.Manifest, string, error)
 	// ManifestExist checks manifest exist, if exist, returns digest
@@ -101,6 +104,25 @@ func (r *remoteHelper) BlobReader(repo, dig string) (int64, io.ReadCloser, error
 	return sz, bReader, err
 }
 
+func (r *remoteHelper) BlobRangeReader(repo, dig, byteRange string) (int64, string, io.ReadCloser, error) {
+	// not every adapter talks to a registry that can serve a range
+	puller, ok := r.registry.(interface {
+		PullBlobRange(repository, digest, byteRange string) (int64, string, io.ReadCloser, error)
+	})
+	if byteRange == "" || !ok {
+		sz, bReader, err := r.BlobReader(repo, dig)
+		return sz, "", bReader, err
+	}
+	sz, contentRange, bReader, err := puller.PullBlobRange(repo, dig, byteRange)
+	if err != nil {
+		return 0, "", nil, err
+	}
+	if r.opts != nil && r.opts.Speed > 0 {
+		bReader = lib.NewReader(bReader, r.opts.Speed)
+	}
+	return sz, contentRange, bReader, nil
+}
+
 func (r *remoteHelper) Manifest(repo string, ref string) (distribution.Manifest, string, error) {
 	return r.registry.PullManifest(repo, ref)
 }
@@ -143,6 +165,14 @@ func (l *lazyRemote) BlobReader(repo, dig string) (int64, io.ReadCloser, error) 
 		return 0, nil, err
 	}
 	return r.BlobReader(repo, dig)
+}
+
+func (l *lazyRemote) BlobRangeReader(repo, dig, byteRange string) (int64, string, io.ReadCloser, error) {
+	r, err := l.get()
+	if err != nil {
+		return 0, "", nil, err
+	}
+	return r.BlobRangeReader(repo, dig, byteRange)
 }
 
 func (l *lazyRemote) Manifest(repo string, ref string) (distribution.Manifest, string, error) {
