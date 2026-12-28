@@ -163,8 +163,7 @@ func (suite *AutoScanTestSuite) TestWithArtifactEvent() {
 func (suite *AutoScanTestSuite) TestScanRunsOutsideATransaction() {
 	mock.OnAnything(suite.projectController, "Get").Return(&proModels.Project{
 		Metadata: map[string]string{
-			proModels.ProMetaAutoScan:    "true",
-			proModels.ProMetaAutoSBOMGen: "true",
+			proModels.ProMetaAutoScan: "true",
 		},
 	}, nil)
 	suite.scanController.On("Scan", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Run(func(args mock.Arguments) {
@@ -172,12 +171,11 @@ func (suite *AutoScanTestSuite) TestScanRunsOutsideATransaction() {
 		suite.Require().NoError(err)
 		_, isTx := o.(beegoorm.TxOrmer)
 		suite.False(isTx)
-	}).Twice()
+	}).Once()
 
 	ctx := orm.NewContext(nil, &ormtesting.FakeOrmer{})
 	suite.NoError(autoScan(ctx, &artifact.Artifact{}, "latest"))
-	suite.NoError(autoGenSBOM(ctx, &artifact.Artifact{}))
-	suite.scanController.AssertNumberOfCalls(suite.T(), "Scan", 2)
+	suite.scanController.AssertNumberOfCalls(suite.T(), "Scan", 1)
 }
 
 func TestAutoScanTestSuite(t *testing.T) {

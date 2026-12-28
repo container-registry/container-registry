@@ -259,6 +259,7 @@ func (bc *basicController) Scan(ctx context.Context, artifact *ar.Artifact, opti
 
 // startScan commits the records of a scan before it submits the jobs, as a job may start at once.
 // ctx must not carry a transaction, or the commit waits for the caller.
+// An SBOM is submitted before the commit: the dispatch deletes the old one, and a refused job must bring it back.
 func (bc *basicController) startScan(ctx context.Context, artifact *ar.Artifact, opts *Options, txName string) error {
 	plan, err := bc.planScan(ctx, artifact, opts)
 	if err != nil {
@@ -268,12 +269,16 @@ func (bc *basicController) startScan(ctx context.Context, artifact *ar.Artifact,
 		return err
 	}
 
+	isSBOM := opts.GetScanType() == v1.ScanTypeSbom
 	var pending *pendingScan
 	dispatch := func(txCtx context.Context) error {
 		pending, err = bc.dispatchScan(txCtx, artifact, plan, opts)
-		return err
+		if err != nil || !isSBOM {
+			return err
+		}
+		return bc.submitScan(txCtx, pending)
 	}
-	if err := orm.WithTransaction(dispatch)(orm.SetTransactionOpNameToContext(ctx, txName)); err != nil {
+	if err := orm.WithTransaction(dispatch)(orm.SetTransactionOpNameToContext(ctx, txName)); err != nil || isSBOM {
 		return err
 	}
 
@@ -438,7 +443,7 @@ func (bc *basicController) dispatchScan(ctx context.Context, artifact *ar.Artifa
 	return pending, nil
 }
 
-// submitScan submits the jobs dispatchScan prepared; call it after the commit.
+// submitScan submits the jobs dispatchScan prepared; startScan decides when.
 func (bc *basicController) submitScan(ctx context.Context, pending *pendingScan) error {
 	for _, sub := range pending.submissions {
 		if err := bc.taskMgr.Submit(ctx, sub.taskID, sub.job); err != nil {

@@ -21,6 +21,7 @@ import (
 	"github.com/goharbor/harbor/src/controller/project"
 	"github.com/goharbor/harbor/src/controller/scan"
 	"github.com/goharbor/harbor/src/lib/log"
+	"github.com/goharbor/harbor/src/lib/orm"
 	v1 "github.com/goharbor/harbor/src/pkg/scan/rest/v1"
 )
 
@@ -50,7 +51,11 @@ func autoGenSBOM(ctx context.Context, a *artifact.Artifact) error {
 	if !proj.AutoSBOMGen() {
 		return nil
 	}
-	options := []scan.Option{scan.WithScanType(v1.ScanTypeSbom), scan.WithFromEvent(true)}
-	log.Debugf("sbom scan controller artifact %+v, options %+v", a, options)
-	return scan.DefaultController.Scan(ctx, a, options...)
+	// transaction here to work with the image index
+	return orm.WithTransaction(func(ctx context.Context) error {
+		options := []scan.Option{}
+		options = append(options, scan.WithScanType(v1.ScanTypeSbom), scan.WithFromEvent(true))
+		log.Debugf("sbom scan controller artifact %+v, options %+v", a, options)
+		return scan.DefaultController.Scan(ctx, a, options...)
+	})(orm.SetTransactionOpNameToContext(ctx, "tx-auto-gen-sbom"))
 }

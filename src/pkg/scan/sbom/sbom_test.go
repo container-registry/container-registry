@@ -4,6 +4,7 @@ package sbom
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"testing"
 	"time"
@@ -25,10 +26,13 @@ import (
 
 	"github.com/goharbor/harbor/src/common/rbac"
 	"github.com/goharbor/harbor/src/controller/artifact"
+	"github.com/goharbor/harbor/src/controller/robot"
+	_ "github.com/goharbor/harbor/src/pkg/config/db"
 	"github.com/goharbor/harbor/src/pkg/permission/types"
 	"github.com/goharbor/harbor/src/pkg/robot/model"
 	v1 "github.com/goharbor/harbor/src/pkg/scan/rest/v1"
 	"github.com/goharbor/harbor/src/pkg/task"
+	robotTest "github.com/goharbor/harbor/src/testing/controller/robot"
 	scanTest "github.com/goharbor/harbor/src/testing/controller/scan"
 	scannerTest "github.com/goharbor/harbor/src/testing/controller/scanner"
 	"github.com/goharbor/harbor/src/testing/jobservice"
@@ -262,4 +266,56 @@ func (suite *SBOMTestSuite) TestGetReportPlaceHolder() {
 
 func TestExampleTestSuite(t *testing.T) {
 	suite.Run(t, &SBOMTestSuite{})
+}
+
+func swap[T any](t *testing.T, global *T, v T) {
+	old := *global
+	*global = v
+	t.Cleanup(func() { *global = old })
+}
+
+// TestRefusedJobKeepsTheOldSBOM runs the scan controller on the real report table with a jobservice that takes no job.
+func TestRefusedJobKeepsTheOldSBOM(t *testing.T) {
+	db := &htesting.Suite{}
+	db.SetT(t)
+	db.SetupSuite()
+	ctx := db.Context()
+
+	img := &artifact.Artifact{Artifact: art.Artifact{ID: 424242, ProjectID: 1, Type: "IMAGE", RepositoryName: "library/photon",
+		Digest: "sha256:image", ManifestMediaType: v1.MimeTypeDockerArtifact}}
+
+	artifactCtl, scannerCtl, robotCtl := &artifactTest.Controller{}, &scannerTest.Controller{}, &robotTest.Controller{}
+	execMgr, taskMgr := &taskTest.ExecutionManager{}, &taskTest.Manager{}
+	swap[artifact.Controller](t, &artifact.Ctl, artifactCtl)
+	swap[scanner.Controller](t, &scanner.DefaultController, scannerCtl)
+	swap[robot.Controller](t, &robot.Ctl, robotCtl)
+	swap[task.ExecutionManager](t, &task.ExecMgr, execMgr)
+	swap[task.Manager](t, &task.Mgr, taskMgr)
+
+	mock.OnAnything(artifactCtl, "Walk").Return(nil).Run(func(args mock.Arguments) {
+		require.NoError(t, args.Get(2).(func(*artifact.Artifact) error)(img))
+	})
+	mock.OnAnything(artifactCtl, "HasUnscannableLayer").Return(false, nil)
+	mock.OnAnything(artifactCtl, "Get").Return(img, nil)
+	mock.OnAnything(scannerCtl, "GetRegistrationByProject").Return(registeredScanner, nil)
+	mock.OnAnything(robotCtl, "Create").Return(int64(1), "secret", nil)
+	mock.OnAnything(robotCtl, "Get").Return(&robot.Robot{}, nil)
+	mock.OnAnything(execMgr, "Create").Return(int64(1), nil)
+	mock.OnAnything(taskMgr, "IsTaskFinished").Return(true)
+	mock.OnAnything(taskMgr, "CreateRecord").Return(int64(1), nil)
+	mock.OnAnything(taskMgr, "Submit").Return(errors.New("jobservice is down"))
+
+	old, err := Mgr.Create(ctx, &sbomModel.Report{ArtifactID: img.ID, RegistrationUUID: registeredScanner.UUID,
+		MimeType: v1.MimeTypeSBOMReport, MediaType: sbomMediaTypeSpdx, ReportSummary: `{"sbom_digest": "sha256:old"}`})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, Mgr.DeleteByArtifactID(ctx, img.ID)) })
+
+	require.Error(t, sc.NewController().Scan(ctx, img, sc.WithScanType(v1.ScanTypeSbom), sc.WithTag("latest")))
+	taskMgr.AssertNumberOfCalls(t, "Submit", 1)
+
+	reports, err := Mgr.GetBy(ctx, img.ID, registeredScanner.UUID, v1.MimeTypeSBOMReport, sbomMediaTypeSpdx)
+	require.NoError(t, err)
+	require.Len(t, reports, 1)
+	require.Equal(t, old, reports[0].UUID)
+	require.Contains(t, reports[0].ReportSummary, "sha256:old")
 }
