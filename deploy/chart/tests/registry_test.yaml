@@ -11,6 +11,7 @@ templates:
   - templates/registry.pvc.yaml
   - templates/registryctl.configmap.yaml
   - templates/registryctl.secret.yaml
+  - templates/extraManifests.yaml
 tests:
   # Pins the two-container layout (registry + registryctl sidecar) and
   # the container ordering that the REGISTRY_HTTP_SECRET tests below
@@ -853,3 +854,56 @@ tests:
       - notEqual:
           path: data.REGISTRY_HTPASSWD
           value: aGFyYm9yX3JlZ2lzdHJ5X3VzZXI6JDJhJDEwJGtlcHQ=
+
+  # Pins: checksum/secret follows the htpasswd line. The extra manifest
+  # compares the annotation with the Secret of this release (sameRelease) and
+  # with the Secret of the next render, without the per-release cache
+  # (nextRender). registry.existingSecret keeps other random values out.
+  - it: should keep the registry checksum while the htpasswd line is reused
+    template: templates/extraManifests.yaml
+    set:
+      externalURL: https://harbor.example.com
+      database.host: postgres.example.com
+      harborAdminPassword: Harbor12345
+      registry.existingSecret: my-reg
+      registry.credentials.password: Registry12345
+      extraTemplateManifests: &checksumProbe
+        - |
+          {{- $secret := print $.Template.BasePath "/registry.secret.yaml" }}
+          {{- $deployment := include (print $.Template.BasePath "/registry.deployment.yaml") . | fromYaml }}
+          {{- $checksum := index $deployment.spec.template.metadata.annotations "checksum/secret" }}
+          apiVersion: v1
+          kind: ConfigMap
+          metadata:
+            name: checksum-probe
+          data:
+            sameRelease: {{ eq $checksum (include $secret . | sha256sum) | quote }}
+            nextRender: {{ eq $checksum (include $secret (omit . "harborSecretData") | sha256sum) | quote }}
+    kubernetesProvider:
+      scheme: *secretScheme
+      objects: *registrySecrets
+    asserts:
+      - equal:
+          path: data
+          value:
+            sameRelease: "true"
+            nextRender: "true"
+
+  - it: should change the registry checksum with a newly generated htpasswd line
+    template: templates/extraManifests.yaml
+    set:
+      externalURL: https://harbor.example.com
+      database.host: postgres.example.com
+      harborAdminPassword: Harbor12345
+      registry.existingSecret: my-reg
+      registry.credentials.password: Changed12345
+      extraTemplateManifests: *checksumProbe
+    kubernetesProvider:
+      scheme: *secretScheme
+      objects: *registrySecrets
+    asserts:
+      - equal:
+          path: data
+          value:
+            sameRelease: "true"
+            nextRender: "false"
