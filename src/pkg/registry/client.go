@@ -696,7 +696,8 @@ func (c *client) do(req *http.Request) (*http.Response, error) {
 			code = errors.RateLimitCode
 		}
 		return nil, errors.New(nil).WithCode(code).
-			WithMessagef("http status code: %d, body: %s", resp.StatusCode, string(body))
+			WithMessagef("http status code: %d, body: %s", resp.StatusCode, string(body)).
+			WithRetryAfter(resp.Header.Get("Retry-After"))
 	}
 	return resp, nil
 }

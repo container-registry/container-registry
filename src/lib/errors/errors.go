@@ -35,6 +35,8 @@ type Error struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
 	Stack   *stack `json:"-"`
+	// RetryAfter is the Retry-After header value of the failed upstream answer, sent to the client only with a 429
+	RetryAfter string `json:"-"`
 }
 
 // Error returns a human readable error, error.Error() will not contains the track information. Needs it? just call error.StackTrace()
@@ -78,6 +80,12 @@ func (e *Error) WithMessage(message string) *Error {
 // WithCode ...
 func (e *Error) WithCode(code string) *Error {
 	e.Code = code
+	return e
+}
+
+// WithRetryAfter ...
+func (e *Error) WithRetryAfter(value string) *Error {
+	e.RetryAfter = value
 	return e
 }
 

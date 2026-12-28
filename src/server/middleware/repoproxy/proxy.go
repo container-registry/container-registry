@@ -214,7 +214,8 @@ func ManifestMiddleware() func(http.Handler) http.Handler {
 				return
 			}
 			if errors.IsRateLimitError(err) {
-				httpLib.SendError(w, tooManyRequestsError)
+				httpLib.SendError(w, errors.New("too many requests to upstream registry").
+					WithCode(errors.RateLimitCode).WithRetryAfter(errors.RetryAfter(err)))
 				return
 			}
 			log.Errorf("failed to proxy manifest, fallback to local, request uri: %v, error: %v", r.RequestURI, err)

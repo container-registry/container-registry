@@ -124,6 +124,18 @@ func IsRateLimitError(err error) bool {
 	return IsErr(err, RateLimitCode)
 }
 
+// RetryAfter returns the Retry-After value carried by the err chain, empty when there is none
+func RetryAfter(err error) string {
+	var e *Error
+	for As(err, &e) {
+		if e.RetryAfter != "" {
+			return e.RetryAfter
+		}
+		err = e.Cause
+	}
+	return ""
+}
+
 // ServiceUnavailableError is error for the case of a dependency being unreachable
 func ServiceUnavailableError(err error) *Error {
 	return New("service unavailable").WithCode(ServiceUnavailableCode).WithCause(err)

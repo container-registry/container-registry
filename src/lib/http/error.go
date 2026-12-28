@@ -68,6 +68,9 @@ func SendError(w http.ResponseWriter, err error) {
 		// only log the error whose status code < 500 when debugging to avoid log flooding
 		log.Debug(errPayload)
 	}
+	if v := errors.RetryAfter(err); v != "" && statusCode == http.StatusTooManyRequests {
+		w.Header().Set("Retry-After", v)
+	}
 	w.WriteHeader(statusCode)
 	fmt.Fprintln(w, errPayload)
 }
