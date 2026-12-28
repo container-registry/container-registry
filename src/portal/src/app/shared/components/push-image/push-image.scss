@@ -33,6 +33,11 @@
     max-width: 100%;
 }
 
+/* Keep the command box inside its column on narrow screens. */
+:host-context(.modal-body) .command-input {
+    max-width: 100%;
+}
+
 .hide{
     display:none;
 }

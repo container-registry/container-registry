@@ -298,6 +298,18 @@ describe('PushImageButtonComponent (inline template)', () => {
         }
     });
 
+    it('should keep the command box inside a narrow column', async () => {
+        await settle();
+        component.pushButton.open();
+        await settle();
+        const input = fixture.nativeElement.querySelector('.command-input');
+        input.closest('.modal-body').style.width = '330px';
+        const column = input.closest('.clr-row > *');
+        expect(input.getBoundingClientRect().right).toBeLessThanOrEqual(
+            column.getBoundingClientRect().right
+        );
+    });
+
     it('should leave out sections whose feature is off', async () => {
         PUSH_SECTION_SOURCES.unshift(extraSource);
         fixture = TestBed.createComponent(TestHostComponent);
