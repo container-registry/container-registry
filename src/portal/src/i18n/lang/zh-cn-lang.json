@@ -1123,6 +1123,8 @@
             "OTHER_STATUS": "未扫描",
             "QUEUED": "已入队列",
             "ERROR": "查看日志",
+            "SCAN_FAILED": "The scan failed. No result is available.",
+            "SCAN_STOPPED": "The scan was stopped. No result is available.",
             "SCANNING": "扫描中",
             "STOPPED": "扫描中止"
         },

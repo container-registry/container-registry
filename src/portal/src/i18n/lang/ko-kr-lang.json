@@ -1121,6 +1121,8 @@
             "OTHER_STATUS": "스캔되지 않음",
             "QUEUED": "큐에 등록됨",
             "ERROR": "로그 보기",
+            "SCAN_FAILED": "The scan failed. No result is available.",
+            "SCAN_STOPPED": "The scan was stopped. No result is available.",
             "SCANNING": "스캔 중",
             "STOPPED": "스캔 중지 됨"
         },

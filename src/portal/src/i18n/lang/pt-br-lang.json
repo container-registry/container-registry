@@ -1124,6 +1124,8 @@
             "OTHER_STATUS": "Não analisado",
             "QUEUED": "Solicitado",
             "ERROR": "Ver erros...",
+            "SCAN_FAILED": "The scan failed. No result is available.",
+            "SCAN_STOPPED": "The scan was stopped. No result is available.",
             "SCANNING": "Analisando",
             "STOPPED": "Scan stopped"
         },

@@ -21,11 +21,24 @@ services:
       retries: 3
     restart: unless-stopped
 
+  core-spool-init:
+    # Core is not root and its image has no /spool, so hand it the volume. Also drops
+    # temporary files a killed core left behind; the age keeps those still in use.
+    image: docker.io/library/postgres:18-alpine
+    entrypoint: ["sh", "-c", "chown 10000:10000 /spool && find /spool -type f -mmin +1440 -delete"]
+    # The image declares this path as a volume; without this each run leaves an unused one.
+    tmpfs:
+      - /var/lib/postgresql
+    volumes:
+      - core-spool:/spool
+    restart: "no"
+
   core:
     image: ${IMAGE_REPO:-}harbor-core:${HARBOR_TAG}
     tmpfs:
       - /tmp:size=256M,mode=1777
     volumes:
+      - core-spool:/spool
       - ./config/token_service_key.pem:/etc/core/token_service_key.pem:ro
       # 16-byte AES key for stored credentials (registry endpoints, OIDC); Core reads /etc/core/key by default.
       # Long syntax so a missing key fails the start instead of being created as an empty directory.
@@ -36,6 +49,8 @@ services:
         bind:
           create_host_path: false
     environment:
+      # Temporary files of large uploads go to disk: /tmp is memory and holds 256 MB in all
+      TMPDIR: /spool
       # Database
       POSTGRESQL_HOST: postgresql
       POSTGRESQL_PORT: "5432"
@@ -65,8 +80,8 @@ services:
       # Trivy
       TRIVY_ADAPTER_URL: http://trivy-adapter:8080
       WITH_TRIVY: ${WITH_TRIVY:-true}
-      PERMITTED_REGISTRY_TYPES_FOR_PROXY_CACHE: docker-hub,harbor,azure-acr,ali-acr,aws-ecr,google-gcr,docker-registry,github-ghcr,jfrog-artifactory,huggingface
-      REPLICATION_ADAPTER_WHITELIST: ali-acr,aws-ecr,azure-acr,docker-hub,docker-registry,github-ghcr,google-gcr,harbor,huawei-SWR,huggingface,jfrog-artifactory,tencent-tcr,volcengine-cr
+      PERMITTED_REGISTRY_TYPES_FOR_PROXY_CACHE: docker-hub,harbor,azure-acr,ali-acr,aws-ecr,google-gcr,docker-registry,github-ghcr,jfrog-artifactory,huggingface,npm,npmjs,pypi,pypi-registry,maven,maven-central,cargo,crates-io,go,go-registry,go-sumdb,homebrew,homebrew-registry,debian,deb
+      REPLICATION_ADAPTER_WHITELIST: ali-acr,aws-ecr,azure-acr,docker-hub,docker-registry,github-ghcr,google-gcr,harbor,huawei-SWR,huggingface,jfrog-artifactory,tencent-tcr,volcengine-cr,npm,npmjs,pypi,pypi-registry,maven,maven-central,cargo,crates-io,go,go-registry,go-sumdb,homebrew,homebrew-registry,debian,deb
       # On by default so cosign/notation can pull the unsigned image they are about to sign;
       # the User-Agent it keys on is spoofable. Set to false to enforce content trust on every pull
       CONTENT_TRUST_LEGACY_SIGNER_PULL_ENABLED: ${CONTENT_TRUST_LEGACY_SIGNER_PULL_ENABLED:-true}
@@ -77,6 +92,8 @@ services:
       # Removed setting. Passed on only if .env still has it, so Harbor logs that it is ignored
       HARBOR_ALLOW_PRIVATE_NETWORK_ACCESS:
     depends_on:
+      core-spool-init:
+        condition: service_completed_successfully
       postgresql:
         condition: service_healthy
       redis:
@@ -257,6 +274,7 @@ services:
     restart: unless-stopped
 
 volumes:
+  core-spool:
   postgres-data:
   redis-data:
   registry-data:
