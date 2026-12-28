@@ -23,6 +23,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/docker/distribution"
@@ -760,8 +761,8 @@ func (s *ProxyReferrerGetSuite) SetupTest() {
 	s.art = lib.ArtifactInfo{
 		ProjectName: "proxy-cache",
 		Repository:  "proxy-cache/app",
-		Reference:   "sha256:bbbb",
-		Digest:      "sha256:bbbb",
+		Reference:   "sha256:" + strings.Repeat("b", 64),
+		Digest:      "sha256:" + strings.Repeat("b", 64),
 	}
 }
 
@@ -778,16 +779,82 @@ func (s *ProxyReferrerGetSuite) makeRequest(rawQuery string) *http.Request {
 	return req.WithContext(lib.WithArtifactInfo(req.Context(), s.art))
 }
 
-func (s *ProxyReferrerGetSuite) TestUpstreamNotFound() {
-	healthyReg := &model.Registry{ID: 1, Status: model.Healthy}
-	testingmock.OnAnything(s.registryCtl, "Get").Return(healthyReg, nil)
+// getWithoutUpstreamAPI answers the referrers call with 404 and the fallback tag with the given result.
+func (s *ProxyReferrerGetSuite) getWithoutUpstreamAPI(rawQuery string, tagMani distribution.Manifest, tagErr error) (*httptest.ResponseRecorder, error) {
+	testingmock.OnAnything(s.registryCtl, "Get").Return(&model.Registry{ID: 1, Status: model.Healthy}, nil)
 	testingmock.OnAnything(s.mockRemote, "ListReferrers").Return(nil, nil, liberrors.NotFoundError(nil))
+	algorithm, _, _ := strings.Cut(s.art.Reference, ":")
+	s.mockRemote.On("Manifest", "app", algorithm+"-"+strings.Repeat("b", 64)).Return(tagMani, "", tagErr)
 
 	w := httptest.NewRecorder()
-	err := proxyReferrerGet(s.makeRequest(""), w, s.art, s.mockRemote, 1)
+	err := proxyReferrerGet(s.makeRequest(rawQuery), w, s.art, s.mockRemote, 1)
+	return w, err
+}
+
+func (s *ProxyReferrerGetSuite) fallbackIndex() distribution.Manifest {
+	mani, _, err := distribution.UnmarshalManifest(ocispec.MediaTypeImageIndex,
+		[]byte(`{"schemaVersion":2,"manifests":[{"digest":"sha256:01","size":1,"artifactType":"application/vnd.example.signature"},{"digest":"sha256:02","size":2,"artifactType":"application/vnd.example.sbom"}]}`))
+	s.Require().NoError(err)
+	return mani
+}
+
+func (s *ProxyReferrerGetSuite) TestUpstreamNotFoundWithoutReferrers() {
+	w, err := s.getWithoutUpstreamAPI("", nil, liberrors.NotFoundError(nil))
 
 	s.NoError(err)
-	s.Equal(http.StatusNotFound, w.Code)
+	s.Equal(http.StatusOK, w.Code)
+	s.Equal(ocispec.MediaTypeImageIndex, w.Header().Get("Content-Type"))
+	s.Equal("0", w.Header().Get("X-Total-Count"))
+	s.JSONEq(`{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[]}`, w.Body.String())
+}
+
+func (s *ProxyReferrerGetSuite) TestUpstreamNotFoundMergesFallbackTagAndLocal() {
+	s.mockLocalReferrer()
+	w, err := s.getWithoutUpstreamAPI("", s.fallbackIndex(), nil)
+
+	s.NoError(err)
+	s.Equal(http.StatusOK, w.Code)
+	s.Equal(ocispec.MediaTypeImageIndex, w.Header().Get("Content-Type"))
+	s.Equal("3", w.Header().Get("X-Total-Count"))
+	var gotIndex ocispec.Index
+	s.Require().NoError(json.Unmarshal(w.Body.Bytes(), &gotIndex))
+	s.Require().Len(gotIndex.Manifests, 3)
+	s.Equal("application/vnd.example.signature", gotIndex.Manifests[0].ArtifactType)
+	s.Equal("application/vnd.goharbor.harbor.sbom.v1", gotIndex.Manifests[2].ArtifactType)
+}
+
+func (s *ProxyReferrerGetSuite) TestUpstreamNotFoundFiltersFallbackTag() {
+	w, err := s.getWithoutUpstreamAPI("artifactType=application/vnd.example.sbom", s.fallbackIndex(), nil)
+
+	s.NoError(err)
+	s.Equal(http.StatusOK, w.Code)
+	var gotIndex ocispec.Index
+	s.Require().NoError(json.Unmarshal(w.Body.Bytes(), &gotIndex))
+	s.Require().Len(gotIndex.Manifests, 1)
+	s.Equal("application/vnd.example.sbom", gotIndex.Manifests[0].ArtifactType)
+}
+
+func (s *ProxyReferrerGetSuite) TestUpstreamNotFoundFallbackTagFails() {
+	_, err := s.getWithoutUpstreamAPI("", nil, errors.New("upstream timeout"))
+
+	s.Error(err, "the middleware serves the local registry on an error")
+}
+
+func (s *ProxyReferrerGetSuite) TestUpstreamNotFoundShortensFallbackTag() {
+	s.art.Reference = "sha512:" + strings.Repeat("b", 128)
+	w, err := s.getWithoutUpstreamAPI("", s.fallbackIndex(), nil)
+
+	s.NoError(err)
+	s.Equal("2", w.Header().Get("X-Total-Count"))
+}
+
+func (s *ProxyReferrerGetSuite) TestUpstreamNotFoundRejectsTagReference() {
+	s.art.Reference = "latest"
+	s.mockRemote.On("Manifest", "app", "latest").Return(s.fallbackIndex(), "", nil)
+	_, err := s.getWithoutUpstreamAPI("", nil, nil)
+
+	s.Error(err, "the middleware passes it on to the local handler, which answers 400")
+	s.mockRemote.AssertNotCalled(s.T(), "Manifest", mock.Anything, mock.Anything)
 }
 
 // mockLocalReferrer registers one Harbor-owned referrer and returns the size of its manifest.

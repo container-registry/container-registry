@@ -738,6 +738,44 @@ func getLocalReferrers(ctx context.Context, art lib.ArtifactInfo, artifactType s
 	return descs
 }
 
+// listReferrersByTag reads the OCI referrers fallback tag from the upstream, a missing tag means no referrers.
+func listReferrersByTag(remote proxy.RemoteInterface, art lib.ArtifactInfo, artifactType string) (*ocispec.Index, error) {
+	subject, err := digest.Parse(art.Reference)
+	if err != nil {
+		return nil, err
+	}
+	encoded := subject.Encoded()
+	tag := fmt.Sprintf("%s-%s", subject.Algorithm(), encoded[:min(len(encoded), 64)]) // the spec limits the part to 64 characters
+
+	index := &ocispec.Index{MediaType: ocispec.MediaTypeImageIndex, Manifests: []ocispec.Descriptor{}}
+	index.SchemaVersion = 2
+
+	mani, _, err := remote.Manifest(proxy.GetRemoteRepo(art), tag)
+	if errors.IsNotFoundErr(err) {
+		return index, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	mediaType, payload, err := mani.Payload()
+	if err != nil {
+		return nil, err
+	}
+	if mediaType != ocispec.MediaTypeImageIndex {
+		return index, nil
+	}
+	var tagged ocispec.Index
+	if err := json.Unmarshal(payload, &tagged); err != nil {
+		return nil, err
+	}
+	for _, desc := range tagged.Manifests {
+		if artifactType == "" || desc.ArtifactType == artifactType {
+			index.Manifests = append(index.Manifests, desc)
+		}
+	}
+	return index, nil
+}
+
 func serveCachedReferrers(ctx context.Context, w http.ResponseWriter, key string) error {
 	c := libCache.Default()
 	if c == nil {
@@ -784,12 +822,11 @@ func proxyReferrerGet(r *http.Request, w http.ResponseWriter, art lib.ArtifactIn
 	}
 
 	index, headerMap, err := remote.ListReferrers(proxy.GetRemoteRepo(art), art.Reference, r.URL.RawQuery)
-	// if upstream return 404, return not found error
+	// a 404 means the upstream has no referrers API
 	if errors.IsNotFoundErr(err) {
-		httpLib.SendError(w, err)
-		return nil
+		headerMap = map[string][]string{contentType: {ocispec.MediaTypeImageIndex}}
+		index, err = listReferrersByTag(remote, art, r.URL.Query().Get("artifactType"))
 	}
-
 	if err != nil {
 		return err
 	}
