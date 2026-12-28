@@ -33,6 +33,7 @@ import (
 
 	"github.com/goharbor/harbor/src/common/security"
 	"github.com/goharbor/harbor/src/common/security/proxycachesecret"
+	"github.com/goharbor/harbor/src/controller/artifact"
 	"github.com/goharbor/harbor/src/controller/event/metadata/requestinfo"
 	"github.com/goharbor/harbor/src/controller/project"
 	"github.com/goharbor/harbor/src/controller/proxy"
@@ -352,15 +353,18 @@ func handleManifest(w http.ResponseWriter, r *http.Request, next http.Handler) e
 	if p.IsProxy() && config.Metric().Enabled {
 		metric.TotalProxyReq.WithLabelValues(p.Name, r.Method).Inc()
 	}
-	reg, ok := proxyRegistry(r.Context(), p)
-	if !ok {
+	if !p.IsProxy() {
 		next.ServeHTTP(w, r)
 		return nil
+	}
+	reg, ok := proxyRegistry(r.Context(), p)
+	if !ok {
+		return serveLocalManifest(w, r, next, art, errors.New("the upstream registry is unhealthy"))
 	}
 	remote := proxy.NewLazyRemoteHelper(r.Context(), p.RegistryID, proxy.WithSpeed(p.ProxyCacheSpeed()))
 	useLocal, man, err := proxyCtl.UseLocalManifest(ctx, art, remote, p, reg.URL)
 	if err != nil {
-		return err
+		return serveLocalManifest(w, r, next, art, err)
 	}
 	if useLocal {
 		if man != nil {
@@ -405,13 +409,36 @@ func handleManifest(w http.ResponseWriter, r *http.Request, next http.Handler) e
 		err = proxyManifestGet(ctx, w, proxyCtl, p, reg.URL, art, remote)
 	}
 	if err != nil {
-		if errors.IsNotFoundErr(err) || errors.IsRateLimitError(err) {
-			return err
-		}
-		log.Warningf("Proxy to remote failed, fallback to local repo, error: %v", err)
-		next.ServeHTTP(w, r)
+		return serveLocalManifest(w, r, next, art, err)
 	}
 	return nil
+}
+
+// serveLocalManifest falls back to the local registry after an upstream failure, or answers 503 when
+// the manifest is not stored there: a 404 would tell the client that the image does not exist.
+// Harbor's own pushes, such as the SBOM of a cached image, need the 404 to go on.
+func serveLocalManifest(w http.ResponseWriter, r *http.Request, next http.Handler, art lib.ArtifactInfo, upstreamErr error) error {
+	if errors.IsNotFoundErr(upstreamErr) || errors.IsRateLimitError(upstreamErr) {
+		return upstreamErr
+	}
+	if err := upstreamManifestError(upstreamErr); errors.IsErr(err, errors.ServiceUnavailableCode) {
+		if _, localErr := artifact.Ctl.GetByReference(r.Context(), art.Repository, art.Reference, nil); errors.IsNotFoundErr(localErr) && !isProxySession(r.Context(), art.ProjectName) {
+			httpLib.SendError(w, err)
+			return nil
+		}
+	}
+	log.Warningf("Proxy to remote failed, fallback to local repo, error: %v", upstreamErr)
+	next.ServeHTTP(w, r)
+	return nil
+}
+
+// upstreamManifestError turns an unclassified upstream failure into a 503, so clients see a temporary
+// error. Answers with a meaning of their own, such as 401 and 403, are kept.
+func upstreamManifestError(err error) error {
+	if err == nil || errors.ErrCode(err) != errors.GeneralCode {
+		return err
+	}
+	return errors.ServiceUnavailableError(err)
 }
 
 func proxyManifestGet(ctx context.Context, w http.ResponseWriter, ctl proxy.Controller, p *proModels.Project, upstream string, art lib.ArtifactInfo, remote proxy.RemoteInterface) error {

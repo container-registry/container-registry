@@ -40,7 +40,10 @@ import (
 	regtesting "github.com/goharbor/harbor/src/testing/pkg/reg"
 )
 
-// The proxy controller is built once per process, so its empty local side has to exist before any test runs.
+// storedTag is the only reference the local side holds.
+const storedTag = "stored"
+
+// The proxy controller is built once per process, so its local side has to exist before any test runs.
 func init() {
 	local := httptest.NewServer(http.NotFoundHandler())
 	config.DefaultMgr().Set(context.Background(), common.CoreLocalURL, local.URL)
@@ -48,7 +51,13 @@ func init() {
 		panic("the test would talk to a foreign local registry: " + got)
 	}
 	artifacts := &artifacttesting.Controller{}
-	testingmock.OnAnything(artifacts, "GetByReference").Return(nil, liberrors.NotFoundError(nil))
+	testingmock.OnAnything(artifacts, "GetByReference").Return(
+		func(_ context.Context, _, reference string, _ *artifact.Option) (*artifact.Artifact, error) {
+			if reference == storedTag {
+				return &artifact.Artifact{}, nil
+			}
+			return nil, liberrors.NotFoundError(nil)
+		})
 	artifact.Ctl = artifacts
 }
 
