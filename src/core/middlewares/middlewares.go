@@ -62,6 +62,8 @@ var (
 		middleware.MethodAndPathSkipper(http.MethodPut, distribution.BlobUploadURLRegexp),
 		middleware.MethodAndPathSkipper(http.MethodPost, distribution.InitiateBlobUploadRegexp),
 		middleware.MethodAndPathSkipper(http.MethodPost, match("^/service/token")),
+		// the scan controller commits its records itself before it submits the jobs
+		middleware.MethodAndPathSkipper(http.MethodPost, match(`^/api/v2\.0/projects/[^/]+/repositories/.+/artifacts/[^/]+/scan$`)),
 		func(r *http.Request) bool { // skip tx for GET, HEAD and Options requests
 			m := r.Method
 			return m == http.MethodGet || m == http.MethodHead || m == http.MethodOptions

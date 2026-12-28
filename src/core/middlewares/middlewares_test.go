@@ -32,6 +32,8 @@ func Test_dbTxSkippers(t *testing.T) {
 		{"put blob upload", httptest.NewRequest(http.MethodPut, "/v2/library/photon/blobs/uploads/uuid-123?digest=sha256:aaa", nil), true},
 		{"put manifest", httptest.NewRequest(http.MethodPut, "/v2/library/photon/manifests/latest", nil), false},
 		{"post api", httptest.NewRequest(http.MethodPost, "/api/v2.0/projects", nil), false},
+		{"scan artifact", httptest.NewRequest(http.MethodPost, "/api/v2.0/projects/library/repositories/a%252Fb/artifacts/sha256:aaa/scan", nil), true},
+		{"stop scan", httptest.NewRequest(http.MethodPost, "/api/v2.0/projects/library/repositories/a%252Fb/artifacts/sha256:aaa/scan/stop", nil), false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

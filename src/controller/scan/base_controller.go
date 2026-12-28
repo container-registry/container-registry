@@ -254,6 +254,12 @@ func (bc *basicController) Scan(ctx context.Context, artifact *ar.Artifact, opti
 		return errors.Wrap(err, "scan controller: scan")
 	}
 
+	return bc.startScan(ctx, artifact, opts, "tx-start-scan")
+}
+
+// startScan commits the records of a scan before it submits the jobs, as a job may start at once.
+// ctx must not carry a transaction, or the commit waits for the caller.
+func (bc *basicController) startScan(ctx context.Context, artifact *ar.Artifact, opts *Options, txName string) error {
 	plan, err := bc.planScan(ctx, artifact, opts)
 	if err != nil {
 		if errors.Is(err, errScanSkipped) {
@@ -262,16 +268,16 @@ func (bc *basicController) Scan(ctx context.Context, artifact *ar.Artifact, opti
 		return err
 	}
 
-	pending, err := bc.dispatchScan(ctx, artifact, plan, opts)
-	if err != nil {
+	var pending *pendingScan
+	dispatch := func(txCtx context.Context) error {
+		pending, err = bc.dispatchScan(txCtx, artifact, plan, opts)
 		return err
 	}
-	orm.AfterCommit(ctx, func() {
-		if err := bc.submitScan(orm.ReuseContext(ctx), pending); err != nil {
-			log.G(ctx).Errorf("failed to submit the scan jobs: %v", err)
-		}
-	})
-	return nil
+	if err := orm.WithTransaction(dispatch)(orm.SetTransactionOpNameToContext(ctx, txName)); err != nil {
+		return err
+	}
+
+	return bc.submitScan(ctx, pending)
 }
 
 // planScan resolves the scanner and the artifacts to scan. It only reads. It
@@ -432,7 +438,7 @@ func (bc *basicController) dispatchScan(ctx context.Context, artifact *ar.Artifa
 	return pending, nil
 }
 
-// submitScan submits the jobs dispatchScan prepared. A job may start at once, so call it after the commit.
+// submitScan submits the jobs dispatchScan prepared; call it after the commit.
 func (bc *basicController) submitScan(ctx context.Context, pending *pendingScan) error {
 	for _, sub := range pending.submissions {
 		if err := bc.taskMgr.Submit(ctx, sub.taskID, sub.job); err != nil {
@@ -564,24 +570,7 @@ func (bc *basicController) scanOneForScanAll(artifact *ar.Artifact, executionID 
 		return errors.Wrap(err, "scan controller: scan all")
 	}
 
-	plan, err := bc.planScan(ctx, artifact, opts)
-	if err != nil {
-		if errors.Is(err, errScanSkipped) {
-			return nil
-		}
-		return err
-	}
-
-	var pending *pendingScan
-	dispatch := func(txCtx context.Context) error {
-		pending, err = bc.dispatchScan(txCtx, artifact, plan, opts)
-		return err
-	}
-	if err := orm.WithTransaction(dispatch)(orm.SetTransactionOpNameToContext(ctx, "tx-start-scanall")); err != nil {
-		return err
-	}
-
-	return bc.submitScan(ctx, pending)
+	return bc.startScan(ctx, artifact, opts, "tx-start-scanall")
 }
 
 func (bc *basicController) startScanAll(ctx context.Context, executionID int64) error {
