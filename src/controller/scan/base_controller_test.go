@@ -846,7 +846,7 @@ func (suite *ControllerTestSuite) TestScanSubmitsAfterTheTransaction() {
 		}).Once()
 		mock.OnAnything(suite.ar, "HasUnscannableLayer").Return(false, nil).Once()
 		mock.OnAnything(suite.accessoryMgr, "List").Return([]accessoryModel.Accessory{}, nil).Once()
-		mock.OnAnything(suite.scanHandler, "MakePlaceHolder").Return([]*scan.Report{{UUID: "rp-uuid-031", MimeType: v1.MimeTypeNativeReport}}, nil).Once()
+		mock.OnAnything(suite.scanHandler, "MakePlaceHolder").Return([]*scan.Report{{UUID: "rp-uuid-031", MimeType: v1.MimeTypeNativeReport, Status: "Success"}}, nil).Once()
 		mock.OnAnything(suite.scanHandler, "RequiredPermissions").Return([]*types.Policy{
 			{Resource: rbac.ResourceRepository, Action: rbac.ActionPull},
 			{Resource: rbac.ResourceRepository, Action: rbac.ActionScannerPull},
@@ -859,6 +859,13 @@ func (suite *ControllerTestSuite) TestScanSubmitsAfterTheTransaction() {
 			submitted = true
 			submitInTransaction = inTransaction(args.Get(0).(context.Context))
 		}).Once()
+		undone := false
+		if submitErr != nil {
+			suite.c.rc.(*robottesting.Controller).On("Delete", mock.Anything, int64(1)).Return(nil).Once()
+			suite.execMgr.On("Delete", mock.Anything, int64(31)).Return(nil).Run(func(args mock.Arguments) {
+				undone = inTransaction(args.Get(0).(context.Context))
+			}).Once()
+		}
 
 		err := suite.c.Scan(orm.NewContext(context.TODO(), &ormtesting.FakeOrmer{}), suite.artifact)
 
@@ -866,5 +873,6 @@ func (suite *ControllerTestSuite) TestScanSubmitsAfterTheTransaction() {
 		suite.True(recordInTransaction, "the task record must be written inside a transaction")
 		suite.Require().True(submitted, "the job must be submitted")
 		suite.False(submitInTransaction, "the job must be submitted after the transaction commits")
+		suite.Equal(submitErr != nil, undone, "a refused scan must be deleted inside a transaction")
 	}
 }
