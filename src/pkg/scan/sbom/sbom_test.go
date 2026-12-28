@@ -293,7 +293,7 @@ func TestRefusedJobKeepsTheOldSBOM(t *testing.T) {
 	swap[task.Manager](t, &task.Mgr, taskMgr)
 
 	mock.OnAnything(artifactCtl, "Walk").Return(nil).Run(func(args mock.Arguments) {
-		require.NoError(t, args.Get(2).(func(*artifact.Artifact) error)(img))
+		require.ErrorIs(t, args.Get(2).(func(*artifact.Artifact) error)(img), artifact.ErrSkip)
 	})
 	mock.OnAnything(artifactCtl, "HasUnscannableLayer").Return(false, nil)
 	mock.OnAnything(artifactCtl, "Get").Return(img, nil)
