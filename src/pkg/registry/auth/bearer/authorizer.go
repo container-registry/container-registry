@@ -20,6 +20,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/goharbor/harbor/src/common/utils"
 	"github.com/goharbor/harbor/src/lib"
@@ -29,6 +30,8 @@ import (
 
 const (
 	cacheCapacity = 100
+	// the token lifetime in seconds when the token service does not send one, as the token specification says
+	defaultExpiresIn = 60
 )
 
 // NewAuthorizer return a bearer token authorizer
@@ -148,6 +151,12 @@ func (a *authorizer) fetchToken(scopes []*scope) (*token, error) {
 	}
 	if len(token.Token) == 0 && len(token.AccessToken) > 0 {
 		token.Token = token.AccessToken
+	}
+	if token.ExpiresIn == 0 {
+		token.ExpiresIn = defaultExpiresIn
+	}
+	if len(token.IssuedAt) == 0 {
+		token.IssuedAt = time.Now().Format(time.RFC3339)
 	}
 	return token, nil
 }
