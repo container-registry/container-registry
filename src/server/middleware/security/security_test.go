@@ -28,11 +28,41 @@ import (
 	"github.com/goharbor/harbor/src/common/security"
 	"github.com/goharbor/harbor/src/common/utils/test"
 	"github.com/goharbor/harbor/src/lib/config"
+	"github.com/goharbor/harbor/src/lib/log"
+	"github.com/goharbor/harbor/src/lib/orm"
+	pkguser "github.com/goharbor/harbor/src/pkg/user"
 )
 
 func TestMain(m *testing.M) {
 	test.InitDatabaseFromEnv()
-	os.Exit(m.Run())
+	restore := setAdminPassword("Harbor12345")
+	code := m.Run()
+	restore()
+	os.Exit(code)
+}
+
+// setAdminPassword returns a func that restores the old password for the packages sharing the database.
+func setAdminPassword(password string) func() {
+	const adminID = 1
+	ctx := orm.Context()
+	o, err := orm.FromContext(ctx)
+	if err != nil {
+		log.Fatalf("failed to get the ormer: %v", err)
+	}
+	var hash, salt, version string
+	if err := o.Raw("SELECT password, salt, password_version FROM harbor_user WHERE user_id = ?", adminID).
+		QueryRow(&hash, &salt, &version); err != nil {
+		log.Fatalf("failed to read the admin password: %v", err)
+	}
+	if err := pkguser.Mgr.UpdatePassword(ctx, adminID, password); err != nil {
+		log.Fatalf("failed to set the admin password: %v", err)
+	}
+	return func() {
+		if _, err := o.Raw("UPDATE harbor_user SET password = ?, salt = ?, password_version = ? WHERE user_id = ?",
+			hash, salt, version, adminID).Exec(); err != nil {
+			log.Fatalf("failed to restore the admin password: %v", err)
+		}
+	}
 }
 
 func TestSecurity(t *testing.T) {

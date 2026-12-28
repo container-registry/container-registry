@@ -12,7 +12,7 @@ includes:
 vars:
   # Packages we still exclude from CI by default because they need external
   # services or a full Harbor stack we do not provision in unit-test jobs.
-  DEFAULT_DB_EXCLUDE: '/controller/ldap$|/core/auth/ldap$|/pkg/ldap$|/core/api$|/core/controllers$|/server/middleware/security$|/controller/systeminfo$|/common/utils/email$|/jobservice/runner$|/jobservice/logger/getter$|/jobservice/logger/backend$|/jobservice/logger/sweeper$|/controller/usergroup/test$|/pkg/exporter$|/pkg/scan/dao/scan$|/pkg/scan/postprocessors$|/pkg/systemartifact$'
+  DEFAULT_DB_EXCLUDE: '/controller/ldap$|/core/auth/ldap$|/pkg/ldap$|/core/api$|/core/controllers$|/controller/systeminfo$|/common/utils/email$|/jobservice/runner$|/jobservice/logger/getter$|/jobservice/logger/backend$|/jobservice/logger/sweeper$|/controller/usergroup/test$|/pkg/exporter$|/pkg/scan/dao/scan$|/pkg/scan/postprocessors$|/pkg/systemartifact$'
   # Packages excluded from the pure lane because they require Redis/Postgres
   # setup or have db-tagged tests that should only run in the DB lane.
   DEFAULT_PURE_EXCLUDE: '/controller/ldap$|/core/auth/ldap$|/pkg/ldap$|/core/controllers$|/server/middleware/security$|/controller/systeminfo$|/common/utils/email$|/jobservice/runner$|/jobservice/logger/getter$|/jobservice/logger/backend$|/jobservice/logger/sweeper$|/controller/usergroup/test$|/pkg/exporter$|/pkg/scan/dao/scan$|/pkg/systemartifact$|/core/session$|/jobservice/job/impl/gc$|/lib/cache/redis$|/pkg/jobmonitor$|/pkg/proxy/connection$|/pkg/scan/dao/scanner$|/pkg/scan/export$|/server/middleware/blob$'
@@ -124,8 +124,7 @@ tasks:
   #   - LDAP packages (/controller/ldap, /core/auth/ldap, /pkg/ldap): need LDAP
   #     server we don't provision
   #   - /core/api, /core/controllers: need full Harbor stack
-  #   - /server/middleware/security, /controller/systeminfo: need /etc/core/
-  #     cert files
+  #   - /controller/systeminfo: needs /etc/core/ cert files
   #   - /common/utils/email: reaches external SMTP (smtp.gmail.com) from tests
   #   - /jobservice/runner: Redis job tracker state ordering issues
   #   - /jobservice/logger/getter: DB state ordering when packages run in parallel
@@ -191,7 +190,7 @@ tasks:
             exit 1
           fi
           # shellcheck disable=SC2086
-          UTTEST=true go test {{.RACE_FLAGS | default ""}} -timeout=15m -tags db -p 1 -parallel 1 {{.COVER_FLAGS}} {{.TEST_FLAGS}} $pkgs
+          TOKEN_PRIVATE_KEY_PATH="{{.ROOT_DIR}}/tests/private_key.pem" UTTEST=true go test {{.RACE_FLAGS | default ""}} -timeout=15m -tags db -p 1 -parallel 1 {{.COVER_FLAGS}} {{.TEST_FLAGS}} $pkgs
 
   unit:
     desc: "Alias for pure unit tests"
