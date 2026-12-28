@@ -55,6 +55,7 @@ import (
 	proModels "github.com/goharbor/harbor/src/pkg/project/models"
 	"github.com/goharbor/harbor/src/pkg/proxy/connection"
 	"github.com/goharbor/harbor/src/pkg/reg/model"
+	pkgRegistry "github.com/goharbor/harbor/src/pkg/registry"
 	"github.com/goharbor/harbor/src/server/middleware"
 	securitymiddleware "github.com/goharbor/harbor/src/server/middleware/security"
 )
@@ -713,9 +714,20 @@ func getLocalReferrers(ctx context.Context, art lib.ArtifactInfo, artifactType s
 		if artifactType != "" && accArt.ArtifactType != artifactType {
 			continue
 		}
+		// accArt.Size includes the layers, the descriptor needs the size of the manifest alone
+		mani, _, err := pkgRegistry.Cli.PullManifest(art.Repository, accArt.Digest)
+		if err != nil {
+			log.Warningf("failed to pull manifest of local accessory %s: %v", accArt.Digest, err)
+			continue
+		}
+		_, payload, err := mani.Payload()
+		if err != nil {
+			log.Warningf("failed to read manifest of local accessory %s: %v", accArt.Digest, err)
+			continue
+		}
 		desc := ocispec.Descriptor{
 			MediaType:    accArt.ManifestMediaType,
-			Size:         accArt.Size,
+			Size:         int64(len(payload)),
 			Digest:       digest.Digest(accArt.Digest),
 			Annotations:  accArt.Annotations,
 			ArtifactType: accArt.ArtifactType,

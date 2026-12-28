@@ -25,6 +25,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/docker/distribution"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -42,9 +43,14 @@ import (
 	_ "github.com/goharbor/harbor/src/lib/cache/memory"
 	liberrors "github.com/goharbor/harbor/src/lib/errors"
 	"github.com/goharbor/harbor/src/lib/q"
+	"github.com/goharbor/harbor/src/pkg"
+	"github.com/goharbor/harbor/src/pkg/accessory"
+	accModel "github.com/goharbor/harbor/src/pkg/accessory/model"
+	"github.com/goharbor/harbor/src/pkg/artifact"
 	proModels "github.com/goharbor/harbor/src/pkg/project/models"
 	"github.com/goharbor/harbor/src/pkg/reg"
 	"github.com/goharbor/harbor/src/pkg/reg/model"
+	pkgRegistry "github.com/goharbor/harbor/src/pkg/registry"
 	pkgRobot "github.com/goharbor/harbor/src/pkg/robot/model"
 	projecttesting "github.com/goharbor/harbor/src/testing/controller/project"
 	proxytesting "github.com/goharbor/harbor/src/testing/controller/proxy"
@@ -52,7 +58,11 @@ import (
 	robotmock "github.com/goharbor/harbor/src/testing/controller/robot"
 	testingcache "github.com/goharbor/harbor/src/testing/lib/cache"
 	testingmock "github.com/goharbor/harbor/src/testing/mock"
+	accessorytesting "github.com/goharbor/harbor/src/testing/pkg/accessory"
+	accmodeltesting "github.com/goharbor/harbor/src/testing/pkg/accessory/model"
+	artifacttesting "github.com/goharbor/harbor/src/testing/pkg/artifact"
 	regtesting "github.com/goharbor/harbor/src/testing/pkg/reg"
+	pkgregistrytesting "github.com/goharbor/harbor/src/testing/pkg/registry"
 )
 
 func TestIsProxySession(t *testing.T) {
@@ -778,6 +788,44 @@ func (s *ProxyReferrerGetSuite) TestUpstreamNotFound() {
 
 	s.NoError(err)
 	s.Equal(http.StatusNotFound, w.Code)
+}
+
+// mockLocalReferrer registers one Harbor-owned referrer and returns the size of its manifest.
+func (s *ProxyReferrerGetSuite) mockLocalReferrer() int64 {
+	origAccMgr, origArtMgr, origCli := accessory.Mgr, pkg.ArtifactMgr, pkgRegistry.Cli
+	s.T().Cleanup(func() { accessory.Mgr, pkg.ArtifactMgr, pkgRegistry.Cli = origAccMgr, origArtMgr, origCli })
+	accMgr, artMgr, cli := &accessorytesting.Manager{}, &artifacttesting.Manager{}, &pkgregistrytesting.Client{}
+	accessory.Mgr, pkg.ArtifactMgr, pkgRegistry.Cli = accMgr, artMgr, cli
+
+	mani, desc, err := distribution.UnmarshalManifest(ocispec.MediaTypeImageManifest,
+		[]byte(`{"schemaVersion":2,"config":{"mediaType":"application/vnd.goharbor.harbor.sbom.v1","size":2,"digest":"sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"},"layers":[]}`))
+	s.Require().NoError(err)
+
+	acc := &accmodeltesting.Accessory{}
+	acc.On("GetData").Return(accModel.AccessoryData{Digest: desc.Digest.String()})
+	testingmock.OnAnything(accMgr, "List").Return([]accModel.Accessory{acc}, nil)
+	testingmock.OnAnything(artMgr, "GetByDigest").Return(&artifact.Artifact{
+		Digest:            desc.Digest.String(),
+		ManifestMediaType: ocispec.MediaTypeImageManifest,
+		ArtifactType:      "application/vnd.goharbor.harbor.sbom.v1",
+		Size:              350000,
+	}, nil)
+	cli.On("PullManifest", s.art.Repository, desc.Digest.String()).Return(mani, desc.Digest.String(), nil)
+	return desc.Size
+}
+
+func (s *ProxyReferrerGetSuite) TestLocalReferrerCarriesManifestSize() {
+	manifestSize := s.mockLocalReferrer()
+	testingmock.OnAnything(s.registryCtl, "Get").Return(&model.Registry{ID: 1, Status: model.Healthy}, nil)
+	testingmock.OnAnything(s.mockRemote, "ListReferrers").Return(&ocispec.Index{}, map[string][]string{}, nil)
+
+	w := httptest.NewRecorder()
+	s.Require().NoError(proxyReferrerGet(s.makeRequest(""), w, s.art, s.mockRemote, 1))
+
+	var gotIndex ocispec.Index
+	s.Require().NoError(json.Unmarshal(w.Body.Bytes(), &gotIndex))
+	s.Require().Len(gotIndex.Manifests, 1)
+	s.Equal(manifestSize, gotIndex.Manifests[0].Size)
 }
 
 func (s *ProxyReferrerGetSuite) TestUpstreamSuccessWritesResponse() {
