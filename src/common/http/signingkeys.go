@@ -15,30 +15,84 @@
 package http
 
 import (
+	"bytes"
 	"errors"
+	"fmt"
+	"io"
 	"strings"
 
-	"github.com/ProtonMail/go-crypto/openpgp"
+	"github.com/ProtonMail/go-crypto/openpgp/armor"
+	"github.com/ProtonMail/go-crypto/openpgp/packet"
+	openpgp "github.com/ProtonMail/go-crypto/openpgp/v2"
 )
+
+// MaxSigningKeysSize bounds the armored keys of one endpoint; the whole Debian archive keyring takes 76 KiB.
+const MaxSigningKeysSize = 256 << 10
+
+// OpenPGP packet tags of secret key material, RFC 9580 section 5.
+const (
+	tagSecretKey    = 5
+	tagSecretSubkey = 7
+)
+
+const armorBegin = "-----BEGIN PGP "
 
 // ValidateSigningKeys accepts empty input or one or more armored OpenPGP public keys.
 func ValidateSigningKeys(armored string) error {
-	if strings.TrimSpace(armored) == "" {
+	if len(armored) <= MaxSigningKeysSize && strings.TrimSpace(armored) == "" {
 		return nil
 	}
-	keys, err := openpgp.ReadArmoredKeyRing(strings.NewReader(armored))
-	if err != nil || len(keys) == 0 {
-		return errors.New("invalid signing keys: must be armored OpenPGP public keys")
+	_, err := ParseSigningKeys(armored)
+	return err
+}
+
+// ParseSigningKeys reads the public keys of every armored block in the input.
+func ParseSigningKeys(armored string) (openpgp.EntityList, error) {
+	if len(armored) > MaxSigningKeysSize {
+		return nil, fmt.Errorf("invalid signing keys: larger than %d bytes", MaxSigningKeysSize)
 	}
-	for _, k := range keys {
-		if k.PrivateKey != nil {
-			return errors.New("invalid signing keys: must not contain a private key")
+	var keys openpgp.EntityList
+	// text before the first block is ignored, as gpg does
+	for _, block := range strings.Split(armored, armorBegin)[1:] {
+		ring, err := parseKeyBlock(armorBegin + block)
+		if err != nil {
+			return nil, err
 		}
-		for _, sk := range k.Subkeys {
-			if sk.PrivateKey != nil {
-				return errors.New("invalid signing keys: must not contain a private key")
-			}
+		keys = append(keys, ring...)
+	}
+	if len(keys) == 0 {
+		return nil, errNotPublicKeys
+	}
+	return keys, nil
+}
+
+var errNotPublicKeys = errors.New("invalid signing keys: must be armored OpenPGP public keys")
+
+func parseKeyBlock(armored string) (openpgp.EntityList, error) {
+	block, err := armor.Decode(strings.NewReader(armored))
+	if err != nil {
+		return nil, errNotPublicKeys
+	}
+	raw, err := io.ReadAll(block.Body)
+	if err != nil {
+		return nil, errNotPublicKeys
+	}
+	// the key ring reader skips keys it cannot read, so secret material is looked for in the packets
+	for packets := packet.NewOpaqueReader(bytes.NewReader(raw)); ; {
+		p, err := packets.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, errNotPublicKeys
+		}
+		if p.Tag == tagSecretKey || p.Tag == tagSecretSubkey {
+			return nil, errors.New("invalid signing keys: must not contain a private key")
 		}
 	}
-	return nil
+	ring, err := openpgp.ReadKeyRing(bytes.NewReader(raw))
+	if err != nil || len(ring) == 0 || block.Type != openpgp.PublicKeyType {
+		return nil, errNotPublicKeys
+	}
+	return ring, nil
 }

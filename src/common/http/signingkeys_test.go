@@ -16,6 +16,7 @@ package http
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 
 	"github.com/ProtonMail/go-crypto/openpgp"
@@ -73,4 +74,22 @@ func TestValidateSigningKeys(t *testing.T) {
 	assert.Error(t, ValidateSigningKeys("not a key"))
 	assert.Error(t, ValidateSigningKeys(armoredKey(t, true)))
 	assert.Error(t, ValidateSigningKeys(publicPrimarySecretSubkey(t)))
+}
+
+func TestParseSigningKeysReadsEveryBlock(t *testing.T) {
+	one, two := armoredKey(t, false), armoredKey(t, false)
+	keys, err := ParseSigningKeys(one + "\n" + two)
+	require.NoError(t, err)
+	assert.Len(t, keys, 2)
+
+	_, err = ParseSigningKeys(one + "\n" + armoredKey(t, true))
+	assert.ErrorContains(t, err, "private key")
+	_, err = ParseSigningKeys(one + "\n" + publicPrimarySecretSubkey(t))
+	assert.ErrorContains(t, err, "private key")
+	_, err = ParseSigningKeys(one + "\n" + two[:len(two)/2])
+	assert.Error(t, err, "a cut-off second key must not be dropped silently")
+}
+
+func TestParseSigningKeysIsBounded(t *testing.T) {
+	assert.Error(t, ValidateSigningKeys(armoredKey(t, false)+strings.Repeat("\n", MaxSigningKeysSize)))
 }
