@@ -18,7 +18,6 @@ package repository
 
 import (
 	"context"
-	"fmt"
 	"testing"
 	"time"
 
@@ -76,22 +75,25 @@ func (s *deleteTestSuite) count(sql string, args ...any) (n int) {
 	return n
 }
 
-// waitForBlockedDelete returns once the delete of this repository waits for its row.
-// Query parameters are sent inline, so pg_stat_activity shows the repository id.
-func (s *deleteTestSuite) waitForBlockedDelete() error {
-	lock := fmt.Sprintf("^SELECT repository_id FROM repository WHERE repository_id = +%d +FOR UPDATE$", s.repositoryID)
+// waitForBlockedDelete returns the database session of the delete once it waits for the
+// repository row. The pattern is the statement of WithDeleteLock with any parameter.
+func (s *deleteTestSuite) waitForBlockedDelete() (int, error) {
+	var pid int
 	if !s.Eventually(func() bool {
-		return s.count(`SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()
-			AND wait_event_type = 'Lock' AND query ~ ?`, lock) > 0
+		pid = s.count(`SELECT COALESCE((SELECT pid FROM pg_stat_activity WHERE datname = current_database()
+			AND wait_event_type = 'Lock'
+			AND query LIKE 'SELECT repository_id FROM repository WHERE repository_id = %FOR UPDATE' LIMIT 1), 0)`)
+		return pid != 0
 	}, 10*time.Second, 10*time.Millisecond) {
-		return errors.New("the delete did not wait for the repository row")
+		return 0, errors.New("the delete did not wait for the repository row")
 	}
-	return nil
+	return pid, nil
 }
 
 // The push has stored its artifact and bumped the repository, which holds the row until it commits.
 func (s *deleteTestSuite) TestAnArtifactPushedDuringTheDeleteIsDeletedToo() {
 	deleted := make(chan error, 1)
+	var deletePID int
 	s.Require().NoError(orm.WithTransaction(func(ctx context.Context) error {
 		if err := s.store(ctx, "2.0"); err != nil {
 			return err
@@ -100,14 +102,16 @@ func (s *deleteTestSuite) TestAnArtifactPushedDuringTheDeleteIsDeletedToo() {
 			return err
 		}
 		go func() { deleted <- Ctl.Delete(s.Context(), s.repositoryID) }()
-		return s.waitForBlockedDelete()
+		var err error
+		deletePID, err = s.waitForBlockedDelete()
+		return err
 	})(s.Context()))
 	select {
 	case err := <-deleted:
 		s.Require().NoError(err)
 	case <-time.After(30 * time.Second):
 		// end the stuck delete, its locks would block the teardown
-		s.ExecSQL("SELECT pg_terminate_backend(pid) FROM pg_locks WHERE relation = 'repository'::regclass AND pid <> pg_backend_pid()")
+		s.ExecSQL("SELECT pg_terminate_backend(?)", deletePID)
 		s.Require().Fail("the delete did not return within 30s of the push commit")
 	}
 
