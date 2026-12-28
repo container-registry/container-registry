@@ -16,6 +16,23 @@
     font-size: 14px !important;
 }
 
+/* Each column scrolls alone, so a click low in the list keeps the commands in view. */
+.modal-body > .clr-row > * {
+    max-height: 60vh;
+    overflow: hidden auto;
+}
+
+/* Clarity cuts the dialog body to 55vh here. */
+@media screen and (max-width: 768px) {
+    .modal-body > .clr-row > * {
+        max-height: 50vh;
+    }
+}
+
+.clr-vertical-nav {
+    max-width: 100%;
+}
+
 .hide{
     display:none;
 }
