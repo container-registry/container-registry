@@ -259,7 +259,6 @@ func (bc *basicController) Scan(ctx context.Context, artifact *ar.Artifact, opti
 
 // startScan commits the records of a scan before it submits the jobs, as a job may start at once.
 // ctx must not carry a transaction, or the commit waits for the caller.
-// An SBOM is submitted before the commit: the dispatch deletes the old one, and a refused job must bring it back.
 func (bc *basicController) startScan(ctx context.Context, artifact *ar.Artifact, opts *Options, txName string) error {
 	plan, err := bc.planScan(ctx, artifact, opts)
 	if err != nil {
@@ -269,16 +268,12 @@ func (bc *basicController) startScan(ctx context.Context, artifact *ar.Artifact,
 		return err
 	}
 
-	isSBOM := opts.GetScanType() == v1.ScanTypeSbom
 	var pending *pendingScan
 	dispatch := func(txCtx context.Context) error {
 		pending, err = bc.dispatchScan(txCtx, artifact, plan, opts)
-		if err != nil || !isSBOM {
-			return err
-		}
-		return bc.submitScan(txCtx, pending)
+		return err
 	}
-	if err := orm.WithTransaction(dispatch)(orm.SetTransactionOpNameToContext(ctx, txName)); err != nil || isSBOM {
+	if err := orm.WithTransaction(dispatch)(orm.SetTransactionOpNameToContext(ctx, txName)); err != nil {
 		return err
 	}
 
@@ -304,7 +299,7 @@ func (bc *basicController) undoScan(ctx context.Context, pending *pendingScan) {
 			// a scan started meanwhile may use the row
 			tasks, err := bc.taskMgr.ListScanTasksByReportUUID(ctx, uuid)
 			if err == nil && len(tasks) == 0 {
-				err = bc.manager.Delete(ctx, uuid)
+				err = pending.deleteReport(ctx, uuid)
 			}
 			if err != nil {
 				return err
@@ -357,9 +352,10 @@ func (bc *basicController) planScan(ctx context.Context, artifact *ar.Artifact, 
 
 // scanSubmission is a scan job with a task record but not yet submitted to jobservice.
 type scanSubmission struct {
-	taskID  int64
-	robotID int64
-	job     *task.Job
+	taskID    int64
+	robotID   int64
+	job       *task.Job
+	deleteOld func(ctx context.Context) error // nil if the job updates the old result in place
 }
 
 // pendingScan is what dispatchScan leaves for submitScan.
@@ -370,6 +366,8 @@ type pendingScan struct {
 	failed      int
 	executionID int64    // 0 if the caller owns the execution
 	newReports  []string // report rows created by this scan
+
+	deleteReport func(ctx context.Context, uuid string) error
 }
 
 // dispatchScan creates the report placeholders and task records: the only half to run in a transaction.
@@ -421,7 +419,11 @@ func (bc *basicController) dispatchScan(ctx context.Context, artifact *ar.Artifa
 		return nil, errs[0]
 	}
 
-	pending := &pendingScan{artifact: artifact, launches: len(launchScanJobParams)}
+	pending := &pendingScan{artifact: artifact, launches: len(launchScanJobParams), deleteReport: bc.manager.Delete}
+	replacer, replaces := handler.(sca.Replacer)
+	if replaces {
+		pending.deleteReport = replacer.DeletePlaceHolder
+	}
 	if opts.ExecutionID == 0 {
 		extraAttrs := map[string]any{
 			artfiactKey: map[string]any{
@@ -473,6 +475,11 @@ func (bc *basicController) dispatchScan(ctx context.Context, artifact *ar.Artifa
 			pending.failed++
 			continue
 		}
+		if replaces {
+			if sub.deleteOld, err = replacer.OldResult(ctx, launchScanJobParam.Artifact, launchScanJobParam.Reports); err != nil {
+				return nil, err
+			}
+		}
 		pending.submissions = append(pending.submissions, sub)
 	}
 
@@ -484,12 +491,20 @@ func (bc *basicController) dispatchScan(ctx context.Context, artifact *ar.Artifa
 	return pending, nil
 }
 
-// submitScan submits the jobs dispatchScan prepared; startScan decides when.
+// submitScan submits the jobs dispatchScan prepared, and deletes the old result of each artifact whose job is taken.
 func (bc *basicController) submitScan(ctx context.Context, pending *pendingScan) error {
 	for _, sub := range pending.submissions {
 		if err := bc.taskMgr.Submit(ctx, sub.taskID, sub.job); err != nil {
 			log.G(ctx).Warningf("scan artifact %s@%s failed, error: %v", pending.artifact.RepositoryName, pending.artifact.Digest, err)
 			pending.failed++
+			continue
+		}
+		if sub.deleteOld == nil {
+			continue
+		}
+		// the job runs already, so a failure is no error for the caller; the next scan deletes what is left
+		if err := orm.WithTransaction(sub.deleteOld)(orm.SetTransactionOpNameToContext(context.WithoutCancel(ctx), "tx-delete-old-result")); err != nil {
+			log.G(ctx).Errorf("failed to delete the old scan result, task %d: %v", sub.taskID, err)
 		}
 	}
 

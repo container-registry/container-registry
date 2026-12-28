@@ -80,7 +80,7 @@ func (sm *sweepManager) getCandidateMaxStartTime(ctx context.Context, vendorType
 		PageSize:   1,
 		PageNumber: retainCnt,
 	}
-	if vendorType == job.ImageScanJobVendorType {
+	if vendorType == job.ImageScanJobVendorType || vendorType == job.SBOMJobVendorType {
 		// an open scan may still be refused and undone, the last finished one must stay until then
 		query.Keywords["Status"] = q.NewOrList([]any{job.ErrorStatus.String(), job.SuccessStatus.String(), job.StoppedStatus.String()})
 	}

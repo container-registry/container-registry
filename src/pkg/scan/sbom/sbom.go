@@ -30,6 +30,7 @@ import (
 	"github.com/goharbor/harbor/src/lib/errors"
 	"github.com/goharbor/harbor/src/lib/log"
 	"github.com/goharbor/harbor/src/lib/orm"
+	"github.com/goharbor/harbor/src/lib/q"
 	accessoryModel "github.com/goharbor/harbor/src/pkg/accessory/model"
 	"github.com/goharbor/harbor/src/pkg/permission/types"
 	"github.com/goharbor/harbor/src/pkg/robot/model"
@@ -186,11 +187,34 @@ func (h *scanHandler) MakePlaceHolder(ctx context.Context, art *artifact.Artifac
 	if len(mimeTypes) == 0 {
 		return nil, errors.New("no mime types to make report placeholders")
 	}
-	if err := h.delete(ctx, art, mimeTypes[0], r); err != nil {
+	// On the caller's connection: MakePlaceHolder runs inside the scan transaction, where an
+	// ORM of its own would need a second pool connection (#856).
+	oldReports, err := mgr.GetBy(ctx, art.ID, r.UUID, mimeTypes[0], sbomMediaTypeSpdx)
+	if err != nil {
 		return nil, err
+	}
+	existing := make(map[string]string, len(oldReports))
+	for _, rpt := range oldReports {
+		// changes nothing, but locks the row: a second request waits here and then sees the task of the first
+		if err := mgr.Update(ctx, rpt, "MimeType"); err != nil {
+			return nil, err
+		}
+		if !h.TaskMgrFunc().IsTaskFinished(ctx, rpt.UUID) {
+			return nil, errors.ConflictError(nil).WithMessage("a previous sbom generate process is running")
+		}
+		existing[rpt.MimeType] = rpt.UUID
 	}
 	var reports []*scanModel.Report
 	for _, mt := range mimeTypes {
+		if reportUUID, ok := existing[mt]; ok {
+			reports = append(reports, &scanModel.Report{
+				RegistrationUUID: r.UUID,
+				MimeType:         mt,
+				UUID:             reportUUID,
+				Status:           job.SuccessStatus.String(), // empty for a new row
+			})
+			continue
+		}
 		report := &sbom.Report{
 			ArtifactID:       art.ID,
 			RegistrationUUID: r.UUID,
@@ -220,57 +244,45 @@ func (h *scanHandler) MakePlaceHolder(ctx context.Context, art *artifact.Artifac
 	return reports, nil
 }
 
-// delete deletes the sbom report and accessory
-func (h *scanHandler) delete(ctx context.Context, art *artifact.Artifact, mimeTypes string, r *scanner.Registration) error {
-	mgr := h.SBOMMgrFunc()
-	// On the caller's connection: delete runs inside the scan transaction, where an
-	// ORM of its own would need a second pool connection (#856).
-	sbomReports, err := mgr.GetBy(ctx, art.ID, r.UUID, mimeTypes, sbomMediaTypeSpdx)
+// OldResult returns the function that deletes the SBOM the artifact has now. A new one stored before the call is kept.
+func (h *scanHandler) OldResult(ctx context.Context, art *artifact.Artifact, rps []*scanModel.Report) (func(ctx context.Context) error, error) {
+	mgr, artifactCtl := h.SBOMMgrFunc(), h.ArtifactControllerFunc()
+	var oldReports []*sbom.Report
+	for _, rp := range rps {
+		reports, err := mgr.List(ctx, q.New(q.KeyWords{"uuid": rp.UUID}))
+		if err != nil {
+			return nil, err
+		}
+		oldReports = append(oldReports, reports...)
+	}
+	subject, err := artifactCtl.Get(ctx, art.ID, &artifact.Option{WithAccessory: true})
 	if err != nil {
-		return err
+		return nil, err
 	}
-	// check if any report has running task associate with it
-	taskMgr := h.TaskMgrFunc()
-	for _, rpt := range sbomReports {
-		if !taskMgr.IsTaskFinished(ctx, rpt.UUID) {
-			return errors.ConflictError(nil).WithMessage("a previous sbom generate process is running")
-		}
-	}
-
-	for _, rpt := range sbomReports {
-		if rpt.MimeType != v1.MimeTypeSBOMReport {
-			continue
-		}
-		if err := mgr.Delete(ctx, rpt.UUID); err != nil {
-			return err
-		}
-	}
-	if err := h.deleteSBOMAccessory(ctx, art.ID); err != nil {
-		return err
-	}
-	return nil
-}
-
-// deleteSBOMAccessory check if current report has sbom accessory info, if there is, delete it
-func (h *scanHandler) deleteSBOMAccessory(ctx context.Context, artID int64) error {
-	artifactCtl := h.ArtifactControllerFunc()
-	art, err := artifactCtl.Get(ctx, artID, &artifact.Option{
-		WithAccessory: true,
-	})
-	if err != nil {
-		return err
-	}
-	if art == nil {
-		return nil
-	}
-	for _, acc := range art.Accessories {
+	var oldArtifacts []int64
+	for _, acc := range subject.Accessories {
 		if acc.GetData().Type == accessoryModel.TypeHarborSBOM {
-			if err := artifactCtl.Delete(ctx, acc.GetData().ArtifactID); err != nil {
+			oldArtifacts = append(oldArtifacts, acc.GetData().ArtifactID)
+		}
+	}
+	return func(ctx context.Context) error {
+		for _, rpt := range oldReports {
+			if err := mgr.ClearReportData(ctx, rpt.UUID, rpt.ReportSummary); err != nil {
 				return err
 			}
 		}
-	}
-	return nil
+		for _, id := range oldArtifacts {
+			if err := artifactCtl.Delete(ctx, id); err != nil && !errors.IsNotFoundErr(err) {
+				return err
+			}
+		}
+		return nil
+	}, nil
+}
+
+// DeletePlaceHolder deletes the report place holder by UUID
+func (h *scanHandler) DeletePlaceHolder(ctx context.Context, uuid string) error {
+	return h.SBOMMgrFunc().Delete(ctx, uuid)
 }
 
 func (h *scanHandler) GetPlaceHolder(ctx context.Context, artRepo string, artDigest, scannerUUID string, mimeType string) (rp *scanModel.Report, err error) {

@@ -143,7 +143,7 @@ func (suite *sweepManagerTestSuite) TestListCandidatesKeepsTheLastFinishedScan()
 		suite.Require().NoError(err)
 		return id
 	}
-	for vendorType, keepsFinished := range map[string]bool{job.ImageScanJobVendorType: true, job.WebhookJobVendorType: false} {
+	for vendorType, keepsFinished := range map[string]bool{job.ImageScanJobVendorType: true, job.SBOMJobVendorType: true, job.WebhookJobVendorType: false} {
 		older := create(vendorType, job.SuccessStatus, 3*time.Hour)
 		defer execDAO.Delete(ctx, older)
 		good := create(vendorType, job.SuccessStatus, 2*time.Hour)
