@@ -24,6 +24,7 @@ import (
 	"github.com/docker/distribution/manifest/schema2"
 	"github.com/stretchr/testify/suite"
 
+	"github.com/goharbor/harbor/src/lib/orm"
 	"github.com/goharbor/harbor/src/lib/q"
 	"github.com/goharbor/harbor/src/pkg/blob/models"
 	htesting "github.com/goharbor/harbor/src/testing"
@@ -192,6 +193,47 @@ func (suite *ManagerTestSuite) TestCleanupAssociationsForProject() {
 				suite.False(associated)
 			}
 		}
+	})
+}
+
+// The cleanup for a deleted image runs while a push stores another image with the same layer.
+func (suite *ManagerTestSuite) TestCleanupAssociationsForProjectDuringPush() {
+	suite.WithProject(func(projectID int64, _ string) {
+		ctx := suite.Context()
+		layer, manifest := suite.DigestString(), suite.DigestString()
+		blobID, err := Mgr.Create(ctx, layer, "media type", 100)
+		suite.Require().NoError(err)
+		_, err = Mgr.AssociateWithProject(ctx, blobID, projectID)
+		suite.Require().NoError(err)
+		defer suite.ExecSQL(`DELETE FROM artifact WHERE project_id = ?`, projectID)
+
+		cleaned := make(chan error, 1)
+		suite.Require().NoError(orm.WithTransaction(func(push context.Context) error {
+			o, err := orm.FromContext(push)
+			suite.Require().NoError(err)
+			_, err = o.Raw(`INSERT INTO artifact ("type", media_type, manifest_media_type, digest, project_id, repository_id, repository_name, artifact_type) VALUES ('image', 'media_type', 'manifest_media_type', ?, ?, 10, 'library/hello-world', 'artifact_type')`, manifest, projectID).Exec()
+			suite.Require().NoError(err)
+			_, err = Mgr.AssociateWithProject(push, blobID, projectID)
+			suite.Require().NoError(err)
+			_, err = Mgr.AssociateWithArtifact(push, layer, manifest)
+			suite.Require().NoError(err)
+
+			go func() {
+				cleaned <- Mgr.CleanupAssociationsForProject(suite.Context(), projectID, []*Blob{{ID: blobID, Digest: layer}})
+			}()
+			suite.Require().Eventually(func() bool {
+				var waiting int
+				o, err := orm.FromContext(ctx)
+				return err == nil && o.Raw(`SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()
+					AND wait_event_type = 'Lock' AND query LIKE '%project_blob%'`).QueryRow(&waiting) == nil && waiting > 0
+			}, 10*time.Second, 5*time.Millisecond, "the cleanup waits for the push")
+			return nil
+		})(ctx))
+		suite.Require().NoError(<-cleaned)
+
+		associated, err := suite.isAssociatedWithProject(ctx, layer, projectID)
+		suite.NoError(err)
+		suite.True(associated, "the stored image lost its layer")
 	})
 }
 
