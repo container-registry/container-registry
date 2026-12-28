@@ -93,6 +93,44 @@ describe('role-util', () => {
             ]);
         });
 
+        it('lists shipped roles from most to fewest rights, then custom roles by name', () => {
+            const builtin = (id: number, name: string): Role => ({
+                id,
+                name,
+                is_builtin: true,
+            });
+            const custom = (id: number, name: string): Role => ({
+                id,
+                name,
+                is_builtin: false,
+            });
+            const service = {
+                ListRoleResponse() {
+                    return of(
+                        new HttpResponse<Array<Role>>({
+                            headers: new HttpHeaders({ 'x-total-count': '9' }),
+                            body: [
+                                builtin(1, 'projectAdmin'),
+                                builtin(2, 'renamed developer'),
+                                builtin(3, 'guest'),
+                                builtin(4, 'maintainer'),
+                                builtin(5, 'limitedGuest'),
+                                custom(6, 'team 10'),
+                                custom(7, 'Auditor'),
+                                custom(8, 'team 2'),
+                                custom(9, 'builder'),
+                            ],
+                        })
+                    );
+                },
+            };
+            let roles: Role[];
+            getAllRoles(service as unknown as RoleService).subscribe(
+                res => (roles = res)
+            );
+            expect(roles.map(r => r.id)).toEqual([1, 4, 2, 3, 5, 7, 9, 8, 6]);
+        });
+
         it('treats a missing total count as a single page', () => {
             const service = {
                 ListRoleResponse() {
