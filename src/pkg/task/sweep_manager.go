@@ -80,6 +80,10 @@ func (sm *sweepManager) getCandidateMaxStartTime(ctx context.Context, vendorType
 		PageSize:   1,
 		PageNumber: retainCnt,
 	}
+	if vendorType == job.ImageScanJobVendorType {
+		// an open scan may still be refused and undone, the last finished one must stay until then
+		query.Keywords["Status"] = q.NewOrList([]any{job.ErrorStatus.String(), job.SuccessStatus.String(), job.StoppedStatus.String()})
+	}
 	executions, err := sm.execDAO.List(ctx, query)
 	if err != nil {
 		return nil, err
