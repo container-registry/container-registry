@@ -838,7 +838,7 @@ func (suite *ControllerTestSuite) TestScanAllSubmitsAfterTheTransaction() {
 // TestScanSubmitsAfterTheTransaction covers the order of a scan and the error when jobservice takes no job.
 func (suite *ControllerTestSuite) TestScanSubmitsAfterTheTransaction() {
 	for _, submitErr := range []error{nil, fmt.Errorf("jobservice is down")} {
-		var recordInTransaction, submitInTransaction bool
+		var recordInTransaction, submitted, submitInTransaction bool
 
 		mock.OnAnything(suite.ar, "Walk").Return(nil).Run(func(args mock.Arguments) {
 			walkFn := args.Get(2).(func(*artifact.Artifact) error)
@@ -856,6 +856,7 @@ func (suite *ControllerTestSuite) TestScanSubmitsAfterTheTransaction() {
 			recordInTransaction = inTransaction(args.Get(0).(context.Context))
 		}).Once()
 		suite.taskMgr.On("Submit", mock.Anything, int64(31), mock.Anything).Return(submitErr).Run(func(args mock.Arguments) {
+			submitted = true
 			submitInTransaction = inTransaction(args.Get(0).(context.Context))
 		}).Once()
 
@@ -863,7 +864,7 @@ func (suite *ControllerTestSuite) TestScanSubmitsAfterTheTransaction() {
 
 		suite.Equal(submitErr != nil, err != nil, "the caller must learn that no job was submitted")
 		suite.True(recordInTransaction, "the task record must be written inside a transaction")
+		suite.Require().True(submitted, "the job must be submitted")
 		suite.False(submitInTransaction, "the job must be submitted after the transaction commits")
 	}
-	suite.taskMgr.AssertNumberOfCalls(suite.T(), "Submit", 2)
 }
