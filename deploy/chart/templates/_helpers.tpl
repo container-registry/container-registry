@@ -357,6 +357,23 @@ Expects a dict: "root" ($), "len" (int), "hint" (the values to set).
 {{- end -}}
 
 {{/*
+"harbor.secretData" renders a component's secretData define (colocated with
+the Secret template) once per release render and caches it on the root
+context, so the Secret and the pod checksum share the same generated values.
+Usage: {{ include "harbor.secretData" (dict "root" . "component" "registry") }}
+*/}}
+{{- define "harbor.secretData" -}}
+{{- if not (hasKey .root "harborSecretData") }}
+{{- $_ := set .root "harborSecretData" dict }}
+{{- end }}
+{{- $cache := .root.harborSecretData }}
+{{- if not (hasKey $cache .component) }}
+{{- $_ := set $cache .component (include (printf "harbor.%s.secretData" .component) .root) }}
+{{- end }}
+{{- index $cache .component }}
+{{- end -}}
+
+{{/*
 =============================================================================
 Image helpers
 =============================================================================

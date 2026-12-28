@@ -727,11 +727,18 @@ Notes:
   pinned values twice and requires byte-identical output.
 - Rotating a pinned Secret does **not** restart pods — trigger a rollout
   (`kubectl rollout restart`) or run [Reloader](https://github.com/stakater/Reloader).
-- Even outside GitOps: without pinning, the registry htpasswd is
-  re-hashed (random bcrypt salt) on every `helm upgrade`, rolling the
-  registry each time. Pin `registry.credentials.htpasswdString` or
-  `registry.credentials.existingSecret` to stop that. The token-signing
-  CA is generated once and reused from the cluster on upgrades.
+- Outside GitOps, `helm upgrade` reuses the token-signing CA and the generated
+  registry htpasswd line from the cluster. The chart generates the line again,
+  and the registry restarts, when `registry.credentials.username` or
+  `registry.credentials.password` changes.
+  The first upgrade from a chart version without this reuse restarts the
+  registry once, even though the line stays the same.
+- The chart does not change an htpasswd line that you set yourself. With
+  `registry.credentials.htpasswdString`, update the string together with
+  `registry.credentials.password`. With `registry.credentials.existingSecret`,
+  update `REGISTRY_HTPASSWD` and `REGISTRY_CREDENTIAL_PASSWORD` in that Secret
+  together. In both cases the username in the line must match
+  `registry.credentials.username`.
 
 ## Uninstalling the Chart
 
