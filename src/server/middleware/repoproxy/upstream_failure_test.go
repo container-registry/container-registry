@@ -15,8 +15,11 @@
 package repoproxy
 
 import (
+	"bytes"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -25,6 +28,7 @@ import (
 	"github.com/goharbor/harbor/src/controller/project"
 	registryCtl "github.com/goharbor/harbor/src/controller/registry"
 	"github.com/goharbor/harbor/src/lib"
+	"github.com/goharbor/harbor/src/lib/log"
 	proModels "github.com/goharbor/harbor/src/pkg/project/models"
 	"github.com/goharbor/harbor/src/pkg/reg"
 	_ "github.com/goharbor/harbor/src/pkg/reg/adapter/native"
@@ -38,13 +42,35 @@ import (
 // cachedBlob is the one blob the local registry of TestMain has.
 const cachedBlob = "sha256:cached"
 
+// refused is the answer to the client when the upstream refuses the login.
+const refused = `{"errors":[{"code":"SERVICE_UNAVAILABLE","message":"the login to the upstream registry was refused"}]}` + "\n"
+
 func TestBlobGetUpstreamFailure(t *testing.T) {
 	const uncached = "sha256:uncached"
 	answer := func(status int) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			if strings.Contains(r.URL.Path, "/blobs/") {
 				w.WriteHeader(status)
+				_, _ = io.WriteString(w, "upstream detail")
 			}
+		}
+	}
+	tokenService := func(status int) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/token" {
+				w.WriteHeader(status)
+				_, _ = io.WriteString(w, "upstream detail")
+				return
+			}
+			w.Header().Set("Www-Authenticate", `Bearer realm="http://`+r.Host+`/token",service="upstream"`)
+			w.WriteHeader(http.StatusUnauthorized)
+		}
+	}
+	storage := httptest.NewServer(answer(http.StatusForbidden))
+	defer storage.Close()
+	redirect := func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/blobs/") {
+			http.Redirect(w, r, storage.URL+"/blobs/signed", http.StatusTemporaryRedirect)
 		}
 	}
 	reset := func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }
@@ -71,9 +97,12 @@ func TestBlobGetUpstreamFailure(t *testing.T) {
 		{"upstream marked unhealthy", uncached, model.Unhealthy, reset, http.StatusServiceUnavailable, false},
 		{"cached blob, upstream marked unhealthy", cachedBlob, model.Unhealthy, reset, http.StatusOK, true},
 		{"upstream has no such blob", uncached, model.Healthy, answer(http.StatusNotFound), http.StatusNotFound, false},
-		{"upstream wants a login", uncached, model.Healthy, answer(http.StatusUnauthorized), http.StatusUnauthorized, false},
+		{"upstream wants a login, 401", uncached, model.Healthy, answer(http.StatusUnauthorized), http.StatusServiceUnavailable, false},
+		{"upstream refuses access, 403", uncached, model.Healthy, answer(http.StatusForbidden), http.StatusServiceUnavailable, false},
+		{"token service refuses the login, 401", uncached, model.Healthy, tokenService(http.StatusUnauthorized), http.StatusServiceUnavailable, false},
+		{"token service refuses access, 403", uncached, model.Healthy, tokenService(http.StatusForbidden), http.StatusServiceUnavailable, false},
+		{"storage behind the upstream answers 403", uncached, model.Healthy, redirect, http.StatusForbidden, false},
 		{"upstream limits requests", uncached, model.Healthy, answer(http.StatusTooManyRequests), http.StatusTooManyRequests, false},
-		{"upstream refuses access", uncached, model.Healthy, answer(http.StatusForbidden), http.StatusForbidden, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -99,11 +128,19 @@ func TestBlobGetUpstreamFailure(t *testing.T) {
 			})
 			art := lib.ArtifactInfo{ProjectName: "proxy", Repository: "proxy/library/app", Digest: tc.digest}
 			req := httptest.NewRequest(http.MethodGet, "/v2/proxy/library/app/blobs/"+tc.digest, nil)
+			var logs bytes.Buffer
+			log.DefaultLogger().SetOutput(&logs)
+			defer log.DefaultLogger().SetOutput(os.Stdout)
 			rec := httptest.NewRecorder()
 			BlobGetMiddleware()(next).ServeHTTP(rec, req.WithContext(lib.WithArtifactInfo(req.Context(), art)))
 
 			assert.Equal(t, tc.status, rec.Code)
 			assert.Equal(t, tc.local, served, "served from the local registry")
+			if _, upstreamStatus, ok := strings.Cut(tc.name, ", 40"); ok {
+				assert.Equal(t, refused, rec.Body.String())
+				assert.Equal(t, 1, strings.Count(logs.String(), "[WARNING]"), logs.String())
+				assert.Contains(t, logs.String(), "the upstream refused the blob proxy/library/app@"+uncached+": http status code: 40"+upstreamStatus)
+			}
 		})
 	}
 }

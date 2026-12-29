@@ -86,7 +86,13 @@ var tooManyRequestsError = errors.New("too many requests to upstream registry").
 // BlobGetMiddleware handle get or head blob request
 func BlobGetMiddleware() func(http.Handler) http.Handler {
 	return middleware.New(func(w http.ResponseWriter, r *http.Request, next http.Handler) {
-		if err := handleBlob(w, r, next); err != nil {
+		err := handleBlob(w, r, next)
+		var refused refusedError
+		switch {
+		case errors.As(err, &refused):
+			art := lib.GetArtifactInfo(r.Context())
+			sendUpstreamRefused(w, fmt.Sprintf("blob %s@%s", art.Repository, art.Digest), refused.error)
+		case err != nil:
 			httpLib.SendError(w, err)
 		}
 	})
@@ -206,9 +212,35 @@ func proxyBlobHead(ctx context.Context, w http.ResponseWriter, p *proModels.Proj
 	return nil
 }
 
+// refusedError is an upstream 401 or 403 that must not reach the client
+type refusedError struct{ error }
+
+// upstreamRefused reports whether the upstream or its token service answered 401 or 403
+func upstreamRefused(err error) bool {
+	return errors.IsErr(err, errors.UnAuthorizedCode) || errors.IsErr(err, errors.ForbiddenCode)
+}
+
+// sendUpstreamRefused answers 503, as after a 401 clients log in to Harbor again. SendError would hide the message.
+func sendUpstreamRefused(w http.ResponseWriter, what string, upstreamErr error) {
+	log.Warningf("the upstream refused the %s: %v", what, upstreamErr)
+	w.Header().Set(contentType, "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusServiceUnavailable)
+	fmt.Fprintln(w, errors.NewErrs(errors.New("the login to the upstream registry was refused").
+		WithCode(errors.ServiceUnavailableCode)))
+}
+
+// storageRefused reports whether a 403 came from a storage link the upstream redirected to, which says nothing about the login
+func storageRefused(err error) bool {
+	var answer *errors.Error
+	return errors.As(err, &answer) && answer.UpstreamRedirected && answer.Code == errors.ForbiddenCode
+}
+
 // upstreamBlobError turns an unclassified upstream failure into a 503, so clients see a temporary
-// error. Answers with a meaning of their own, such as 401, 404 and 429, are kept.
+// error, and marks a refused login. Answers with a meaning of their own, such as 404 and 429, are kept.
 func upstreamBlobError(err error) error {
+	if upstreamRefused(err) && !storageRefused(err) {
+		return refusedError{err}
+	}
 	if err == nil || errors.ErrCode(err) != errors.GeneralCode {
 		return err
 	}
@@ -729,7 +761,7 @@ func serveReferrersWithoutUpstream(w http.ResponseWriter, r *http.Request, next 
 	ctx := r.Context()
 	unavailable := referrersUnavailable(upstreamErr)
 	// sent as 503: after a 401 clients log in to Harbor again, after a 404 they take the image as unsigned
-	refused := errors.IsErr(upstreamErr, errors.UnAuthorizedCode) || errors.IsErr(upstreamErr, errors.ForbiddenCode)
+	refused := upstreamRefused(upstreamErr)
 	if (unavailable || refused || errors.IsRateLimitError(upstreamErr)) && !isProxySession(ctx, art.ProjectName) {
 		if (unavailable || refused) && serveCachedReferrers(w, r, art, upstreamErr) == nil {
 			return
@@ -738,12 +770,7 @@ func serveReferrersWithoutUpstream(w http.ResponseWriter, r *http.Request, next 
 		case unavailable:
 			httpLib.SendError(w, errors.ServiceUnavailableError(upstreamErr))
 		case refused:
-			log.Warningf("the upstream refused the referrers of %s@%s: %v", art.Repository, art.Reference, upstreamErr)
-			// SendError hides the message of a 503
-			w.Header().Set(contentType, "application/json; charset=utf-8")
-			w.WriteHeader(http.StatusServiceUnavailable)
-			fmt.Fprintln(w, errors.NewErrs(errors.New("the login to the upstream registry was refused").
-				WithCode(errors.ServiceUnavailableCode)))
+			sendUpstreamRefused(w, fmt.Sprintf("referrers of %s@%s", art.Repository, art.Reference), upstreamErr)
 		default:
 			httpLib.SendError(w, errors.New("too many requests to upstream registry").
 				WithCode(errors.RateLimitCode).WithRetryAfter(errors.RetryAfter(upstreamErr)))

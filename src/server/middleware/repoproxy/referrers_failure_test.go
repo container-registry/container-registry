@@ -50,7 +50,6 @@ import (
 func TestReferrersUpstreamFailure(t *testing.T) {
 	const cachedIndex = `{"schemaVersion":2,"manifests":[{"mediaType":"application/vnd.oci.image.manifest.v1+json","digest":"sha256:01","size":1}]}`
 	const localIndex = `{"manifests":[]}`
-	const refused = `{"errors":[{"code":"SERVICE_UNAVAILABLE","message":"the login to the upstream registry was refused"}]}` + "\n"
 	dig := "sha256:" + strings.Repeat("c", 64)
 	status := func(code int) http.HandlerFunc {
 		return func(w http.ResponseWriter, _ *http.Request) {
