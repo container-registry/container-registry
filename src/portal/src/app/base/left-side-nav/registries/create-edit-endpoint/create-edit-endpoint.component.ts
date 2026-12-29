@@ -42,6 +42,8 @@ const FAKE_PASSWORD = 'rjGcfuRu';
 const FAKE_JSON_KEY = 'No Change';
 const METADATA_URL = CURRENT_BASE_HREF + '/replication/adapterinfos';
 const FIXED_PATTERN_TYPE: string = 'EndpointPatternTypeFix';
+const HELM_REPOSITORY_TYPE = 'helm-repository';
+const MAX_ADDITIONAL_REPOSITORIES = 19;
 @Component({
     selector: 'hbr-create-edit-endpoint',
     templateUrl: './create-edit-endpoint.component.html',
@@ -122,6 +124,41 @@ export class CreateEditEndpointComponent
             this.adapterInfo[this.target.type] &&
             this.adapterInfo[this.target.type].credential_pattern
         );
+    }
+    get isHelmRepository(): boolean {
+        return this.target?.type === HELM_REPOSITORY_TYPE;
+    }
+    get repositoryLimitReached(): boolean {
+        return (
+            this.target.additional_urls?.length >= MAX_ADDITIONAL_REPOSITORIES
+        );
+    }
+    get hasBlankRepository(): boolean {
+        return !!this.target.additional_urls?.some(url => !url?.trim());
+    }
+    // A login must never reach a second host, so the API takes it for one repository only.
+    loginAllowed(endpoint: Endpoint): boolean {
+        return (
+            !endpoint.additional_urls?.length && !endpoint.any_public_repository
+        );
+    }
+    trackByIndex(index: number): number {
+        return index;
+    }
+    addRepository() {
+        this.target.additional_urls = [
+            ...(this.target.additional_urls || []),
+            '',
+        ];
+    }
+    removeRepository(index: number) {
+        this.target.additional_urls.splice(index, 1);
+    }
+    // The endpoint URL is the first repository, so row 0 changes places with it.
+    moveRepositoryUp(index: number) {
+        const urls = [this.target.url, ...this.target.additional_urls];
+        [urls[index], urls[index + 1]] = [urls[index + 1], urls[index]];
+        [this.target.url, ...this.target.additional_urls] = urls;
     }
     selectedEndpoint(endpoint: string) {
         this.targetForm.controls.endpointUrl.reset(endpoint);
@@ -263,14 +300,18 @@ export class CreateEditEndpointComponent
         this.targetForm.controls.endpointUrl.reset('');
         let selectValue = this.targetForm.controls.adapter.value;
         this.urlDisabled = false;
-        if (this.isNormalCredential()) {
-            this.targetForm.controls.access_key.setValue('');
+        if (selectValue === HELM_REPOSITORY_TYPE) {
+            this.target.additional_urls = [];
+            this.target.any_public_repository = false;
         } else {
-            this.targetForm.controls.access_key.setValue(
-                this.adapterInfo[this.target.type].credential_pattern
-                    .access_key_data
-            );
+            delete this.target.additional_urls;
+            delete this.target.any_public_repository;
         }
+        // The login fields are not in the form while a chart repository list hides them.
+        this.target.credential.access_key = this.isNormalCredential()
+            ? ''
+            : this.adapterInfo[this.target.type].credential_pattern
+                  .access_key_data;
         if (
             this.adapterInfo &&
             this.adapterInfo[selectValue] &&
@@ -296,14 +337,17 @@ export class CreateEditEndpointComponent
     testConnection() {
         let payload: PingEndpoint = this.initPingEndpoint();
         if (!this.endpointId) {
-            payload.name = this.target.name;
-            payload.description = this.target.description;
-            payload.type = this.target.type;
-            payload.url = this.target.url;
-            payload.access_key = this.target.credential.access_key;
-            payload.access_secret = this.target.credential.access_secret;
-            payload.insecure = this.target.insecure;
-            payload.ca_certificate = this.target.ca_certificate;
+            const endpoint = this.newEndpoint();
+            payload.name = endpoint.name;
+            payload.description = endpoint.description;
+            payload.type = endpoint.type;
+            payload.url = endpoint.url;
+            payload.additional_urls = endpoint.additional_urls;
+            payload.any_public_repository = endpoint.any_public_repository;
+            payload.access_key = endpoint.credential.access_key;
+            payload.access_secret = endpoint.credential.access_secret;
+            payload.insecure = endpoint.insecure;
+            payload.ca_certificate = endpoint.ca_certificate;
         } else {
             let changes: { [key: string]: any } = this.getChanges();
             for (let prop of Object.keys(payload)) {
@@ -348,13 +392,27 @@ export class CreateEditEndpointComponent
         }
     }
 
+    newEndpoint(): Endpoint {
+        const endpoint: Endpoint = clone(this.target);
+        if (endpoint.additional_urls) {
+            endpoint.additional_urls = endpoint.additional_urls.map(url =>
+                url.trim()
+            );
+        }
+        if (!this.loginAllowed(endpoint)) {
+            endpoint.credential.access_key = '';
+            endpoint.credential.access_secret = '';
+        }
+        return endpoint;
+    }
+
     addEndpoint() {
         if (this.onGoing) {
             return; // Avoid duplicated submitting
         }
         this.onGoing = true;
         this.okButtonState = ClrLoadingState.LOADING;
-        this.endpointService.createEndpoint(this.target).subscribe(
+        this.endpointService.createEndpoint(this.newEndpoint()).subscribe(
             response => {
                 this.translateService
                     .get('DESTINATION.CREATED_SUCCESS')
@@ -472,6 +530,15 @@ export class CreateEditEndpointComponent
             Object.assign({}, this.target, this.initVal)
         )) {
             let field: any = this.initVal[prop];
+            if (prop === 'additional_urls') {
+                const urls = (this.target.additional_urls || []).map(url =>
+                    (url || '').trim()
+                );
+                if (!compareValue(field || [], urls)) {
+                    changes[prop] = urls;
+                }
+                continue;
+            }
             if (typeof field !== 'object') {
                 if (!compareValue(field, this.target[prop])) {
                     changes[prop] = this.target[prop];
@@ -502,6 +569,14 @@ export class CreateEditEndpointComponent
                         }
                     }
                 }
+            }
+        }
+        if (!this.loginAllowed(this.target)) {
+            delete changes.access_key;
+            delete changes.access_secret;
+            if (this.loginAllowed(this.initVal)) {
+                changes.access_key = '';
+                changes.access_secret = '';
             }
         }
         return changes;

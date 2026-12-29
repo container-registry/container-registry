@@ -805,7 +805,17 @@
         "PLACEHOLDER": "No pudimos encontrar ningún punto final!",
         "CA_CERTIFICATE": "Certificado CA",
         "CA_CERTIFICATE_TOOLTIP": "Proporcione un certificado CA codificado en PEM para confiar certificados CA adicionales para este registro. El CA personalizado se agregará al conjunto de CA del sistema, lo que permite que Harbor confíe tanto en certificados con firma de sistema como con firma personalizada. Déjelo vacío para usar solo el conjunto de CA del sistema. Este campo solo está disponible cuando 'Verificar certificado remoto' está habilitado.",
-        "CA_CERTIFICATE_HELPER": "Opcional. Pegue aquí el certificado CA codificado en PEM para confiar en certificados autofirmados o de CA privadas para este endpoint. El certificado se agregará al conjunto de CA del sistema, no lo reemplazará."
+        "CA_CERTIFICATE_HELPER": "Opcional. Pegue aquí el certificado CA codificado en PEM para confiar en certificados autofirmados o de CA privadas para este endpoint. El certificado se agregará al conjunto de CA del sistema, no lo reemplazará.",
+        "HELM_REPOSITORIES": "More Chart Repositories",
+        "HELM_REPOSITORIES_HELPER": "A short chart name is looked up in the endpoint URL first, then in these repositories from top to bottom. The first one that has the chart is used.",
+        "HELM_REPOSITORY_URL": "Chart repository {{number}}",
+        "HELM_REPOSITORY_ADD": "Add chart repository",
+        "HELM_REPOSITORY_UP": "Move up",
+        "HELM_REPOSITORY_DOWN": "Move down",
+        "HELM_REPOSITORY_REMOVE": "Remove",
+        "HELM_ANY_PUBLIC": "Any Public Repository",
+        "HELM_ANY_PUBLIC_HELPER": "Turning this on needs the permission to edit registries, so use it with care: every user of the project can then make Harbor fetch charts from any public host, by their long name (host/path/chart).",
+        "HELM_NO_LOGIN": "A login is only possible with exactly one chart repository and Any Public Repository off. Saving removes a stored login."
     },
     "REPOSITORY": {
         "COPY_DIGEST_ID": "Copiar Digest",

@@ -804,7 +804,17 @@
         "PLACEHOLDER": "Nous n'avons trouvé aucun endpoint !",
         "CA_CERTIFICATE": "Certificat CA",
         "CA_CERTIFICATE_TOOLTIP": "Fournissez un certificat CA encodé en PEM pour faire confiance à des certificats CA supplémentaires pour ce registre. Le CA personnalisé sera ajouté au pool de CA du système, ce qui permet à Harbor de faire confiance à la fois aux certificats signés par le système et à ceux signés de manière personnalisée. Laissez vide pour utiliser uniquement le pool de CA du système. Ce champ n'est disponible que lorsque 'Vérifier le certificat distant' est activé.",
-        "CA_CERTIFICATE_HELPER": "Optionnel. Collez ici le certificat CA encodé en PEM pour faire confiance aux certificats auto-signés ou de CA privées pour cet endpoint. Le certificat sera ajouté au pool de CA du système, non remplacé."
+        "CA_CERTIFICATE_HELPER": "Optionnel. Collez ici le certificat CA encodé en PEM pour faire confiance aux certificats auto-signés ou de CA privées pour cet endpoint. Le certificat sera ajouté au pool de CA du système, non remplacé.",
+        "HELM_REPOSITORIES": "More Chart Repositories",
+        "HELM_REPOSITORIES_HELPER": "A short chart name is looked up in the endpoint URL first, then in these repositories from top to bottom. The first one that has the chart is used.",
+        "HELM_REPOSITORY_URL": "Chart repository {{number}}",
+        "HELM_REPOSITORY_ADD": "Add chart repository",
+        "HELM_REPOSITORY_UP": "Move up",
+        "HELM_REPOSITORY_DOWN": "Move down",
+        "HELM_REPOSITORY_REMOVE": "Remove",
+        "HELM_ANY_PUBLIC": "Any Public Repository",
+        "HELM_ANY_PUBLIC_HELPER": "Turning this on needs the permission to edit registries, so use it with care: every user of the project can then make Harbor fetch charts from any public host, by their long name (host/path/chart).",
+        "HELM_NO_LOGIN": "A login is only possible with exactly one chart repository and Any Public Repository off. Saving removes a stored login."
     },
     "REPOSITORY": {
         "COPY_DIGEST_ID": "Copier le Digest",
