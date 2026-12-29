@@ -221,8 +221,13 @@ func upstreamRefused(err error) bool {
 }
 
 // sendUpstreamRefused answers 503, as after a 401 clients log in to Harbor again. SendError would hide the message.
+// The error text holds the answer of the upstream, which can repeat a credential or a signed link, so it is not logged.
 func sendUpstreamRefused(w http.ResponseWriter, what string, upstreamErr error) {
-	log.Warningf("the upstream refused the %s: %v", what, upstreamErr)
+	status := http.StatusUnauthorized
+	if errors.IsErr(upstreamErr, errors.ForbiddenCode) {
+		status = http.StatusForbidden
+	}
+	log.Warningf("the upstream refused the %s: http status code: %d, %s", what, status, errors.ErrCode(upstreamErr))
 	w.Header().Set(contentType, "application/json; charset=utf-8")
 	w.WriteHeader(http.StatusServiceUnavailable)
 	fmt.Fprintln(w, errors.NewErrs(errors.New("the login to the upstream registry was refused").

@@ -395,7 +395,8 @@ func (c *controller) ProxyBlobRange(ctx context.Context, p *proModels.Project, a
 
 	size, contentRange, bReader, err := rHelper.BlobRangeReader(remoteRepo, art.Digest, byteRange)
 	if err != nil {
-		log.Errorf("failed to pull blob, error %v", err)
+		// the error text can hold the answer of the upstream
+		log.Errorf("failed to pull blob %s@%s from the upstream: %s", art.Repository, art.Digest, errors.ErrCode(err))
 		return 0, "", nil, err
 	}
 	desc := distribution.Descriptor{Digest: digest.Digest(art.Digest)}

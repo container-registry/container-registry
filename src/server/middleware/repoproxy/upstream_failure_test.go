@@ -140,6 +140,7 @@ func TestBlobGetUpstreamFailure(t *testing.T) {
 				assert.Equal(t, refused, rec.Body.String())
 				assert.Equal(t, 1, strings.Count(logs.String(), "[WARNING]"), logs.String())
 				assert.Contains(t, logs.String(), "the upstream refused the blob proxy/library/app@"+uncached+": http status code: 40"+upstreamStatus)
+				assert.NotContains(t, logs.String(), "upstream detail")
 			}
 		})
 	}

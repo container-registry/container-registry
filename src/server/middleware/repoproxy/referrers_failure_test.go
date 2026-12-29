@@ -55,6 +55,7 @@ func TestReferrersUpstreamFailure(t *testing.T) {
 		return func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Retry-After", "7")
 			w.WriteHeader(code)
+			_, _ = io.WriteString(w, "upstream detail")
 		}
 	}
 	body := func(s string) http.HandlerFunc {
@@ -166,6 +167,7 @@ func TestReferrersUpstreamFailure(t *testing.T) {
 			if tc.body == refused {
 				assert.Equal(t, 1, strings.Count(logs.String(), "[WARNING]"), logs.String())
 				assert.Regexp(t, "the upstream refused the referrers of "+repo+"@"+dig+": http status code: "+tc.name[:3], logs.String())
+				assert.NotContains(t, logs.String(), "upstream detail")
 			}
 			if tc.body == cachedIndex {
 				assert.Equal(t, 1, strings.Count(logs.String(), "[WARNING]"), logs.String())
