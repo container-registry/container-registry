@@ -197,9 +197,17 @@ jobs:
         if: ${{ !cancelled() && steps.megamerge.outcome == 'success' && env.SUITE == 'nightly' }}
         run: task e2e:conformance
 
+      - name: Say that no suite ran
+        # Without the megamerge there is no suite and no working e2e:report.
+        if: ${{ always() && steps.megamerge.outcome != 'success' }}
+        run: |
+          message="The suite did not run on ${TAG}: main, the patch branches and ${OVERLAY} were not merged. See the first failed step."
+          echo "::notice::${message}"
+          echo "${message}" >> "${GITHUB_STEP_SUMMARY}"
+
       - name: Render the report
         # always(): a failing run is exactly when the report is worth having.
-        if: ${{ always() }}
+        if: ${{ always() && steps.megamerge.outcome == 'success' }}
         run: |
           task e2e:report \
             REPORT_TITLE="E2E — ${TAG}" \
