@@ -728,10 +728,10 @@ func ProxyReferrerMiddleware() func(http.Handler) http.Handler {
 func serveReferrersWithoutUpstream(w http.ResponseWriter, r *http.Request, next http.Handler, art lib.ArtifactInfo, upstreamErr error) {
 	ctx := r.Context()
 	unavailable := referrersUnavailable(upstreamErr)
-	if unavailable && serveCachedReferrers(w, r, art, upstreamErr) == nil {
-		return
-	}
 	if (unavailable || errors.IsRateLimitError(upstreamErr)) && !isProxySession(ctx, art.ProjectName) {
+		if unavailable && serveCachedReferrers(w, r, art, upstreamErr) == nil {
+			return
+		}
 		if unavailable {
 			httpLib.SendError(w, errors.ServiceUnavailableError(upstreamErr))
 			return
@@ -986,9 +986,8 @@ func proxyReferrerGet(r *http.Request, w http.ResponseWriter, art lib.ArtifactIn
 	}
 	// URL carries the default-project rewrite; RequestURI is the raw client path
 	key := referrerCacheKey(r.URL.RequestURI())
-	// if registry is unhealthy, try to get from cache
 	if reg.Status != model.Healthy {
-		return serveCachedReferrers(w, r, art, errors.New("the upstream registry is unhealthy"))
+		return errors.New("the upstream registry is unhealthy")
 	}
 
 	index, headerMap, err := remote.ListReferrers(proxy.GetRemoteRepo(art), art.Reference, r.URL.RawQuery)

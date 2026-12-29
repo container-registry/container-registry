@@ -88,6 +88,8 @@ func TestReferrersUpstreamFailure(t *testing.T) {
 		{"SBOM push, 429", status(429), nil, model.Healthy, false, true, 200, "", localIndex, dig},
 		{"SBOM push, 500", status(500), nil, model.Healthy, false, true, 200, "", localIndex, dig},
 		{"SBOM push, marked unhealthy", reset, nil, model.Unhealthy, false, true, 200, "", localIndex, dig},
+		{"SBOM push, 500, index cached", status(500), nil, model.Healthy, true, true, 200, "", localIndex, dig},
+		{"SBOM push, marked unhealthy, index cached", reset, nil, model.Unhealthy, true, true, 200, "", localIndex, dig},
 		{"no referrers API, 400", status(400), nil, model.Healthy, false, false, 200, "", localIndex, dig},
 		{"no referrers API, 405", status(405), nil, model.Healthy, false, false, 200, "", localIndex, dig},
 		{"no referrers API, 501", status(501), nil, model.Healthy, false, false, 200, "", localIndex, dig},

@@ -1068,7 +1068,7 @@ func (s *ProxyReferrerGetSuite) TestUpstreamSuccessPreservesTotalCount() {
 	s.Equal("100", w.Header().Get("X-Total-Count"))
 }
 
-func (s *ProxyReferrerGetSuite) TestUnhealthyRegistryCacheHit() {
+func (s *ProxyReferrerGetSuite) TestUnhealthyRegistryLeavesCacheToMiddleware() {
 	unhealthyReg := &model.Registry{ID: 1, Status: "unhealthy"}
 	testingmock.OnAnything(s.registryCtl, "Get").Return(unhealthyReg, nil)
 
@@ -1090,12 +1090,8 @@ func (s *ProxyReferrerGetSuite) TestUnhealthyRegistryCacheHit() {
 	w := httptest.NewRecorder()
 	err = proxyReferrerGet(s.makeRequest(""), w, s.art, s.mockRemote, 1)
 
-	s.NoError(err)
-	s.Equal(http.StatusOK, w.Code)
-
-	var gotIndex ocispec.Index
-	s.NoError(json.Unmarshal(w.Body.Bytes(), &gotIndex))
-	s.Len(gotIndex.Manifests, 1)
+	s.Error(err, "the middleware checks for an SBOM push before it serves the cached index")
+	s.Empty(w.Body.String())
 }
 
 func (s *ProxyReferrerGetSuite) TestUnhealthyRegistryCacheMiss() {
