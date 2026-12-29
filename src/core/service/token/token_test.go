@@ -24,8 +24,6 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-	"path"
-	"runtime"
 	"slices"
 	"testing"
 
@@ -106,11 +104,7 @@ func TestGetResourceActions(t *testing.T) {
 }
 
 func getKeyAndCertPath() (string, string) {
-	_, f, _, ok := runtime.Caller(0)
-	if !ok {
-		panic("Failed to get current directory")
-	}
-	return path.Join(path.Dir(f), "test/private_key.pem"), path.Join(path.Dir(f), "test/root.crt")
+	return "test/private_key.pem", "test/root.crt"
 }
 
 func getPublicKey(crtPath string) (*rsa.PublicKey, error) {
