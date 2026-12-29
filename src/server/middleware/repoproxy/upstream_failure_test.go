@@ -20,10 +20,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/goharbor/harbor/src/controller/project"
 	registryCtl "github.com/goharbor/harbor/src/controller/registry"
@@ -128,15 +131,20 @@ func TestBlobGetUpstreamFailure(t *testing.T) {
 			})
 			art := lib.ArtifactInfo{ProjectName: "proxy", Repository: "proxy/library/app", Digest: tc.digest}
 			req := httptest.NewRequest(http.MethodGet, "/v2/proxy/library/app/blobs/"+tc.digest, nil)
+			_, upstreamStatus, checkLog := strings.Cut(tc.name, ", 40")
 			var logs bytes.Buffer
-			log.DefaultLogger().SetOutput(&logs)
-			defer log.DefaultLogger().SetOutput(os.Stdout)
+			if checkLog {
+				log.DefaultLogger().SetOutput(&logs)
+				defer log.DefaultLogger().SetOutput(os.Stdout)
+			}
 			rec := httptest.NewRecorder()
 			BlobGetMiddleware()(next).ServeHTTP(rec, req.WithContext(lib.WithArtifactInfo(req.Context(), art)))
 
+			waitForCacheFill(t)
+
 			assert.Equal(t, tc.status, rec.Code)
 			assert.Equal(t, tc.local, served, "served from the local registry")
-			if _, upstreamStatus, ok := strings.Cut(tc.name, ", 40"); ok {
+			if checkLog {
 				assert.Equal(t, refused, rec.Body.String())
 				assert.Equal(t, 1, strings.Count(logs.String(), "[WARNING]"), logs.String())
 				assert.Contains(t, logs.String(), "the upstream refused the blob proxy/library/app@"+uncached+": http status code: 40"+upstreamStatus)
@@ -144,4 +152,13 @@ func TestBlobGetUpstreamFailure(t *testing.T) {
 			}
 		})
 	}
+}
+
+// waitForCacheFill waits for the background cache fill, which logs, before the next case changes the log output.
+func waitForCacheFill(t *testing.T) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		stacks := make([]byte, 1<<20)
+		return !bytes.Contains(stacks[:runtime.Stack(stacks, true)], []byte("proxy.GoCacheFill"))
+	}, 10*time.Second, time.Millisecond)
 }
