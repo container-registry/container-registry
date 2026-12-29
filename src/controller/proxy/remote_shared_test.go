@@ -201,6 +201,15 @@ func readBlobRange(regID int64) error {
 	return r.Close()
 }
 
+func readBlobSize(regID int64) error {
+	remote, err := NewRemoteHelper(context.Background(), regID)
+	if err != nil {
+		return err
+	}
+	_, err = remote.BlobSize("library/nginx", digest.FromString("x").String())
+	return err
+}
+
 func TestSharedRemoteAsksOncePerUpstream(t *testing.T) {
 	u := newFakeUpstream(t)
 	useRegistry(t, func() model.Registry { return u.registry(9001) })
@@ -248,7 +257,7 @@ func TestSharedRemoteStartsOverAfterRejection(t *testing.T) {
 
 func TestSharedRemoteFollowsMovedTokenService(t *testing.T) {
 	id := int64(9005)
-	for name, read := range map[string]func(int64) error{"blob": readBlob, "range": readBlobRange} {
+	for name, read := range map[string]func(int64) error{"blob": readBlob, "range": readBlobRange, "head": readBlobSize} {
 		id += 100
 		t.Run(name, func(t *testing.T) {
 			u := newFakeUpstream(t)
