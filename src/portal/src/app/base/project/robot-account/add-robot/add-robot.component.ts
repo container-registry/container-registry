@@ -179,6 +179,9 @@ export class AddRobotComponent implements OnInit, OnDestroy {
     }
     resetForEdit(robot: Robot) {
         this.open(true);
+        if (!robot.permissions?.length) {
+            robot = { ...robot, permissions: [{ access: [] }] };
+        }
         this.originalRobotForEdit = clone(robot);
         this.robot = clone(robot);
         this.expirationType =
