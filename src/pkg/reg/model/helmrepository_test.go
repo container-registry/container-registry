@@ -41,7 +41,10 @@ func TestValidateChartRepositories(t *testing.T) {
 		`invalid chart repository URL "ftp://x": it must start with`:                      more("ftp://x"),
 		`"https:///x": it has no host`:                                                    more("https:///x"),
 		`"https://demo:xxxxx@x": it must not hold a login`:                                more("https://demo:secret@x"),
-		`it must not have a query`:                                                        more("https://x/?token=y"),
+		`invalid chart repository URL "https://x/": it must not have a query`:             more("https://x/?token=y"),
+		`it must not have a query`:                                                        more("https://x/#frag"),
+		`its path may only hold`:                                                          more("https://x/my%20charts"),
+		`its path may only hold `:                                                         more("https://x/a+b"),
 		`it is too long`:                                                                  more("https://x/" + strings.Repeat("x", 250)),
 		`"...": it cannot be parsed`:                                                      more("https://x\x7f"),
 		`have the same host and path`:                                                     more("http://CHARTS.example.com:8080/stable/"),
@@ -57,6 +60,20 @@ func TestValidateChartRepositories(t *testing.T) {
 			}
 		} else {
 			assert.ErrorContains(t, err, want)
+		}
+	}
+}
+
+func TestRefusedURLDoesNotRepeatItsQuery(t *testing.T) {
+	for _, raw := range []string{"https://x/?token=secret", "https://x/a?token=secret#secret", "https://x/a b?token=secret", "https://x/?"} {
+		for _, r := range []*Registry{
+			{Type: RegistryTypeHelmRepository, URL: raw},
+			{Type: RegistryTypeHelmRepository, URL: "https://x/stable", AdditionalURLs: []string{raw}},
+		} {
+			err := r.ValidateChartRepositories()
+			if assert.Error(t, err, raw) {
+				assert.NotContains(t, err.Error(), "secret", raw)
+			}
 		}
 	}
 }

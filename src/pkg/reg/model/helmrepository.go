@@ -28,6 +28,7 @@ const (
 	maxChartRepositories   = 20
 	maxChartRepositoryURL  = 256
 	anyRepositoryFieldName = "any_public_repository"
+	nameCharacters         = "abcdefghijklmnopqrstuvwxyz0123456789._-/"
 )
 
 // ChartRepositories returns the URLs of a helm-repository endpoint in search order.
@@ -78,9 +79,13 @@ func (r *Registry) ValidateChartRepositories() error {
 			reason = "it must not have a query or a fragment"
 		case len(raw) > maxChartRepositoryURL:
 			reason = "it is too long"
+		case strings.ContainsFunc(strings.ToLower(u.Path), func(c rune) bool { return !strings.ContainsRune(nameCharacters, c) }):
+			reason = "its path may only hold letters, digits and . _ - /, as it becomes part of a chart name"
 		}
 		if reason != "" {
 			if u != nil {
+				// a query may hold a token
+				u.RawQuery, u.ForceQuery, u.Fragment = "", false, ""
 				raw = u.Redacted()
 			} else {
 				raw = "..."
