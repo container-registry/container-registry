@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"testing"
 
+	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/registry"
 	"github.com/google/go-containerregistry/pkg/v1/empty"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
@@ -79,6 +80,33 @@ func TestGenAccessoryArt(t *testing.T) {
 	assert.Equal(t, subjectDigest, mf.Subject.Digest)
 	assert.Equal(t, sq.Artifact.MimeType, string(mf.Subject.MediaType))
 	assert.Equal(t, int64(len(subject)), mf.Subject.Size, "subject size must be the size of its manifest")
+}
+
+func TestGenAccessoryArtSubjectHeadFails(t *testing.T) {
+	server := httptest.NewServer(registry.New(registry.WithReferrersSupport(true)))
+	defer server.Close()
+	u, err := url.Parse(server.URL)
+	require.NoError(t, err)
+
+	// the subject is never pushed, so its HEAD request gets a 404
+	subjectDigest, err := empty.Image.Digest()
+	require.NoError(t, err)
+	sq := v1sq.ScanRequest{
+		Registry: &v1sq.Registry{URL: u.Host},
+		Artifact: &v1sq.Artifact{
+			Repository: "library/hello-world",
+			MimeType:   "application/vnd.docker.distribution.manifest.v2+json",
+			Digest:     subjectDigest.String(),
+		},
+	}
+	_, err = GenAccessoryArt(sq, []byte(`{}`), nil, "application/vnd.goharbor.harbor.main.v1", &model.Robot{Name: "admin", Secret: "Harbor12345"})
+	assert.ErrorContains(t, err, "getting the manifest size of")
+
+	reg, err := name.NewRegistry(u.Host)
+	require.NoError(t, err)
+	repos, err := remote.Catalog(t.Context(), reg)
+	require.NoError(t, err)
+	assert.Empty(t, repos, "no accessory must be written")
 }
 
 func TestAccessoryRef(t *testing.T) {
