@@ -56,3 +56,41 @@ func TestTokenLifetimeDefaults(t *testing.T) {
 		})
 	}
 }
+
+// a registry that serves anonymous pulls may answer with an empty token
+func TestAnswerWithoutTokenIsNotReused(t *testing.T) {
+	now := time.Now().UTC().Format(time.RFC3339)
+	for name, answer := range map[string]string{
+		"no field":                    `{}`,
+		"empty strings":               `{"token":"","access_token":""}`,
+		"empty string and a lifetime": fmt.Sprintf(`{"token":"","expires_in":300,"issued_at":%q}`, now),
+	} {
+		t.Run(name, func(t *testing.T) {
+			fetches := 0
+			tokens := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				fetches++
+				_, _ = w.Write([]byte(answer))
+			}))
+			defer tokens.Close()
+			registry := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if len(r.Header.Values("Authorization")) > 0 {
+					w.WriteHeader(http.StatusBadRequest)
+				}
+			}))
+			defer registry.Close()
+
+			a := NewAuthorizer(tokens.URL, "service", nil, http.DefaultTransport)
+			for range 3 {
+				req, err := http.NewRequest(http.MethodGet, registry.URL+"/v2/library/nginx/manifests/latest", nil)
+				require.NoError(t, err)
+				require.NoError(t, a.Modify(req))
+				resp, err := http.DefaultClient.Do(req)
+				require.NoError(t, err)
+				require.NoError(t, resp.Body.Close())
+				require.Equal(t, http.StatusOK, resp.StatusCode, "the request goes out without credentials")
+			}
+			t.Logf("token requests for three successful registry requests: %d", fetches)
+			require.Equal(t, 3, fetches, "an answer without a token must not be cached")
+		})
+	}
+}

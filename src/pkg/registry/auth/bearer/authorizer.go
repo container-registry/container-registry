@@ -89,8 +89,10 @@ func (a *authorizer) getToken(scopes []*scope) (*token, error) {
 		return nil, err
 	}
 
-	// set the token into the cache
-	a.cache.set(scopes, token)
+	// set the token into the cache, an answer without a token is not reused
+	if len(token.Token) > 0 {
+		a.cache.set(scopes, token)
+	}
 	return token, nil
 }
 
