@@ -327,6 +327,14 @@ func (c *clientTestSuite) TestPullBlob() {
 	c.EqualValues(data, b)
 }
 
+// stall blocks a handler until the test ends, or for 10 seconds, so that a broken timeout fails the test instead of hanging it
+func stall(stop <-chan struct{}) {
+	select {
+	case <-stop:
+	case <-time.After(10 * time.Second):
+	}
+}
+
 func (c *clientTestSuite) TestPullBlobSlowBody() {
 	const chunks = 10
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -365,7 +373,7 @@ func (c *clientTestSuite) TestPullBlobRangeSlowAndStalled() {
 			w.(http.Flusher).Flush()
 			time.Sleep(100 * time.Millisecond)
 		}
-		<-stop
+		stall(stop)
 	}))
 	defer server.Close()
 	defer close(stop)
@@ -392,9 +400,9 @@ func (c *clientTestSuite) TestPullBlobStalled() {
 			w.Header().Set("Content-Length", "2")
 			_, _ = w.Write([]byte{'a'})
 			w.(http.Flusher).Flush()
-			<-stop
+			stall(stop)
 		case "/v2/library/hello-world/blobs/headers":
-			<-stop
+			stall(stop)
 		}
 	}))
 	defer server.Close()

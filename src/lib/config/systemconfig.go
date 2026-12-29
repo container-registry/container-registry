@@ -47,6 +47,7 @@ var (
 // is empty, invalid or non-positive, the default value (30 minutes) is used.
 // The value is read once and cached for the lifetime of the process.
 // For a blob pulled from a registry it ends with the response headers, the body has an idle timeout.
+// PullBlobChunk of the registry client is the exception: there it still covers the whole response, body included.
 func RegistryHTTPClientTimeout() time.Duration {
 	registryHTTPClientTimeoutOnce.Do(func() {
 		minutes := int64(defaultRegistryHTTPClientTimeoutMinutes)
