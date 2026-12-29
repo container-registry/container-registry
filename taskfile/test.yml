@@ -61,6 +61,23 @@ tasks:
     dir: src
     cmd: "{{.GOPATH_BIN}}/golangci-lint -v run --timeout=10m {{.LINT_ARGS}}"
 
+  lint:changes:
+    desc: "Check changed Go lines, including tests, with default Staticcheck, govet and gosec rules"
+    deps: [build:gen-apis, _require-golangci-lint]
+    dir: src
+    env:
+      LINT_BASE: '{{.LINT_BASE | default ""}}'
+    cmd: |
+      set -e
+      base="${LINT_BASE:-HEAD^1}"
+      # A push that creates a branch has no previous tip.
+      if [ "$base" = 0000000000000000000000000000000000000000 ]; then
+        base=HEAD^1
+      fi
+      base=$(git rev-parse --verify --end-of-options "$base^{commit}")
+      {{.GOPATH_BIN}}/golangci-lint run --timeout=10m --no-config --tests \
+        --enable-only=staticcheck,govet,gosec --new-from-rev="$base" ./...
+
   lint:report:
     desc: "Lint Go code and write report to golangci-lint.report"
     cmds:
