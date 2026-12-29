@@ -266,3 +266,17 @@ tests:
       - matchRegex:
           path: spec.template.spec.containers[0].args[0]
           pattern: "cat /tmp/body >&2"
+
+  - it: quotes every text of an entry for the shell
+    set:
+      scannerRegistration.extra:
+        - name: my scanner
+          url: http://s1:8080
+          default: true
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: "register 'my scanner' 'my\\+scanner' 'http://s1:8080' ''"
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: "\\nfind 'my\\+scanner'"

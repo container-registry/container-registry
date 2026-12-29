@@ -71,7 +71,7 @@ template:
         args:
           - |
             start=$(date +%s)
-            budget={{ $reg.waitSeconds }}
+            budget={{ int64 $reg.waitSeconds }}
             stop() { echo "$*" >&2; exit 1; }
             call() { # method path [body]; sets code, Harbor's answer lands in /tmp/body
               : > /tmp/body
@@ -154,19 +154,19 @@ template:
             expect 200 "listing scanners"
             {{- range $i, $scanner := $reg.extra }}
             {{- $body := dict "name" .name "description" (.description | default "") "url" .url "use_internal_addr" (.useInternalAddr | default false) "skip_certVerify" (.skipCertVerify | default false) }}
-            register {{ .name | squote }} {{ .name | urlquery | squote }} {{ .url | squote }} {{ if .apiKeySecret }}"$API_KEY_{{ $i }}"{{ else }}''{{ end }} \
+            register {{ include "harbor.scannerRegistration.quote" .name }} {{ include "harbor.scannerRegistration.quote" (.name | urlquery) }} {{ include "harbor.scannerRegistration.quote" .url }} {{ if .apiKeySecret }}"$API_KEY_{{ $i }}"{{ else }}''{{ end }} \
               {{ include "harbor.scannerRegistration.quote" (toJson $body) }}
             {{- range $k, $v := $body }} \
               {{ include "harbor.scannerRegistration.quote" (printf "%q:%s" $k (toJson $v)) }}
             {{- end }}
             {{- end }}
             {{- with $default }}
-            find {{ . | urlquery | squote }}
-            [ -n "$id" ] || stop {{ printf "The scanner %s was not found in Harbor after it was registered." . | squote }}
+            find {{ include "harbor.scannerRegistration.quote" (. | urlquery) }}
+            [ -n "$id" ] || stop {{ include "harbor.scannerRegistration.quote" (printf "The scanner %s was not found in Harbor after it was registered." .) }}
             if [ "$(field is_default)" != true ]; then
               retry PATCH "/scanners/$id" '{"is_default":true}'
-              expect 200 {{ printf "making %s the default scanner" . | squote }}
-              echo {{ printf "scanner %s is now the default" . | squote }}
+              expect 200 {{ include "harbor.scannerRegistration.quote" (printf "making %s the default scanner" .) }}
+              echo {{ include "harbor.scannerRegistration.quote" (printf "scanner %s is now the default" .) }}
             fi
             {{- end }}
             echo "scanner registration finished"
