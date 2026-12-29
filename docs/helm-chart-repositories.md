@@ -10,14 +10,14 @@ You need the right to create registry endpoints and projects.
 
 1. Open **Registries**, select **New Endpoint** and choose the provider **Helm chart repository**.
 2. Enter a name and, as **Endpoint URL**, the address you would give to `helm repo add`, for example `https://charts.jetstack.io`.
-3. To serve more repositories from the same project, select **Add chart repository** for each of them. One endpoint takes up to 20, the endpoint URL included. Two entries with the same host and path are refused.
+3. To serve more repositories from the same project, select **Add chart repository** for each of them. One endpoint takes up to 20, the endpoint URL included. Two entries with the same host and path are refused. A URL has no query and no fragment, and its path holds only letters, digits and `. _ - /`, because the path becomes part of the long chart name.
 4. Put the repositories in the order in which short names should be looked up. **Move up** on the first row below the endpoint URL makes that repository the endpoint URL.
 5. Select **Test Connection**. The test passes when at least one of the repositories answers. For a saved endpoint it checks the saved addresses, so save a changed list before you test it.
 6. Create a project, turn on **Proxy Cache** and select the endpoint.
 
 ### Repositories With A Login
 
-A login is only possible when the endpoint has exactly one repository and **Any Public Repository** is off. Create a separate endpoint and project for each repository that needs one. If you add a second repository to an endpoint with a login, saving removes the stored login.
+A login is only possible when the endpoint has exactly one repository and **Any Public Repository** is off. Create a separate endpoint and project for each repository that needs one. If you add a second repository to an endpoint with a login, saving removes the stored login. A secret without an access ID is sent with an empty user name.
 
 ## Pull A Chart
 
@@ -74,6 +74,7 @@ dependencies:
 - A chart file whose sha256 differs from every checksum its `index.yaml` entry lists is refused with 412. Entries without a checksum are served only when the file is the chart the index names.
 - A file that cannot be downloaded any more, or whose index entry is gone, gives a 404 with a text that says so.
 - Entries with an `oci://` address are served too, from a registry that needs no login. Provenance files (`.prov`) are served next to their chart, so `helm pull --verify` works.
+- An `index.yaml` of more than 100 MB is refused, and one from a public repository outside the list (see below) of more than 50 MB. A chart file of more than 100 MB is refused too. These limits count the bytes downloaded, the 128 MB below count the memory the parsed index takes.
 - Harbor parses one index at a time per core (downloads run side by side), and all indexes it holds together take at most 128 MB. An index that no request asked for in the last 3 seconds makes room, the oldest first. A read that finds no room waits up to 5 seconds, then the answer is 503 with `Retry-After` of 10 seconds. For that time Harbor does not download the index again. An index that alone needs more than 128 MB is never held and always answers 503.
 - Harbor remembers only the address, the checksum and the OCI description of the versions that were asked for, oldest first out, up to a fixed number per endpoint. Harbor reads the index again every 5 minutes, and drops one that nobody asked for in an hour.
 
