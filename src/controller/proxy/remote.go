@@ -193,6 +193,7 @@ func (r *remoteHelper) BlobSize(repo, dig string) (int64, error) {
 	}); ok {
 		size, err := registry.BlobSize(repo, dig)
 		if size > 0 || (err != nil && !headRefused(err)) {
+			r.dropAfter(err)
 			return size, err
 		}
 	}
