@@ -33,8 +33,9 @@ const maxRedirects = 10
 
 // client talks to one chart repository and to the hosts its index names.
 type client struct {
-	base *url.URL
-	http *http.Client
+	base      *url.URL
+	http      *http.Client
+	transport http.RoundTripper // without the login
 }
 
 func newClient(registry *model.Registry) (*client, error) {
@@ -47,11 +48,12 @@ func newClient(registry *model.Registry) (*client, error) {
 	if err != nil {
 		return nil, err
 	}
+	plain := transport
 	if c := registry.Credential; c != nil && c.AccessKey != "" {
 		transport = &endpointLogin{next: transport, base: base, user: c.AccessKey, password: c.AccessSecret}
 	}
 	// no timeout here: it would also cut a slow download, so each call sets its own through ctx
-	return &client{base: base, http: &http.Client{Transport: transport, CheckRedirect: checkRedirect}}, nil
+	return &client{base: base, transport: plain, http: &http.Client{Transport: transport, CheckRedirect: checkRedirect}}, nil
 }
 
 // origin names the chart repository by host and path. An OCI name cannot hold a port.
@@ -96,6 +98,10 @@ func (e *statusError) Error() string { return fmt.Sprintf("%s answered %d", e.ur
 // withoutQuery is for texts: a query or user info may hold a secret.
 func withoutQuery(u *url.URL) string {
 	return (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: u.Path}).String()
+}
+
+func (e *statusError) missing() bool {
+	return e.status == http.StatusNotFound || e.status == http.StatusGone
 }
 
 // hideQuery cuts the address in an error of net/http: a redirect may lead to a signed one.

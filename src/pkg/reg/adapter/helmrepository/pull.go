@@ -20,7 +20,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"net/url"
 	"path"
 	"slices"
@@ -102,20 +101,29 @@ func (a *adapter) PullBlob(repository, dgst string) (int64, io.ReadCloser, error
 	if err != nil {
 		return 0, nil, err
 	}
+	isProvenance := false
 	for _, l := range rec.Layers {
-		if l.Digest == d {
+		switch {
+		case l.Digest != d:
+		case l.URL == "":
+			isProvenance = true
+		default:
 			body, err := a.openLayer(ctx, l)
 			return l.Size, body, err
 		}
 	}
-	if rec.Config != d {
+	if rec.Config != d && !isProvenance {
 		return 0, nil, notFound("%s is not a blob of %s", d, repository)
 	}
 	art, err := a.complete(ctx, repository, rec)
 	if err != nil {
 		return 0, nil, err
 	}
-	return int64(len(art.ConfigRaw)), io.NopCloser(bytes.NewReader(art.ConfigRaw)), nil
+	raw := art.ConfigRaw
+	if isProvenance {
+		raw = art.Provenance
+	}
+	return int64(len(raw)), io.NopCloser(bytes.NewReader(raw)), nil
 }
 
 // ListTags ...
@@ -300,6 +308,9 @@ func (a *adapter) build(ctx context.Context, repository string, rel *release) (*
 }
 
 func (a *adapter) buildFrom(ctx context.Context, repository string, rel *release, raw string) (*ociArtifact, error) {
+	if strings.HasPrefix(raw, ociScheme) {
+		return a.buildFromOCI(ctx, repository, rel, raw)
+	}
 	target, err := a.client.resolve(raw)
 	if err != nil {
 		return nil, &refusal{error: err}
@@ -307,7 +318,7 @@ func (a *adapter) buildFrom(ctx context.Context, repository string, rel *release
 	resp, err := a.client.get(ctx, target, asStored)
 	if refused(err) {
 		var status *statusError
-		return nil, &refusal{error: err, gone: errors.As(err, &status) && (status.status == http.StatusNotFound || status.status == http.StatusGone)}
+		return nil, &refusal{error: err, gone: errors.As(err, &status) && status.missing()}
 	}
 	if err != nil {
 		return nil, err
@@ -336,15 +347,27 @@ func (a *adapter) buildFrom(ctx context.Context, repository string, rel *release
 	if err != nil {
 		return nil, &refusal{error: fmt.Errorf("%s is no valid chart: %w", withoutQuery(target), err)}
 	}
-	if len(rel.Digests) == 0 && (meta.Name != path.Base(repository) || strings.TrimPrefix(meta.Version, "v") != strings.TrimPrefix(rel.Version, "v")) {
-		return nil, &refusal{error: fmt.Errorf("%s holds chart %.60s %.60s, and index.yaml has no digest for it", withoutQuery(target), meta.Name, meta.Version)}
+	if err := checkName(withoutQuery(target), rel, path.Base(repository), meta.Name, meta.Version); err != nil {
+		return nil, err
 	}
-	art, err := buildArtifact(meta, a.client.origin(), layer{URL: target.String(), Digest: content.Digest(), Size: content.Size()})
+	prov, err := a.provenance(ctx, target, content.Digest())
+	if err != nil {
+		return nil, err
+	}
+	art, err := buildArtifact(meta, a.client.origin(), layer{URL: target.String(), Digest: content.Digest(), Size: content.Size()}, prov)
 	if err != nil {
 		return nil, err
 	}
 	art.URL = target.String()
 	return art, nil
+}
+
+// checkName is for a version without a digest in the index: nothing else tells whether the file is the right one.
+func checkName(from string, rel *release, chart, name, version string) error {
+	if len(rel.Digests) > 0 || name == chart && strings.TrimPrefix(version, "v") == strings.TrimPrefix(rel.Version, "v") {
+		return nil
+	}
+	return &refusal{error: fmt.Errorf("%s holds chart %.60s %.60s, and index.yaml has no digest for it", from, name, version)}
 }
 
 func shorten(digests []string) string {
@@ -356,6 +379,9 @@ func shorten(digests []string) string {
 
 // openLayer streams a chart from upstream. A reader that reaches the end without an error has the right bytes.
 func (a *adapter) openLayer(ctx context.Context, l layer) (io.ReadCloser, error) {
+	if strings.HasPrefix(l.URL, ociScheme) {
+		return a.openOCI(ctx, l)
+	}
 	target, err := url.Parse(l.URL)
 	if err != nil {
 		return nil, err

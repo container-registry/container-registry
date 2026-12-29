@@ -28,6 +28,7 @@ import (
 const (
 	configMediaType = "application/vnd.cncf.helm.config.v1+json"
 	chartMediaType  = "application/vnd.cncf.helm.chart.content.v1.tar+gzip"
+	provMediaType   = "application/vnd.cncf.helm.chart.provenance.v1.prov"
 )
 
 // ociArtifact is a chart as an OCI registry serves it.
@@ -35,11 +36,13 @@ type ociArtifact struct {
 	record
 	Manifest  []byte
 	ConfigRaw []byte
+	// Provenance is the .prov file, a layer without a URL.
+	Provenance []byte
 }
 
-func (a *ociArtifact) bytes() int { return len(a.Manifest) + len(a.ConfigRaw) }
+func (a *ociArtifact) bytes() int { return len(a.Manifest) + len(a.ConfigRaw) + len(a.Provenance) }
 
-// layer is content that stays upstream.
+// layer is content that stays upstream if it has a URL.
 type layer struct {
 	URL    string
 	Digest digest.Digest
@@ -50,26 +53,32 @@ type layer struct {
 // Harbors, and one Harbor after its cache is gone, must get the same digest, so
 // nothing but the chart goes in: no time of creation, neither from a clock nor
 // from the index, which gets new times whenever its owner rebuilds it.
-func buildArtifact(meta *chart.Metadata, origin string, content layer) (*ociArtifact, error) {
+func buildArtifact(meta *chart.Metadata, origin string, content layer, prov []byte) (*ociArtifact, error) {
 	config, err := json.Marshal(meta)
 	if err != nil {
 		return nil, err
 	}
+	// the chart comes first: Harbor reads values and readme from the first layer
+	layers := []layer{content}
+	descriptors := []v1.Descriptor{{MediaType: chartMediaType, Digest: content.Digest, Size: content.Size}}
+	if prov != nil {
+		l := layer{Digest: digest.FromBytes(prov), Size: int64(len(prov))}
+		layers = append(layers, l)
+		descriptors = append(descriptors, v1.Descriptor{MediaType: provMediaType, Digest: l.Digest, Size: l.Size})
+	}
 	manifest, err := json.Marshal(v1.Manifest{
-		Versioned: specs.Versioned{SchemaVersion: 2},
-		MediaType: v1.MediaTypeImageManifest,
-		Config:    v1.Descriptor{MediaType: configMediaType, Digest: digest.FromBytes(config), Size: int64(len(config))},
-		Layers: []v1.Descriptor{
-			{MediaType: chartMediaType, Digest: content.Digest, Size: content.Size},
-		},
+		Versioned:   specs.Versioned{SchemaVersion: 2},
+		MediaType:   v1.MediaTypeImageManifest,
+		Config:      v1.Descriptor{MediaType: configMediaType, Digest: digest.FromBytes(config), Size: int64(len(config))},
+		Layers:      descriptors,
 		Annotations: annotationsOf(meta, origin),
 	})
 	if err != nil {
 		return nil, err
 	}
 	return &ociArtifact{
-		record:   record{Digest: digest.FromBytes(manifest), Size: int64(len(manifest)), Config: digest.FromBytes(config), Layers: []layer{content}},
-		Manifest: manifest, ConfigRaw: config,
+		record:   record{Digest: digest.FromBytes(manifest), Size: int64(len(manifest)), Config: digest.FromBytes(config), Layers: layers},
+		Manifest: manifest, ConfigRaw: config, Provenance: prov,
 	}, nil
 }
 

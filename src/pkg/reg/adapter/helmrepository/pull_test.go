@@ -88,7 +88,9 @@ type repository struct {
 	files map[string][]byte
 	hits  map[string]int
 	down  bool
-	gzip  bool // says that its files are compressed, as some servers do for .tgz
+	gzip  bool         // says that its files are compressed, as some servers do for .tgz
+	oci   http.Handler // for /v2/
+	fail  map[string]int
 }
 
 func newRepository(t *testing.T, index string, files map[string][]byte) *repository {
@@ -97,9 +99,15 @@ func newRepository(t *testing.T, index string, files map[string][]byte) *reposit
 		r.files["/"+name] = content
 	}
 	r.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if r.oci != nil && strings.HasPrefix(req.URL.Path, "/v2/") {
+			r.oci.ServeHTTP(w, req)
+			return
+		}
 		r.hits[req.URL.Path]++
 		content, ok := r.files[req.URL.Path]
 		switch {
+		case r.fail[req.URL.Path] != 0:
+			w.WriteHeader(r.fail[req.URL.Path])
 		case r.down:
 			w.WriteHeader(http.StatusBadGateway)
 		case !ok:
@@ -302,7 +310,7 @@ func TestAliasesInChartYAML(t *testing.T) {
 func TestDigestStaysTheSame(t *testing.T) {
 	meta, err := readMetadata(t.Context(), bytes.NewReader(demoArchive(t)))
 	require.NoError(t, err)
-	art, err := buildArtifact(meta, "charts.example.com/stable", layer{Digest: digest.Digest("sha256:" + strings.Repeat("a", 64)), Size: 42})
+	art, err := buildArtifact(meta, "charts.example.com/stable", layer{Digest: digest.Digest("sha256:" + strings.Repeat("a", 64)), Size: 42}, nil)
 	require.NoError(t, err)
 	assert.Equal(t, "sha256:b68acdfd247c4a472f4a1f2f3eb8139ebfdab89bcd11ca4c5b34021a7dd1fe99", art.Digest.String())
 }
