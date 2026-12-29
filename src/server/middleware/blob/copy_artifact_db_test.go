@@ -17,10 +17,12 @@
 package blob
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -31,8 +33,10 @@ import (
 	"github.com/goharbor/harbor/src/controller/artifact"
 	"github.com/goharbor/harbor/src/controller/blob"
 	"github.com/goharbor/harbor/src/lib/orm"
+	"github.com/goharbor/harbor/src/lib/q"
 	"github.com/goharbor/harbor/src/pkg"
 	pkgart "github.com/goharbor/harbor/src/pkg/artifact"
+	blob_models "github.com/goharbor/harbor/src/pkg/blob/models"
 	"github.com/goharbor/harbor/src/pkg/repository/model"
 	htesting "github.com/goharbor/harbor/src/testing"
 )
@@ -187,6 +191,15 @@ func (s *copyArtifactTestSuite) push(name string, layers ...string) func(ctx con
 	}
 }
 
+// lastBlobFirst lists the blobs with the highest ID first. The query has no order, so the database may do that too.
+type lastBlobFirst struct{ blob.Controller }
+
+func (c lastBlobFirst) List(ctx context.Context, query *q.Query) ([]*blob_models.Blob, error) {
+	blobs, err := c.Controller.List(ctx, query)
+	slices.SortFunc(blobs, func(a, b *blob_models.Blob) int { return cmp.Compare(b.ID, a.ID) })
+	return blobs, err
+}
+
 func (s *copyArtifactTestSuite) TestTwoPushesWithTheSameLayersInOppositeOrder() {
 	s.WithProject(func(projectID int64, name string) {
 		ids, l := s.layers(projectID, 3)
@@ -204,9 +217,8 @@ func (s *copyArtifactTestSuite) TestCopyAndPushWithTheSameLayers() {
 		for _, d := range l[:2] {
 			s.ExecSQL(`INSERT INTO artifact_blob (digest_af, digest_blob) VALUES (?, ?)`, manifest, d)
 		}
-		// an unsorted query now returns the last layer first
-		s.ExecSQL(`UPDATE blob SET update_time = now() WHERE id = ?`, ids[1])
-		s.ExecSQL(`UPDATE blob SET update_time = now() WHERE id = ?`, ids[0])
+		defer func(c blob.Controller) { blobController = c }(blobController)
+		blobController = lastBlobFirst{blobController}
 
 		s.runTogether(projectID, ids[1], s.push(name, l[0], l[1], l[2]), func(ctx context.Context) int {
 			return s.copy(ctx, projectID, name, name+"/a", manifest)
