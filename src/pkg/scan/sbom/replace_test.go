@@ -189,39 +189,48 @@ func TestSecondRequestConflicts(t *testing.T) {
 	db := &htesting.Suite{}
 	db.SetT(t)
 	db.SetupSuite()
-	ctx := db.Context()
 
-	img := &artifact.Artifact{Artifact: art.Artifact{ID: 434390, ProjectID: 1, ManifestMediaType: v1.MimeTypeDockerArtifact}}
-	handler := &scanHandler{SBOMMgrFunc: func() Manager { return Mgr }, TaskMgrFunc: func() task.Manager { return task.Mgr }}
-	_, err := Mgr.Create(ctx, &sbomModel.Report{ArtifactID: img.ID, RegistrationUUID: registeredScanner.UUID,
-		MimeType: v1.MimeTypeSBOMReport, MediaType: sbomMediaTypeSpdx, ReportSummary: `{"sbom_digest": "sha256:old"}`})
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, Mgr.DeleteByArtifactID(ctx, img.ID)) })
-	execID, err := task.ExecMgr.Create(ctx, job.SBOMJobVendorType, img.ID, task.ExecutionTriggerManual)
-	require.NoError(t, err)
+	for i, old := range []bool{true, false} {
+		t.Run(fmt.Sprintf("old SBOM %t", old), func(t *testing.T) {
+			ctx := db.Context()
 
-	var taskID int64
-	second := make(chan error, 1)
-	require.NoError(t, orm.WithTransaction(func(txCtx context.Context) error {
-		rps, err := handler.MakePlaceHolder(txCtx, img, registeredScanner)
-		if err != nil {
-			return err
-		}
-		if taskID, err = task.Mgr.CreateRecord(txCtx, execID, map[string]any{"report_uuids": []string{rps[0].UUID}}); err != nil {
-			return err
-		}
-		go func() {
-			second <- orm.WithTransaction(func(ctx context.Context) error {
-				_, err := handler.MakePlaceHolder(ctx, img, registeredScanner)
-				return err
-			})(db.Context())
-		}()
-		time.Sleep(500 * time.Millisecond) // time for the second one to reach the row
-		return nil
-	})(ctx))
-	t.Cleanup(func() {
-		require.NoError(t, task.Mgr.Update(ctx, &task.Task{ID: taskID, Status: job.SuccessStatus.String()}, "Status"))
-		require.NoError(t, task.ExecMgr.Delete(ctx, execID))
-	})
-	require.True(t, errors.IsConflictErr(<-second), "only one of two requests may start a job")
+			img := &artifact.Artifact{Artifact: art.Artifact{ID: int64(434390 + i), ProjectID: 1, ManifestMediaType: v1.MimeTypeDockerArtifact}}
+			handler := &scanHandler{SBOMMgrFunc: func() Manager { return Mgr }, TaskMgrFunc: func() task.Manager { return task.Mgr }}
+			if old {
+				_, err := Mgr.Create(ctx, &sbomModel.Report{ArtifactID: img.ID, RegistrationUUID: registeredScanner.UUID,
+					MimeType: v1.MimeTypeSBOMReport, MediaType: sbomMediaTypeSpdx, ReportSummary: `{"sbom_digest": "sha256:old"}`})
+				require.NoError(t, err)
+			}
+			t.Cleanup(func() { require.NoError(t, Mgr.DeleteByArtifactID(ctx, img.ID)) })
+			execID, err := task.ExecMgr.Create(ctx, job.SBOMJobVendorType, img.ID, task.ExecutionTriggerManual)
+			require.NoError(t, err)
+
+			var taskID int64
+			second := make(chan error, 1)
+			require.NoError(t, orm.WithTransaction(func(txCtx context.Context) error {
+				rps, err := handler.MakePlaceHolder(txCtx, img, registeredScanner)
+				if err != nil {
+					return err
+				}
+				if taskID, err = task.Mgr.CreateRecord(txCtx, execID, map[string]any{"report_uuids": []string{rps[0].UUID}}); err != nil {
+					return err
+				}
+				go func() {
+					second <- orm.WithTransaction(func(ctx context.Context) error {
+						_, err := handler.MakePlaceHolder(ctx, img, registeredScanner)
+						return err
+					})(db.Context())
+				}()
+				time.Sleep(500 * time.Millisecond) // time for the second one to reach the row
+				return nil
+			})(ctx))
+			t.Cleanup(func() {
+				require.NoError(t, task.Mgr.Update(ctx, &task.Task{ID: taskID, Status: job.SuccessStatus.String()}, "Status"))
+				require.NoError(t, task.ExecMgr.Delete(ctx, execID))
+			})
+			err = <-second
+			require.True(t, errors.IsConflictErr(err), "only one of two requests may start a job, got: %v", err)
+			require.EqualError(t, err, conflictMessage)
+		})
+	}
 }

@@ -48,6 +48,7 @@ import (
 const (
 	sbomMimeType      = "application/vnd.goharbor.harbor.sbom.v1"
 	sbomMediaTypeSpdx = "application/spdx+json"
+	conflictMessage   = "a previous sbom generate process is running"
 )
 
 func init() {
@@ -200,7 +201,7 @@ func (h *scanHandler) MakePlaceHolder(ctx context.Context, art *artifact.Artifac
 			return nil, err
 		}
 		if !h.TaskMgrFunc().IsTaskFinished(ctx, rpt.UUID) {
-			return nil, errors.ConflictError(nil).WithMessage("a previous sbom generate process is running")
+			return nil, errors.ConflictError(nil).WithMessage(conflictMessage)
 		}
 		existing[rpt.MimeType] = rpt.UUID
 	}
@@ -232,7 +233,8 @@ func (h *scanHandler) MakePlaceHolder(ctx context.Context, art *artifact.Artifac
 		}
 
 		if err := orm.WithTransaction(create)(orm.SetTransactionOpNameToContext(ctx, "tx-make-report-placeholder-sbom")); err != nil {
-			return nil, err
+			// without an old row there is nothing to lock: the second request waits in the insert
+			return nil, orm.WrapConflictError(err, conflictMessage)
 		}
 		reports = append(reports, &scanModel.Report{
 			RegistrationUUID: r.UUID,
