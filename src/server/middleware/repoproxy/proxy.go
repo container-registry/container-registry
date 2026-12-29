@@ -99,9 +99,8 @@ func handleBlob(w http.ResponseWriter, r *http.Request, next http.Handler) error
 	if err != nil {
 		return err
 	}
-	// UseLocalBlob and the cache fill send this HEAD to learn what the cache holds. Their secret counts even when
-	// it has expired, asking the cache again would start a loop.
-	if r.Method == http.MethodHead && p.IsProxy() && (secret.GetSecret(r) != "" || isProxySession(ctx, art.ProjectName)) {
+	// UseLocalBlob and the cache fill send this HEAD to learn what the cache holds
+	if r.Method == http.MethodHead && p.IsProxy() && isProxySession(ctx, art.ProjectName) {
 		next.ServeHTTP(w, r)
 		return nil
 	}
@@ -139,6 +138,12 @@ func handleBlob(w http.ResponseWriter, r *http.Request, next http.Handler) error
 	// Apply repository filter: if proxy_cache_filter_pattern is set, the repository must match
 	if err := checkRepositoryFilter(p, art); err != nil {
 		return err
+	}
+
+	// a cache check whose secret has expired is answered from the cache too, asking the cache again would start a loop
+	if r.Method == http.MethodHead && p.IsProxy() && secret.GetSecret(r) != "" {
+		next.ServeHTTP(w, r)
+		return nil
 	}
 
 	if p.IsProxy() && config.Metric().Enabled {
