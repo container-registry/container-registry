@@ -784,6 +784,20 @@ func (b *idleTimeoutBody) Close() error {
 	return b.ReadCloser.Close()
 }
 
+// sameHost compares host and port. Letter case and the default port of the scheme make no difference.
+func sameHost(a, b *url.URL) bool {
+	return strings.EqualFold(a.Hostname(), b.Hostname()) && explicitPort(a) == explicitPort(b)
+}
+
+// explicitPort returns the port, or empty for the default port of the scheme
+func explicitPort(u *url.URL) string {
+	port := u.Port()
+	if (u.Scheme == "https" && port == "443") || (u.Scheme == "http" && port == "80") {
+		return ""
+	}
+	return port
+}
+
 func (c *client) do(req *http.Request) (*http.Response, error) {
 	for _, interceptor := range c.interceptors {
 		if err := interceptor.Intercept(req); err != nil {
@@ -832,7 +846,7 @@ func (c *client) do(req *http.Request) (*http.Response, error) {
 			code = errors.RangeNotSatisfiableCode
 		}
 		return nil, errors.New(nil).WithCode(code).
-			WithUpstreamRedirected(resp.Request.URL.Host != req.URL.Host).
+			WithUpstreamRedirected(!sameHost(resp.Request.URL, req.URL)).
 			WithMessagef("http status code: %d, body: %s", resp.StatusCode, string(body)).
 			WithRetryAfter(resp.Header.Get("Retry-After")).
 			WithUpstreamStatus(resp.StatusCode)
