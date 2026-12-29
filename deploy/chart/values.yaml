@@ -1941,6 +1941,75 @@ harbor-scanner-trivy:
     dbRepository: mirror.gcr.io/aquasec/trivy-db,ghcr.io/aquasecurity/trivy-db
     javaDBRepository: mirror.gcr.io/aquasec/trivy-java-db,ghcr.io/aquasecurity/trivy-java-db
 
+# Registers scanner adapters that run outside this chart with Harbor, in a post-install and post-upgrade Job.
+# Renders nothing while `extra` is empty.
+scannerRegistration:
+  # -- Render the registration Job. It also needs at least one entry in `extra`.
+  enabled: true
+  # -- Harbor user that registers the scanners. Needs the system admin role.
+  username: admin
+  # -- Secret with the password of `username`. Empty uses the admin password of this release
+  # (`existingSecretAdminPassword`, or the generated core Secret).
+  existingSecret: ""
+  # -- Key of the password in `existingSecret`
+  existingSecretPasswordKey: password
+  # -- Scanners to register. Each entry needs `name` and `url`; optional keys are `description`,
+  # `default` (make it the default scanner), `useInternalAddr`, `skipCertVerify` and
+  # `apiKeySecret` (`name` and `key` of a Secret that holds the adapter API key).
+  # @default -- `[]`
+  extra: []
+  #  - name: my-scanner
+  #    url: http://my-scanner.scanners.svc:8080
+  #    description: Scanner in the scanners namespace
+  #    default: false
+  #    apiKeySecret:
+  #      name: my-scanner-api-key
+  #      key: api-key
+  # -- Job image. Needs `sh`, `curl` and `sed`.
+  image:
+    # -- Registry host override (`global.imageRegistry` wins)
+    registry: docker.io
+    # -- Repository path
+    repository: curlimages/curl
+    # -- Image tag
+    tag: 8.23.0
+    # -- Pin by digest (sha256:...); used instead of tag when set
+    digest: ""
+  # -- Seconds the script waits for Harbor and the adapters to answer, counted from its start.
+  # After that it stops and the Job fails.
+  waitSeconds: 600
+  # -- Seconds the Job may run in total. Must be larger than `waitSeconds`.
+  activeDeadlineSeconds: 720
+  # -- Retries of the Job pod before the Job fails. The script does its own retries, so this stays 0.
+  backoffLimit: 0
+  # -- Annotations for the Job pod
+  podAnnotations: {}
+  # -- Node selector for the Job pod
+  nodeSelector: {}
+  # -- Tolerations for the Job pod
+  tolerations: []
+  # -- Affinity for the Job pod
+  affinity: {}
+  # -- Pod security context. Set `runAsUser` to null on OpenShift.
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 65534
+    seccompProfile:
+      type: RuntimeDefault
+  # -- Container security context
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: [ALL]
+  # -- Resources of the Job container
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 64Mi
+
 # ============================================================================
 # 5. TLS CONFIGURATION
 # ============================================================================

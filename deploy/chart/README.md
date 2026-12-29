@@ -529,6 +529,52 @@ tls:
 
 `harbor-scanner-trivy.enabled: true` deploys the Trivy adapter from the [harbor-scanner-trivy](https://github.com/container-registry/harbor-scanner-trivy/tree/main/deploy/chart) subchart instead of the built-in `trivy.*` templates; it wins when both are enabled. Its values follow that chart's shape, and its Redis URL defaults to the bundled Valkey, so set `harbor-scanner-trivy.redis.url` for external Redis or Valkey auth. Key map: [MIGRATION-REFERENCE](docs/MIGRATION-REFERENCE.md).
 
+### Registering external scanners
+
+`scannerRegistration.extra` lists scanner adapters that run outside this chart. A Job calls the Harbor API and registers them. Nothing renders while the list is empty.
+
+```yaml
+scannerRegistration:
+  extra:
+    - name: my-scanner
+      url: http://my-scanner.scanners.svc:8080
+      default: true            # optional, at most one entry
+      apiKeySecret:            # optional, for adapters that require an API key
+        name: my-scanner-api-key
+        key: api-key
+```
+
+The Job is a normal Job of the release, not a Helm hook. It runs on install and on every upgrade, because its name carries a hash of its spec and the release revision, and Helm removes the Job of the previous revision. Its pod never restarts, so the log of a failed run stays.
+
+The script looks each scanner up by name. A new name is registered, a changed URL or setting is updated, and an unchanged entry is left alone. An entry with `apiKeySecret` is updated on every run, so a rotated key reaches Harbor. Removing an entry from the list does not remove the scanner from Harbor. The name `Trivy` is reserved by Harbor.
+
+If Harbor or the adapter does not answer, the script retries for `scannerRegistration.waitSeconds` (600) in total and then stops. A wrong user or password stops it at once. In both cases the Job fails, and the last line of its log says what failed and which value to set:
+
+```shell
+kubectl logs job/<release>-harbor-scanner-registration-<hash>
+```
+
+The Job runs as `scannerRegistration.username` with the release admin password, or with the password in `scannerRegistration.existingSecret`.
+
+What a failed Job does to the release depends on the tool:
+
+- `helm upgrade` and `helm upgrade --wait` do not wait for the Job and return success (seen with Helm 3.19 and 4.3). Read the Job to see how it ended. With `--wait --wait-for-jobs` the upgrade fails when the Job fails, and the release shows as failed.
+- The Job of a failed upgrade stays in the namespace, because Helm does not remove resources of a failed revision. Delete it with `kubectl -n <namespace> delete job -l app.kubernetes.io/component=scanner-registration,app.kubernetes.io/instance=<release>` once the cause is fixed.
+- Flux waits for Jobs by default. A failed registration fails the HelmRelease and can start its rollback. To opt out, set `disableWaitForJobs: true` under `spec.install`, `spec.upgrade` and `spec.rollback`.
+- Argo CD shows the application as Degraded. The Job name only changes with its spec, and Argo CD renders with revision 1. After a rotated API key alone, nothing changes in the manifest, so start the Job again by hand: delete the Job, then sync.
+
+```shell
+kubectl -n <namespace> delete job -l app.kubernetes.io/component=scanner-registration,app.kubernetes.io/instance=<release>
+argocd app sync <application>
+```
+
+Things to check:
+
+- Harbor must accept writes. A Harbor in read-only mode rejects the registration and the Job fails.
+- Harbor pings the adapter when it creates a scanner. If the adapter does not answer, Harbor returns HTTP 500 and the Job retries until `waitSeconds` is used up. When `proxy` is set, add the adapter host to `proxy.noProxy` for in-cluster adapters.
+- With a service mesh, add the sidecar annotation your mesh needs to `scannerRegistration.podAnnotations`, or the Job cannot reach Harbor.
+- On OpenShift, set `scannerRegistration.podSecurityContext.runAsUser` to `null`.
+
 ### HPA / Autoscaling
 
 Per-component HPAs target the matching Deployment (or the trivy StatefulSet) and the controller template OMITS `replicas:` whenever `autoscaling.enabled=true` — otherwise each `helm upgrade` would reset the count and fight the HPA. Available on `core`, `jobservice`, `registry`, `portal`, and `trivy`.
@@ -1315,6 +1361,26 @@ Kubernetes: `>=1.28.0-0`
 | registry.storageCredentials.s3.existingSecretSecretKeyKey | string | `"REGISTRY_STORAGE_S3_SECRETKEY"` | Key in `existingSecret` holding the secret access key. |
 | registry.tolerations | list | `[]` | Tolerations for Registry pods |
 | registry.topologySpreadConstraints | list | `[]` | Topology spread constraints for pod scheduling |
+| scannerRegistration.activeDeadlineSeconds | int | `720` | Seconds the Job may run in total. Must be larger than `waitSeconds`. |
+| scannerRegistration.affinity | object | `{}` | Affinity for the Job pod |
+| scannerRegistration.backoffLimit | int | `0` | Retries of the Job pod before the Job fails. The script does its own retries, so this stays 0. |
+| scannerRegistration.enabled | bool | `true` | Render the registration Job. It also needs at least one entry in `extra`. |
+| scannerRegistration.existingSecret | string | `""` | Secret with the password of `username`. Empty uses the admin password of this release (`existingSecretAdminPassword`, or the generated core Secret). |
+| scannerRegistration.existingSecretPasswordKey | string | `"password"` | Key of the password in `existingSecret` |
+| scannerRegistration.extra | list | `[]` | Scanners to register. Each entry needs `name` and `url`; optional keys are `description`, `default` (make it the default scanner), `useInternalAddr`, `skipCertVerify` and `apiKeySecret` (`name` and `key` of a Secret that holds the adapter API key). |
+| scannerRegistration.image | object | `{"digest":"","registry":"docker.io","repository":"curlimages/curl","tag":"8.23.0"}` | Job image. Needs `sh`, `curl` and `sed`. |
+| scannerRegistration.image.digest | string | `""` | Pin by digest (sha256:...); used instead of tag when set |
+| scannerRegistration.image.registry | string | `"docker.io"` | Registry host override (`global.imageRegistry` wins) |
+| scannerRegistration.image.repository | string | `"curlimages/curl"` | Repository path |
+| scannerRegistration.image.tag | string | `"8.23.0"` | Image tag |
+| scannerRegistration.nodeSelector | object | `{}` | Node selector for the Job pod |
+| scannerRegistration.podAnnotations | object | `{}` | Annotations for the Job pod |
+| scannerRegistration.podSecurityContext | object | `{"runAsNonRoot":true,"runAsUser":65534,"seccompProfile":{"type":"RuntimeDefault"}}` | Pod security context. Set `runAsUser` to null on OpenShift. |
+| scannerRegistration.resources | object | `{"limits":{"memory":"64Mi"},"requests":{"cpu":"10m","memory":"32Mi"}}` | Resources of the Job container |
+| scannerRegistration.securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"readOnlyRootFilesystem":true}` | Container security context |
+| scannerRegistration.tolerations | list | `[]` | Tolerations for the Job pod |
+| scannerRegistration.username | string | `"admin"` | Harbor user that registers the scanners. Needs the system admin role. |
+| scannerRegistration.waitSeconds | int | `600` | Seconds the script waits for Harbor and the adapters to answer, counted from its start. After that it stops and the Job fails. |
 | secretKey | string | auto-generated | Secret key for encryption (16 characters) Used for encrypting credentials stored in the database |
 | tls.certManager.duration | string | `"2160h"` | Certificate duration |
 | tls.certManager.enabled | bool | `false` | Enable cert-manager for TLS certificates |

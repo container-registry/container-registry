@@ -1,0 +1,222 @@
+{{- /* Quotes a string for the shell. Kubernetes expands $(VAR) in args before the shell runs, so every $ is doubled. */}}
+{{- define "harbor.scannerRegistration.quote" -}}
+{{- . | replace "'" "'\\''" | replace "$" "$$" | squote -}}
+{{- end }}
+{{- define "harbor.scannerRegistration.spec" -}}
+{{- $reg := .Values.scannerRegistration -}}
+{{- $default := "" -}}
+{{- range $reg.extra }}{{ if .default }}{{ $default = .name }}{{ end }}{{ end -}}
+backoffLimit: {{ $reg.backoffLimit }}
+activeDeadlineSeconds: {{ $reg.activeDeadlineSeconds }}
+podFailurePolicy:
+  rules:
+    - action: Ignore
+      onPodConditions:
+        - type: DisruptionTarget
+          status: "True"
+template:
+  metadata:
+    labels:
+      {{- with .Values.commonLabels }}
+      {{- toYaml . | nindent 6 }}
+      {{- end }}
+      {{- include "harbor.componentSelectorLabels" (dict "root" . "component" "scanner-registration") | nindent 6 }}
+    {{- with (include "harbor.annotations" (dict "root" . "local" $reg.podAnnotations)) }}
+    annotations:
+      {{- . | nindent 6 }}
+    {{- end }}
+  spec:
+    {{- include "harbor.imagePullSecrets" . | nindent 4 }}
+    restartPolicy: Never
+    automountServiceAccountToken: false
+    {{- with .Values.global.priorityClassName }}
+    priorityClassName: {{ . | quote }}
+    {{- end }}
+    securityContext:
+      {{- toYaml $reg.podSecurityContext | nindent 6 }}
+    containers:
+      - name: register
+        image: {{ include "harbor.image" (dict "imageRoot" $reg.image "component" "scannerRegistration" "root" .) }}
+        imagePullPolicy: {{ include "harbor.imagePullPolicy" . }}
+        securityContext:
+          {{- toYaml $reg.securityContext | nindent 10 }}
+        env:
+          - name: HARBOR_API
+            value: {{ include "harbor.core.url" . }}/api/v2.0
+          - name: HARBOR_USERNAME
+            value: {{ $reg.username | quote }}
+          - name: HARBOR_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                {{- if $reg.existingSecret }}
+                name: {{ $reg.existingSecret | quote }}
+                key: {{ $reg.existingSecretPasswordKey | quote }}
+                {{- else if .Values.existingSecretAdminPassword }}
+                name: {{ .Values.existingSecretAdminPassword | quote }}
+                key: {{ .Values.existingSecretAdminPasswordKey | default "HARBOR_ADMIN_PASSWORD" | quote }}
+                {{- else }}
+                name: {{ include "harbor.core" . }}
+                key: HARBOR_ADMIN_PASSWORD
+                {{- end }}
+          {{- range $i, $scanner := $reg.extra }}
+          {{- with $scanner.apiKeySecret }}
+          - name: API_KEY_{{ $i }}
+            valueFrom:
+              secretKeyRef:
+                name: {{ .name | quote }}
+                key: {{ .key | default "api-key" | quote }}
+          {{- end }}
+          {{- end }}
+        command: ["/bin/sh", "-ec"]
+        args:
+          - |
+            start=$(date +%s)
+            budget={{ $reg.waitSeconds }}
+            stop() { echo "$*" >&2; exit 1; }
+            call() { # method path [body]; sets code, Harbor's answer lands in /tmp/body
+              : > /tmp/body
+              code=$(curl -sS --connect-timeout 5 --max-time 30 -o /tmp/body -w '%{http_code}' \
+                -u "$HARBOR_USERNAME:$HARBOR_PASSWORD" -X "$1" -H 'Content-Type: application/json' \
+                ${3:+-d "$3"} "$HARBOR_API$2") || true
+            }
+            waitmore() { # stops the Job when the time budget is used up, else sleeps
+              if [ $(($(date +%s) - start + 10)) -ge "$budget" ]; then
+                [ ! -s /tmp/body ] || { cat /tmp/body >&2; echo >&2; }
+                stop "$1 $2 got no good answer from Harbor within $budget seconds (last answer: HTTP $code, 000 means no connection). Check that Harbor core runs and can reach the adapter, or raise scannerRegistration.waitSeconds."
+              fi
+              echo "$1 $2 answered HTTP $code, trying again in 10 seconds"
+              sleep 10
+            }
+            retry() { # like call, but waits while Harbor, or the adapter behind it, does not answer
+              while :; do
+                call "$@"
+                case "$code" in 000|5??) ;; *) return 0 ;; esac
+                waitmore "$1" "$2"
+              done
+            }
+            expect() { # status action; stops the Job on any other status
+              [ "$code" != "$1" ] || return 0
+              case "$code" in 401|403)
+                stop "Harbor rejected the user $HARBOR_USERNAME (HTTP $code): set scannerRegistration.username and scannerRegistration.existingSecret to a Harbor admin and its current password." ;;
+              esac
+              cat /tmp/body >&2; echo >&2
+              stop "$2 failed: Harbor answered HTTP $code (see the line above). Check the scanner entry in scannerRegistration.extra."
+            }
+            field() { tr -d '\n' < /tmp/body | sed -n "s/.*\"$1\": *\"\{0,1\}\([^\",}]*\).*/\1/p"; }
+            find() { # URL-encoded name; sets id, url, auth and disabled of that registration
+              retry GET "/scanners?ex_name=$1"
+              expect 200 "looking up a scanner"
+              id=$(field uuid); url=$(field url); auth=$(field auth); disabled=$(field disabled)
+            }
+            register() { # name encoded-name url api-key body field...
+              name=$1 enc=$2 want=$3 key=$4 body=$5
+              find "$2"
+              shift 5
+              if [ -n "$key" ]; then
+                key=$(printf '%s' "$key" | sed 's/[\\"]/\\&/g')
+                body="${body%?},\"auth\":\"APIKey\",\"access_credential\":\"$key\"}"
+              fi
+              if [ -z "$id" ]; then
+                # A POST that timed out may have created the scanner: look the name up before each new try.
+                try=0
+                while :; do
+                  if [ "$try" -gt 0 ]; then
+                    find "$enc"
+                    if [ -n "$id" ]; then echo "scanner $name registered"; return; fi
+                  fi
+                  try=$((try + 1))
+                  call POST /scanners "$body"
+                  case "$code" in 000|5??) ;; *) break ;; esac
+                  waitmore POST /scanners
+                done
+                expect 201 "registering scanner $name at $want"
+                echo "scanner $name registered"
+                return
+              fi
+              # Harbor never returns the API key, so a scanner with one is always updated.
+              same=true; [ -z "$key" ] || same=
+              for f in "$@"; do grep -qF -e "$f" /tmp/body || same=; done
+              if [ -n "$same" ]; then echo "scanner $name unchanged"; return; fi
+              if [ "$url" != "$want" ]; then
+                # A credential typed into Harbor must not follow the scanner to another address.
+                if [ -n "$auth" ] && [ -z "$key" ]; then
+                  stop "The scanner $name has a credential in Harbor and its URL changes from $url to $want: set apiKeySecret for it in scannerRegistration.extra, or remove the scanner in Harbor."
+                fi
+              fi
+              # An update resets what it leaves out: keep the deactivated state and a credential set in Harbor.
+              body="${body%?},\"disabled\":${disabled:-false}}"
+              if [ -n "$auth" ] && [ -z "$key" ]; then body="${body%?},\"auth\":\"$auth\"}"; fi
+              retry PUT "/scanners/$id" "$body"
+              expect 200 "updating scanner $name"
+              echo "scanner $name updated"
+            }
+            retry GET /scanners
+            expect 200 "listing scanners"
+            {{- range $i, $scanner := $reg.extra }}
+            {{- $body := dict "name" .name "description" (.description | default "") "url" .url "use_internal_addr" (.useInternalAddr | default false) "skip_certVerify" (.skipCertVerify | default false) }}
+            register {{ .name | squote }} {{ .name | urlquery | squote }} {{ .url | squote }} {{ if .apiKeySecret }}"$API_KEY_{{ $i }}"{{ else }}''{{ end }} \
+              {{ include "harbor.scannerRegistration.quote" (toJson $body) }}
+            {{- range $k, $v := $body }} \
+              {{ include "harbor.scannerRegistration.quote" (printf "%q:%s" $k (toJson $v)) }}
+            {{- end }}
+            {{- end }}
+            {{- with $default }}
+            find {{ . | urlquery | squote }}
+            [ -n "$id" ] || stop {{ printf "The scanner %s was not found in Harbor after it was registered." . | squote }}
+            if [ "$(field is_default)" != true ]; then
+              retry PATCH "/scanners/$id" '{"is_default":true}'
+              expect 200 {{ printf "making %s the default scanner" . | squote }}
+              echo {{ printf "scanner %s is now the default" . | squote }}
+            fi
+            {{- end }}
+            echo "scanner registration finished"
+        resources:
+          {{- toYaml $reg.resources | nindent 10 }}
+        volumeMounts:
+          - name: tmp
+            mountPath: /tmp
+    volumes:
+      - name: tmp
+        emptyDir: {}
+    {{- include "harbor.podScheduling" (dict "component" $reg "root" $) | nindent 4 }}
+{{- end }}
+{{- $reg := .Values.scannerRegistration | default dict }}
+{{- if and $reg.enabled $reg.extra }}
+{{- if not $reg.image }}
+{{- fail "scannerRegistration.extra is set but the chart defaults are missing: with --reuse-values, add --reset-then-reuse-values or pass the full scannerRegistration block" }}
+{{- end }}
+{{- if le (int $reg.activeDeadlineSeconds) (int $reg.waitSeconds) }}
+{{- fail (printf "scannerRegistration.activeDeadlineSeconds (%v) must be larger than scannerRegistration.waitSeconds (%v), so that the script ends first and can write its last line" $reg.activeDeadlineSeconds $reg.waitSeconds) }}
+{{- end }}
+{{- $names := list }}
+{{- $default := "" }}
+{{- range $reg.extra }}
+{{- if has .name $names }}
+{{- fail (printf "scannerRegistration.extra lists the name %q twice: each scanner needs its own name" .name) }}
+{{- end }}
+{{- if eq .name "Trivy" }}
+{{- fail "scannerRegistration.extra cannot use the name \"Trivy\": Harbor reserves it for the built-in scanner" }}
+{{- end }}
+{{- $names = append $names .name }}
+{{- if .default }}
+{{- if $default }}
+{{- fail (printf "scannerRegistration.extra marks both %q and %q as the default scanner: Harbor has only one" $default .name) }}
+{{- end }}
+{{- $default = .name }}
+{{- end }}
+{{- end }}
+{{- $spec := include "harbor.scannerRegistration.spec" . }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  {{- /* The name follows the spec and the release revision, so every upgrade starts a new Job and Helm removes the old one. Only Secret names are in the spec, never their values. */}}
+  name: {{ include "harbor.fullname" . | trunc 32 | trimSuffix "-" }}-scanner-registration-{{ printf "%s/%d" $spec .Release.Revision | sha256sum | trunc 8 }}
+  labels:
+    {{- include "harbor.componentLabels" (dict "root" . "component" "scanner-registration") | nindent 4 }}
+  {{- with (include "harbor.annotations" (dict "root" . "local" dict)) }}
+  annotations:
+    {{- . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- $spec | nindent 2 }}
+{{- end }}

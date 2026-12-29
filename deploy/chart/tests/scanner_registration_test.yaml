@@ -1,0 +1,268 @@
+suite: scanner registration job
+templates:
+  - templates/scanner-registration.job.yaml
+set:
+  externalURL: https://harbor.example.com
+  database.host: postgres.example.com
+  harborAdminPassword: Harbor12345
+tests:
+  - it: renders nothing by default
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders nothing when disabled even with entries
+    set:
+      scannerRegistration.enabled: false
+      scannerRegistration.extra:
+        - name: s1
+          url: http://s1:8080
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders a normal Job for one entry
+    set:
+      scannerRegistration.extra:
+        - name: s1
+          url: http://s1:8080
+    asserts:
+      - isKind:
+          of: Job
+      - notExists:
+          path: metadata.annotations["helm.sh/hook"]
+      - notExists:
+          path: spec.ttlSecondsAfterFinished
+      - equal:
+          path: spec.template.spec.restartPolicy
+          value: Never
+      - equal:
+          path: spec.backoffLimit
+          value: 0
+      - equal:
+          path: spec.activeDeadlineSeconds
+          value: 720
+      - equal:
+          path: spec.podFailurePolicy.rules[0].onPodConditions[0].type
+          value: DisruptionTarget
+      - matchRegex:
+          path: metadata.name
+          pattern: "^RELEASE-NAME-harbor-scanner-registration-[0-9a-f]{8}$"
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: "budget=600"
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: docker.io/curlimages/curl:8.23.0
+      - equal:
+          path: spec.template.spec.containers[0].env[0].value
+          value: http://RELEASE-NAME-harbor-core:80/api/v2.0
+      - equal:
+          path: spec.template.spec.containers[0].env[2].valueFrom.secretKeyRef.name
+          value: RELEASE-NAME-harbor-core
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: "register 's1' 's1' 'http://s1:8080' ''"
+
+  - it: reads the password from existingSecretAdminPassword
+    set:
+      existingSecretAdminPassword: admin-pw
+      existingSecretAdminPasswordKey: pw
+      scannerRegistration.extra:
+        - name: s1
+          url: http://s1:8080
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env[2].valueFrom.secretKeyRef
+          value:
+            name: admin-pw
+            key: pw
+
+  - it: reads the password from scannerRegistration.existingSecret first
+    set:
+      existingSecretAdminPassword: admin-pw
+      scannerRegistration.existingSecret: reg-pw
+      scannerRegistration.username: registrar
+      scannerRegistration.extra:
+        - name: s1
+          url: http://s1:8080
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env[1].value
+          value: registrar
+      - equal:
+          path: spec.template.spec.containers[0].env[2].valueFrom.secretKeyRef
+          value:
+            name: reg-pw
+            key: password
+
+  - it: passes the API key from a Secret and sets the default scanner
+    set:
+      scannerRegistration.extra:
+        - name: s1
+          url: http://s1:8080
+          default: true
+          apiKeySecret:
+            name: s1-key
+            key: token
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: API_KEY_0
+            valueFrom:
+              secretKeyRef:
+                name: s1-key
+                key: token
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: "\"\\$API_KEY_0\""
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: "is_default\":true"
+
+  - it: escapes quotes and dollar signs from user text
+    set:
+      scannerRegistration.extra:
+        - name: s1
+          url: http://s1:8080
+          description: "it's $(HOME)"
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: "it'\\\\''s \\$\\$\\(HOME\\)"
+
+  - it: encodes the name in the lookup query
+    set:
+      scannerRegistration.extra:
+        - name: My Scanner
+          url: http://s1:8080
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: "'My\\+Scanner'"
+
+  - it: fails on duplicate names
+    set:
+      scannerRegistration.extra:
+        - name: s1
+          url: http://s1:8080
+        - name: s1
+          url: http://s2:8080
+    asserts:
+      - failedTemplate:
+          errorPattern: lists the name "s1" twice
+
+  - it: fails on two default scanners
+    set:
+      scannerRegistration.extra:
+        - name: s1
+          url: http://s1:8080
+          default: true
+        - name: s2
+          url: http://s2:8080
+          default: true
+    asserts:
+      - failedTemplate:
+          errorPattern: marks both "s1" and "s2" as the default
+
+  - it: fails on the reserved name Trivy
+    set:
+      scannerRegistration.extra:
+        - name: Trivy
+          url: http://s1:8080
+    asserts:
+      - failedTemplate:
+          errorPattern: reserves it for the built-in scanner
+
+  - it: rejects a name that starts with a dash through the schema
+    set:
+      scannerRegistration.extra:
+        - name: "-bad"
+          url: http://s1:8080
+    asserts:
+      - failedTemplate: {}
+
+  - it: rejects a url with a trailing slash through the schema
+    set:
+      scannerRegistration.extra:
+        - name: s1
+          url: http://s1:8080/
+    asserts:
+      - failedTemplate: {}
+
+  - it: applies scheduling and security settings
+    set:
+      scannerRegistration.nodeSelector:
+        disk: ssd
+      scannerRegistration.podSecurityContext.runAsUser: null
+      scannerRegistration.extra:
+        - name: s1
+          url: http://s1:8080
+    asserts:
+      - equal:
+          path: spec.template.spec.nodeSelector
+          value:
+            disk: ssd
+      - notExists:
+          path: spec.template.spec.securityContext.runAsUser
+
+  - it: keeps the name within 63 characters for a long release name
+    release:
+      name: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr
+    set:
+      scannerRegistration.extra:
+        - name: s1
+          url: http://s1:8080
+    asserts:
+      - matchRegex:
+          path: metadata.name
+          pattern: "^.{1,63}$"
+      - matchRegex:
+          path: metadata.name
+          pattern: "-scanner-registration-[0-9a-f]{8}$"
+
+  - it: fails when activeDeadlineSeconds does not leave room after waitSeconds
+    set:
+      scannerRegistration.waitSeconds: 600
+      scannerRegistration.activeDeadlineSeconds: 600
+      scannerRegistration.extra:
+        - name: s1
+          url: http://s1:8080
+    asserts:
+      - failedTemplate:
+          errorPattern: must be larger than scannerRegistration.waitSeconds
+
+  - it: puts the wait time into the script
+    set:
+      scannerRegistration.waitSeconds: 90
+      scannerRegistration.extra:
+        - name: s1
+          url: http://s1:8080
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: "budget=90"
+
+  - it: does not match a Service or PodDisruptionBudget selector of the chart
+    set:
+      scannerRegistration.extra:
+        - name: s1
+          url: http://s1:8080
+    asserts:
+      - equal:
+          path: spec.template.metadata.labels["app.kubernetes.io/component"]
+          value: scanner-registration
+
+  - it: looks the scanner up again before a repeated create
+    set:
+      scannerRegistration.extra:
+        - name: s1
+          url: http://s1:8080
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: '\[ "\$try" -gt 0 \]; then\s+find "\$enc"\s+if \[ -n "\$id" \]'
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: "cat /tmp/body >&2"
