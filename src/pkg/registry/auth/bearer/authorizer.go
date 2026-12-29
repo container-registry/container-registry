@@ -15,6 +15,7 @@
 package bearer
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -51,6 +52,9 @@ func NewAuthorizer(realm, service string, a lib.Authorizer, transport http.Round
 	return authorizer
 }
 
+// DropTokenKey is the context key of the func() that drops the cached token a request was sent with
+type DropTokenKey struct{}
+
 type authorizer struct {
 	realm      string
 	service    string
@@ -64,7 +68,7 @@ func (a *authorizer) Modify(req *http.Request) error {
 	scopes := parseScopes(req)
 
 	// get token
-	token, err := a.getToken(scopes)
+	token, err := a.getToken(req, scopes)
 	if err != nil {
 		return err
 	}
@@ -76,10 +80,11 @@ func (a *authorizer) Modify(req *http.Request) error {
 	return nil
 }
 
-func (a *authorizer) getToken(scopes []*scope) (*token, error) {
+func (a *authorizer) getToken(req *http.Request, scopes []*scope) (*token, error) {
 	// get token from cache first
 	token := a.cache.get(scopes)
 	if token != nil {
+		*req = *req.WithContext(context.WithValue(req.Context(), DropTokenKey{}, func() { a.cache.drop(token) }))
 		return token, nil
 	}
 

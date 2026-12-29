@@ -42,6 +42,7 @@ import (
 	"github.com/goharbor/harbor/src/lib/errors"
 	"github.com/goharbor/harbor/src/lib/log"
 	"github.com/goharbor/harbor/src/pkg/registry/auth"
+	"github.com/goharbor/harbor/src/pkg/registry/auth/bearer"
 	"github.com/goharbor/harbor/src/pkg/registry/interceptor"
 	"github.com/goharbor/harbor/src/pkg/registry/interceptor/readonly"
 )
@@ -780,6 +781,18 @@ func (c *client) do(req *http.Request) (*http.Response, error) {
 	}
 	utils.SetUserAgentHeader(req)
 	resp, err := c.client.Do(req) // nolint:gosec // G704: registry clients intentionally call administrator-configured registry endpoints
+	// the registry, not a redirect target, refused a cached token: try once more with a new one
+	drop, cached := req.Context().Value(bearer.DropTokenKey{}).(func())
+	if cached && err == nil && resp.StatusCode == http.StatusUnauthorized && resp.Request.Response == nil &&
+		req.Body == nil && (req.Method == http.MethodGet || req.Method == http.MethodHead) {
+		resp.Body.Close()
+		drop()
+		req.Header.Del("Authorization")
+		if err = c.authorizer.Modify(req); err != nil {
+			return nil, err
+		}
+		resp, err = c.client.Do(req) // nolint:gosec // G704: registry clients intentionally call administrator-configured registry endpoints
+	}
 	if err != nil {
 		return nil, err
 	}

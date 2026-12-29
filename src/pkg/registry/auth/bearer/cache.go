@@ -15,6 +15,7 @@
 package bearer
 
 import (
+	"maps"
 	"strings"
 	"sync"
 	"time"
@@ -82,6 +83,13 @@ func (c *cache) set(scopes []*scope, token *token) {
 		}
 	}
 	c.cache[c.key(scopes)] = token
+}
+
+// drop removes this very token, not one that has replaced it since
+func (c *cache) drop(rejected *token) {
+	c.Lock()
+	defer c.Unlock()
+	maps.DeleteFunc(c.cache, func(_ string, t *token) bool { return t == rejected })
 }
 
 func (c *cache) key(scopes []*scope) string {
