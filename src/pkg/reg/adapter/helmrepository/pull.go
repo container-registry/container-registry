@@ -395,7 +395,7 @@ func shorten(digests []string) string {
 	return fmt.Sprintf("%.64s and %d others", digests[0], len(digests)-1)
 }
 
-// openLayer streams a chart from upstream. A reader that reaches the end without an error has the right bytes.
+// openLayer streams a chart from upstream. Its last piece is held back until the sha256 of all bytes matches, so a caller that stops at the size gets the check too.
 func (s *source) openLayer(ctx context.Context, l layer) (io.ReadCloser, error) {
 	if strings.HasPrefix(l.URL, ociScheme) {
 		return s.openOCI(ctx, l)
@@ -412,22 +412,5 @@ func (s *source) openLayer(ctx context.Context, l layer) (io.ReadCloser, error) 
 		resp.Body.Close()
 		return nil, fmt.Errorf("%s has %d bytes instead of %d", withoutQuery(target), resp.ContentLength, l.Size)
 	}
-	return &verifiedBody{ReadCloser: resp.Body, left: l.Size, verifier: l.Digest.Verifier(), url: withoutQuery(target)}, nil
-}
-
-type verifiedBody struct {
-	io.ReadCloser
-	left     int64
-	verifier digest.Verifier
-	url      string
-}
-
-func (b *verifiedBody) Read(p []byte) (int, error) {
-	n, err := b.ReadCloser.Read(p)
-	_, _ = b.verifier.Write(p[:n])
-	b.left -= int64(n)
-	if b.left < 0 || errors.Is(err, io.EOF) && (b.left != 0 || !b.verifier.Verified()) {
-		return 0, fmt.Errorf("the content of %s changed", b.url)
-	}
-	return n, err
+	return &verifiedBody{ReadCloser: resp.Body, left: l.Size, verifier: l.Digest.Verifier(), what: withoutQuery(target)}, nil
 }

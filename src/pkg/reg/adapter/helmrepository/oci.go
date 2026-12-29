@@ -165,7 +165,7 @@ func (s *source) buildFromOCI(ctx context.Context, chart string, rel *release, r
 	return art, nil
 }
 
-// openOCI streams a blob. The library checks its digest.
+// openOCI streams a blob, checked as openLayer does.
 func (s *source) openOCI(ctx context.Context, l layer) (io.ReadCloser, error) {
 	ref, err := name.NewDigest(strings.TrimPrefix(l.URL, ociScheme) + "@" + l.Digest.String())
 	if err != nil {
@@ -179,9 +179,6 @@ func (s *source) openOCI(ctx context.Context, l layer) (io.ReadCloser, error) {
 	if err != nil {
 		return nil, ociError(err)
 	}
-	// the registry must not send more than its manifest says
-	return struct {
-		io.Reader
-		io.Closer
-	}{&limitedReader{r: body, left: l.Size, what: "layer " + l.Digest.String()}, body}, nil
+	// the registry library checks the digest only at EOF, which a caller that stops at the size never reads
+	return &verifiedBody{ReadCloser: body, left: l.Size, verifier: l.Digest.Verifier(), what: "layer " + l.Digest.String()}, nil
 }

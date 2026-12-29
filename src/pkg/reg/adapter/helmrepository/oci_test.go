@@ -263,3 +263,42 @@ func TestOCIRateLimitAndLongAnswer(t *testing.T) {
 	_, _, err = a.PullManifest("demo", "1.2.3_build.1")
 	assert.ErrorContains(t, err, "too long")
 }
+
+// A caller that stops at the size never reads an EOF, which is where the registry library checks the digest.
+func TestOCILayerIsCheckedAtItsSize(t *testing.T) {
+	raw := demoArchive(t)
+	r := newRepository(t, "", nil)
+	inner, corrupt := registry.New(registry.Logger(log.New(io.Discard, "", 0))), false
+	r.oci = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if corrupt && strings.HasSuffix(req.URL.Path, "/blobs/"+digest.FromBytes(raw).String()) {
+			bad := bytes.Clone(raw)
+			bad[len(bad)-1] ^= 1
+			_, _ = w.Write(bad)
+			return
+		}
+		inner.ServeHTTP(w, req)
+	})
+	r.files["/index.yaml"] = []byte(indexOf(entry(sum(raw), "oci://"+strings.TrimPrefix(r.URL, "http://")+"/charts/demo:1.2.3_build.1")))
+	pushOCI(t, r, "1.2.3_build.1", configMediaType, `{"name":"demo","version":"1.2.3+build.1"}`, raw)
+	a := newTestAdapter(t, r)
+	m, _ := manifestOf(t, a, "1.2.3_build.1")
+	size, body, err := a.PullBlob("demo", m.Layers[0].Digest.String())
+	require.NoError(t, err)
+	defer body.Close()
+	var got bytes.Buffer
+	assert.NoError(t, copyN(&got, body, size))
+	assert.Equal(t, raw, got.Bytes())
+
+	corrupt = true
+	size, body, err = a.PullBlob("demo", m.Layers[0].Digest.String())
+	require.NoError(t, err)
+	defer body.Close()
+	got.Reset()
+	assert.ErrorContains(t, copyN(&got, body, size), "checksum")
+	assert.Less(t, got.Len(), len(raw), "the last piece is not handed on")
+}
+
+func copyN(w io.Writer, r io.Reader, n int64) error {
+	_, err := io.CopyN(w, r, n)
+	return err
+}
