@@ -48,7 +48,8 @@ import (
 )
 
 func TestReferrersUpstreamFailure(t *testing.T) {
-	const cachedIndex, localIndex = `{"manifests":["cached"]}`, `{"manifests":[]}`
+	const cachedIndex = `{"schemaVersion":2,"manifests":[{"mediaType":"application/vnd.oci.image.manifest.v1+json","digest":"sha256:01","size":1}]}`
+	const localIndex = `{"manifests":[]}`
 	dig := "sha256:" + strings.Repeat("c", 64)
 	status := func(code int) http.HandlerFunc {
 		return func(w http.ResponseWriter, _ *http.Request) {
@@ -97,6 +98,7 @@ func TestReferrersUpstreamFailure(t *testing.T) {
 		{"403", status(403), nil, model.Healthy, false, false, 200, "", localIndex, dig},
 	}
 	require.NoError(t, libCache.Initialize(libCache.Memory, ""))
+	setLocalReferrers(t, "")
 	for i, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

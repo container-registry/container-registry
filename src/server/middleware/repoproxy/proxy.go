@@ -15,7 +15,6 @@
 package repoproxy
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -729,7 +728,7 @@ func ProxyReferrerMiddleware() func(http.Handler) http.Handler {
 func serveReferrersWithoutUpstream(w http.ResponseWriter, r *http.Request, next http.Handler, art lib.ArtifactInfo, upstreamErr error) {
 	ctx := r.Context()
 	unavailable := referrersUnavailable(upstreamErr)
-	if unavailable && serveCachedReferrers(ctx, w, referrerCacheKey(r.URL.RequestURI()), art, upstreamErr) == nil {
+	if unavailable && serveCachedReferrers(w, r, art, upstreamErr) == nil {
 		return
 	}
 	if (unavailable || errors.IsRateLimitError(upstreamErr)) && !isProxySession(ctx, art.ProjectName) {
@@ -943,14 +942,16 @@ func parseImageIndex(mani distribution.Manifest) (ocispec.Index, error) {
 	return index, nil
 }
 
-// serveCachedReferrers answers with the last list from the upstream and logs why and how old it is.
-func serveCachedReferrers(ctx context.Context, w http.ResponseWriter, key string, art lib.ArtifactInfo, upstreamErr error) error {
+// serveCachedReferrers answers with the last list from the upstream and the referrers Harbor stores itself now.
+// It logs why and how old the upstream list is.
+func serveCachedReferrers(w http.ResponseWriter, r *http.Request, art lib.ArtifactInfo, upstreamErr error) error {
 	c := libCache.Default()
 	if c == nil {
 		return fmt.Errorf("the global cache is not initialized")
 	}
+	key := referrerCacheKey(r.URL.RequestURI())
 	cachedContent := referrerCache{}
-	err := c.Fetch(ctx, key, &cachedContent)
+	err := c.Fetch(r.Context(), key, &cachedContent)
 	if err != nil {
 		log.Debugf("failed to get referrer index from cache, key: %s, error: %v", key, err)
 		return fmt.Errorf("failed to get referrer index from cache")
@@ -959,20 +960,17 @@ func serveCachedReferrers(ctx context.Context, w http.ResponseWriter, key string
 		log.Debugf("no cached referrer index found in cache, key: %s", key)
 		return fmt.Errorf("the upstream registry is unhealthy or no cached referrer index found")
 	}
+	var index ocispec.Index
+	if err := json.Unmarshal(cachedContent.Content, &index); err != nil {
+		return fmt.Errorf("failed to read the cached referrer index: %w", err)
+	}
 
 	age := "unknown" // entries of older versions have no time
 	if !cachedContent.SavedAt.IsZero() {
 		age = time.Since(cachedContent.SavedAt).Round(time.Second).String()
 	}
 	log.Warningf("serving the cached referrers of %s@%s, age %s, as the upstream failed: %v", art.Repository, art.Reference, age, upstreamErr)
-	writeProxyHeaders(w, cachedContent.Header)
-	w.WriteHeader(http.StatusOK)
-	_, err = io.Copy(w, bytes.NewReader(cachedContent.Content)) // return cached content if registry is unhealthy
-	if err != nil {
-		// just log the error, as the response has been written
-		log.Errorf("failed to copy response body from cache, %v", err)
-	}
-	return nil
+	return writeReferrers(w, r, art, &index, cachedContent.Header)
 }
 
 func proxyReferrerGet(r *http.Request, w http.ResponseWriter, art lib.ArtifactInfo, remote proxy.RemoteInterface, registryID int64) error {
@@ -990,7 +988,7 @@ func proxyReferrerGet(r *http.Request, w http.ResponseWriter, art lib.ArtifactIn
 	key := referrerCacheKey(r.URL.RequestURI())
 	// if registry is unhealthy, try to get from cache
 	if reg.Status != model.Healthy {
-		return serveCachedReferrers(ctx, w, key, art, errors.New("the upstream registry is unhealthy"))
+		return serveCachedReferrers(w, r, art, errors.New("the upstream registry is unhealthy"))
 	}
 
 	index, headerMap, err := remote.ListReferrers(proxy.GetRemoteRepo(art), art.Reference, r.URL.RawQuery)
@@ -1006,34 +1004,7 @@ func proxyReferrerGet(r *http.Request, w http.ResponseWriter, art lib.ArtifactIn
 	// Rewrite upstream pagination links before caching or writing headers
 	rewritePaginationLinks(headerMap, art)
 
-	// append local referrers (source=local) only on the last page of remote results
-	isLastPage := !hasNextLink(headerMap)
-	var localDescs []ocispec.Descriptor
-	if isLastPage {
-		artifactTypeFilter := r.URL.Query().Get("artifactType")
-		localDescs = getLocalReferrers(ctx, art, artifactTypeFilter)
-		if len(localDescs) > 0 {
-			log.Debugf("appending %d local referrer(s) to remote referrer index for %s@%s", len(localDescs), art.Repository, art.Reference)
-			index.Manifests = append(index.Manifests, localDescs...)
-		}
-	}
-
-	// Preserve the upstream total and add the number of merged local descriptors
-	upstreamTotal := 0
-	hasUpstreamTotal := false
-	if len(headerMap[xTotalCount]) > 0 {
-		if total, err := strconv.Atoi(headerMap[xTotalCount][0]); err == nil {
-			upstreamTotal = total
-			hasUpstreamTotal = true
-		}
-	}
-	if !hasUpstreamTotal {
-		// Fallback to the number of remote manifests in the response
-		upstreamTotal = len(index.Manifests) - len(localDescs)
-	}
-	headerMap[xTotalCount] = []string{strconv.Itoa(upstreamTotal + len(localDescs))}
-
-	// Marshal before touching the response so we can still return an error on failure.
+	// only the upstream part is cached, the referrers Harbor stores itself are read for each answer
 	b, err := json.Marshal(index)
 	if err != nil {
 		return err
@@ -1049,12 +1020,39 @@ func proxyReferrerGet(r *http.Request, w http.ResponseWriter, art lib.ArtifactIn
 	}
 
 	log.Debugf("current headers from upstream registry: %v", headerMap)
-	writeProxyHeaders(w, headerMap)
-	w.WriteHeader(http.StatusOK)
-	_, err = io.Copy(w, bytes.NewReader(b))
+	return writeReferrers(w, r, art, index, headerMap)
+}
+
+// writeReferrers answers with a list from the upstream, and on its last page also with the referrers Harbor stores itself.
+func writeReferrers(w http.ResponseWriter, r *http.Request, art lib.ArtifactInfo, index *ocispec.Index, headerMap map[string][]string) error {
+	total := len(index.Manifests) // if the upstream sends no total
+	if values := headerMap[xTotalCount]; len(values) > 0 {
+		if n, err := strconv.Atoi(values[0]); err == nil {
+			total = n
+		}
+	}
+	if !hasNextLink(headerMap) {
+		for _, desc := range getLocalReferrers(r.Context(), art, r.URL.Query().Get("artifactType")) {
+			// lists cached by older versions hold them already
+			if slices.ContainsFunc(index.Manifests, func(d ocispec.Descriptor) bool { return d.Digest == desc.Digest }) {
+				continue
+			}
+			index.Manifests = append(index.Manifests, desc)
+			total++
+		}
+	}
+
+	// Marshal before touching the response so we can still return an error on failure.
+	b, err := json.Marshal(index)
 	if err != nil {
+		return err
+	}
+	writeProxyHeaders(w, headerMap)
+	w.Header().Set(xTotalCount, strconv.Itoa(total))
+	w.WriteHeader(http.StatusOK)
+	if _, err = w.Write(b); err != nil {
 		// just log the error, as the response has already been committed
-		log.Errorf("failed to copy response body, %v", err)
+		log.Errorf("failed to write response body, %v", err)
 	}
 	return nil
 }

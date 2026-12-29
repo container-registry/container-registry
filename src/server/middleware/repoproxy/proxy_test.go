@@ -769,7 +769,7 @@ func (s *ProxyReferrerMiddlewareSuite) TestUnhealthyRegistryServesCachedIndex() 
 	testingmock.OnAnything(regMgr, "Get").Return(&model.Registry{ID: 1, Status: "unhealthy"}, nil)
 
 	cached := referrerCache{
-		Content: []byte(`{"schemaVersion":2,"manifests":[{"artifactType":"application/vnd.sbom"}]}`),
+		Content: []byte(`{"schemaVersion":2,"manifests":[{"mediaType":"application/vnd.oci.image.manifest.v1+json","digest":"sha256:01","size":1,"artifactType":"application/vnd.sbom"}]}`),
 		Header:  map[string][]string{"Content-Type": {"application/vnd.oci.image.index.v1+json"}},
 	}
 	key := referrerCacheKey("/v2/testproject/image/referrers/sha256:aaaa")
