@@ -109,6 +109,17 @@ tasks:
     cmds:
       - task: build:gen-apis
 
+  fuzz:
+    desc: "Fuzz cache durations and quota serialization (FUZZ_TIME per target)"
+    deps: [_prepare-go-tests]
+    dir: src
+    env:
+      UTTEST: "true"
+      FUZZ_TIME: '{{.FUZZ_TIME | default "10s"}}'
+    cmds:
+      - go test -run='^$' -fuzz='^FuzzProxyCacheDuration$' -fuzztime="$FUZZ_TIME" -parallel=2 ./pkg/project/models
+      - go test -run='^$' -fuzz='^FuzzResourceListRoundTrip$' -fuzztime="$FUZZ_TIME" -parallel=2 ./pkg/quota/types
+
   unit:coverage:
     desc: "Run pure unit tests and generate HTML coverage report"
     cmds:
