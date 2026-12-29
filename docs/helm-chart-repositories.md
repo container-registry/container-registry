@@ -10,14 +10,14 @@ You need the right to create registry endpoints and projects.
 
 1. Open **Registries**, select **New Endpoint** and choose the provider **Helm chart repository**.
 2. Enter a name and, as **Endpoint URL**, the address you would give to `helm repo add`, for example `https://charts.jetstack.io`.
-3. To serve more repositories from the same project, select **Add chart repository** for each of them. One endpoint takes up to 20, the endpoint URL included. Two entries with the same host and path are refused. A URL has no query and no fragment, and its path holds only letters, digits and `. _ - /`, because the path becomes part of the long chart name.
+3. To serve more repositories from the same project, select **Add chart repository** for each of them. One endpoint takes up to 20, the endpoint URL included. Two entries with the same host and path are refused. A URL has no query and no fragment, and its path becomes part of the long chart name, so each part between `/` must be letters and digits joined by a single `.`, `_`, `__` or `-`s (no empty part, no `..`, none starting or ending with a separator).
 4. Put the repositories in the order in which short names should be looked up. **Move up** on the first row below the endpoint URL makes that repository the endpoint URL.
 5. Select **Test Connection**. The test passes when at least one of the repositories answers. For a saved endpoint it checks the saved addresses, so save a changed list before you test it.
 6. Create a project, turn on **Proxy Cache** and select the endpoint.
 
 ### Repositories With A Login
 
-A login is only possible when the endpoint has exactly one repository and **Any Public Repository** is off. Create a separate endpoint and project for each repository that needs one. If you add a second repository to an endpoint with a login, saving removes the stored login. A secret without an access ID is sent with an empty user name.
+A login is only possible when the endpoint has exactly one repository and **Any Public Repository** is off. Create a separate endpoint and project for each repository that needs one. If you add a second repository to an endpoint with a login, saving removes the stored login. A secret without an access ID is refused when you save, update or test the endpoint; if the server takes only a token, use any name as the access ID.
 
 ## Pull A Chart
 

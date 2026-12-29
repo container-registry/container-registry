@@ -252,35 +252,6 @@ func TestLoginStaysAtTheEndpoint(t *testing.T) {
 	assert.Equal(t, []string{"https://charts.example.com demo", "http://charts.example.com ", "https://charts.example.com:444 ", "https://cdn.example.com "}, got)
 }
 
-// A secret without an access ID is sent as it is, with an empty user name, which RFC 7617 allows.
-func TestLoginWithoutAccessID(t *testing.T) {
-	var user, password string
-	var asked bool
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		user, password, asked = "", "", false
-		if u, p, ok := r.BasicAuth(); ok {
-			user, password, asked = u, p, true
-		}
-		w.WriteHeader(http.StatusNotFound)
-	}))
-	defer srv.Close()
-	client, err := newClient(&model.Registry{URL: srv.URL, Credential: &model.Credential{AccessSecret: "s3cret"}})
-	require.NoError(t, err)
-	resp, err := client.http.Get(srv.URL) //nolint:noctx // a test
-	require.NoError(t, err)
-	resp.Body.Close()
-	assert.True(t, asked)
-	assert.Empty(t, user)
-	assert.Equal(t, "s3cret", password)
-
-	client, err = newClient(&model.Registry{URL: srv.URL, Credential: &model.Credential{}})
-	require.NoError(t, err)
-	resp, err = client.http.Get(srv.URL) //nolint:noctx // a test
-	require.NoError(t, err)
-	resp.Body.Close()
-	assert.False(t, asked, "no login at all sends none")
-}
-
 type roundTripper func(*http.Request) (*http.Response, error)
 
 func (f roundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

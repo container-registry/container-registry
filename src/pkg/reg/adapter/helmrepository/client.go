@@ -52,7 +52,7 @@ func newClient(registry *model.Registry) (*client, error) {
 		return nil, err
 	}
 	plain := transport
-	if c := registry.Credential; c != nil && (c.AccessKey != "" || c.AccessSecret != "") {
+	if c := registry.Credential; c != nil && c.AccessKey != "" {
 		transport = &endpointLogin{next: transport, base: base, user: c.AccessKey, password: c.AccessSecret}
 	}
 	// no timeout here: it would also cut a slow download, so each call sets its own through ctx

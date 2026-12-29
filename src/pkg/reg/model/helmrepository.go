@@ -16,6 +16,8 @@ package model
 
 import (
 	"net/url"
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/goharbor/harbor/src/lib/errors"
@@ -28,7 +30,6 @@ const (
 	maxChartRepositories   = 20
 	maxChartRepositoryURL  = 256
 	anyRepositoryFieldName = "any_public_repository"
-	nameCharacters         = "abcdefghijklmnopqrstuvwxyz0123456789._-/"
 )
 
 // ChartRepositories returns the URLs of a helm-repository endpoint in search order.
@@ -40,6 +41,18 @@ func (r *Registry) ChartRepositories() []string {
 // before a chart. An OCI name cannot hold a port or a capital letter.
 func ChartRepositoryName(u *url.URL) string {
 	return strings.ToLower(u.Hostname() + strings.TrimSuffix(u.Path, "/"))
+}
+
+// nameComponent is a path component of the OCI name grammar.
+var nameComponent = regexp.MustCompile(`^[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*$`)
+
+// validNamePath tells whether the path, case folded and without one "/" at the end, is made of OCI name components. No path is fine.
+func validNamePath(path string) bool {
+	path = strings.TrimPrefix(strings.TrimSuffix(strings.ToLower(path), "/"), "/")
+	if path == "" {
+		return true
+	}
+	return !slices.ContainsFunc(strings.Split(path, "/"), func(c string) bool { return !nameComponent.MatchString(c) })
 }
 
 // ValidateChartRepositories checks the fields that only a helm-repository endpoint has, and drops a "/" at the end of the further URLs.
@@ -79,13 +92,13 @@ func (r *Registry) ValidateChartRepositories() error {
 			reason = "it must not have a query or a fragment"
 		case len(raw) > maxChartRepositoryURL:
 			reason = "it is too long"
-		case strings.ContainsFunc(strings.ToLower(u.Path), func(c rune) bool { return !strings.ContainsRune(nameCharacters, c) }):
-			reason = "its path may only hold letters, digits and . _ - /, as it becomes part of a chart name"
+		case !validNamePath(u.Path):
+			reason = "its path becomes part of a chart name, so each part between / must be letters and digits, joined by single . or _ or __ or -"
 		}
 		if reason != "" {
 			if u != nil {
-				// a query may hold a token
-				u.RawQuery, u.ForceQuery, u.Fragment = "", false, ""
+				// a query or the user part may hold a token
+				u.RawQuery, u.ForceQuery, u.Fragment, u.User = "", false, "", nil
 				raw = u.Redacted()
 			} else {
 				raw = "..."
@@ -97,6 +110,10 @@ func (r *Registry) ValidateChartRepositories() error {
 			return bad("chart repositories %q and %q have the same host and path", other, raw)
 		}
 		names[name] = raw
+	}
+	// the registry manager keeps a credential only with an access ID, so a secret alone would be lost on save
+	if r.Credential != nil && r.Credential.AccessKey == "" && r.Credential.AccessSecret != "" {
+		return bad("a secret needs an access ID (a server that takes only a token accepts any name there)")
 	}
 	// with a list, a changed order could send the login to another host
 	if r.Credential != nil && (r.Credential.AccessKey != "" || r.Credential.AccessSecret != "") && (len(urls) > 1 || r.AnyPublicRepository) {

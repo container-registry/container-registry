@@ -25,6 +25,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
+	"sync/atomic"
 	"testing"
 
 	"github.com/opencontainers/go-digest"
@@ -70,6 +72,7 @@ func helmChart(t *testing.T) []byte {
 }
 
 // TestHelmBlobIsCheckedBeforeTheLastPiece serves a chart through serveBlob, which stops at the stated size.
+// Whether the reader sees an EOF depends on the upstream too, so both sides vary.
 func TestHelmBlobIsCheckedBeforeTheLastPiece(t *testing.T) {
 	if libCache.Default() == nil {
 		require.NoError(t, libCache.Initialize(libCache.Memory, ""))
@@ -80,72 +83,101 @@ func TestHelmBlobIsCheckedBeforeTheLastPiece(t *testing.T) {
 	bad := bytes.Clone(good)
 	bad[len(bad)-1] ^= 1 // the same length, other bytes
 
-	served := good
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/index.yaml":
-			fmt.Fprintf(w, "apiVersion: v1\nentries:\n  demo:\n  - version: 1.2.3\n    digest: %q\n    urls: [demo.tgz]\n", hex.EncodeToString(sum[:]))
-		case "/demo.tgz":
-			_, _ = w.Write(served)
-		default:
-			w.WriteHeader(http.StatusNotFound)
-		}
-	}))
-	defer upstream.Close()
-	factory, err := adp.GetFactory(model.RegistryTypeHelmRepository)
-	require.NoError(t, err)
-	created, err := factory.Create(&model.Registry{ID: 7, Type: model.RegistryTypeHelmRepository, URL: upstream.URL})
-	require.NoError(t, err)
-	a, ok := created.(adp.ArtifactRegistry)
-	require.True(t, ok)
-	_, _, err = a.PullManifest("demo", "1.2.3")
-	require.NoError(t, err)
-
-	for name, mode := range map[string]struct {
+	type side struct {
 		http2   bool
-		chunked bool
-	}{"HTTP/2": {http2: true}, "HTTP/2 without length": {http2: true, chunked: true}, "chunked HTTP/1": {chunked: true}, "HTTP/1 with length": {}} {
-		t.Run(name, func(t *testing.T) {
-			harbor := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				size, body, err := a.PullBlob("demo", dgst)
-				if err != nil {
-					w.WriteHeader(http.StatusBadGateway)
-					return
+		chunked bool // no Content-Length
+	}
+	upstreams := map[string]side{
+		"upstream HTTP/1 with length": {}, "upstream HTTP/1 chunked": {chunked: true},
+		"upstream TLS offering HTTP/2, with length": {http2: true}, "upstream TLS offering HTTP/2, without length": {http2: true, chunked: true},
+	}
+	clients := map[string]side{"client HTTP/2": {http2: true}, "client chunked HTTP/1": {chunked: true}}
+	id := int64(7)
+	for uname, up := range upstreams {
+		id++
+		t.Run(uname, func(t *testing.T) {
+			served := good
+			var proto atomic.Int64
+			upstream := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/index.yaml":
+					fmt.Fprintf(w, "apiVersion: v1\nentries:\n  demo:\n  - version: 1.2.3\n    digest: %q\n    urls: [demo.tgz]\n", hex.EncodeToString(sum[:]))
+				case "/demo.tgz":
+					proto.Store(int64(r.ProtoMajor))
+					if !up.chunked {
+						w.Header().Set(contentLength, strconv.Itoa(len(served)))
+					}
+					_, _ = w.Write(served[:len(served)/2])
+					w.(http.Flusher).Flush() // without a length, the answer is framed in pieces
+					_, _ = w.Write(served[len(served)/2:])
+				default:
+					w.WriteHeader(http.StatusNotFound)
 				}
-				defer body.Close()
-				if mode.chunked {
-					w = chunkedWriter{w}
-				}
-				_ = serveBlob(w, body, size, dgst)
 			}))
-			harbor.EnableHTTP2 = mode.http2
-			if mode.http2 {
-				harbor.StartTLS()
+			upstream.EnableHTTP2 = up.http2
+			if up.http2 {
+				upstream.StartTLS()
 			} else {
-				harbor.Start()
+				upstream.Start()
 			}
-			defer harbor.Close()
-			fetch := func() ([]byte, error) {
-				resp, err := harbor.Client().Get(harbor.URL)
-				if err != nil {
-					return nil, err
-				}
-				defer resp.Body.Close()
-				assert.Equal(t, 2 == resp.ProtoMajor, mode.http2)
-				return io.ReadAll(resp.Body)
-			}
-
-			served = good
-			got, err := fetch()
+			defer upstream.Close()
+			factory, err := adp.GetFactory(model.RegistryTypeHelmRepository)
 			require.NoError(t, err)
-			assert.Equal(t, digest.FromBytes(good), digest.FromBytes(got), "right bytes pass whole")
+			created, err := factory.Create(&model.Registry{ID: id, Type: model.RegistryTypeHelmRepository, URL: upstream.URL, Insecure: up.http2})
+			require.NoError(t, err)
+			a, ok := created.(adp.ArtifactRegistry)
+			require.True(t, ok)
+			_, _, err = a.PullManifest("demo", "1.2.3")
+			require.NoError(t, err)
 
-			served = bad
-			got, err = fetch()
-			assert.Less(t, len(got), len(good), "the last piece of wrong bytes never leaves")
-			assert.NotEqual(t, digest.FromBytes(bad), digest.FromBytes(got))
-			if !mode.chunked { // a chunked answer ends cleanly at the cut, only its length shows it
-				assert.Error(t, err, "the client sees a cut transfer")
+			for cname, mode := range clients {
+				t.Run(cname, func(t *testing.T) {
+					harbor := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+						size, body, err := a.PullBlob("demo", dgst)
+						if err != nil {
+							w.WriteHeader(http.StatusBadGateway)
+							return
+						}
+						defer body.Close()
+						if mode.chunked {
+							w = chunkedWriter{w}
+						}
+						_ = serveBlob(w, body, size, dgst)
+					}))
+					harbor.EnableHTTP2 = mode.http2
+					if mode.http2 {
+						harbor.StartTLS()
+					} else {
+						harbor.Start()
+					}
+					defer harbor.Close()
+					fetch := func() ([]byte, error) {
+						proto.Store(0)
+						resp, err := harbor.Client().Get(harbor.URL)
+						if err != nil {
+							return nil, err
+						}
+						defer resp.Body.Close()
+						assert.Equal(t, 2 == resp.ProtoMajor, mode.http2)
+						got, err := io.ReadAll(resp.Body)
+						// the endpoint transport has no HTTP/2 (it sets its own TLS config), so even a server that offers it is read over HTTP/1
+						assert.EqualValues(t, 1, proto.Load(), "the protocol of the upstream")
+						return got, err
+					}
+
+					served = good
+					got, err := fetch()
+					require.NoError(t, err)
+					assert.Equal(t, digest.FromBytes(good), digest.FromBytes(got), "right bytes pass whole")
+
+					served = bad
+					got, err = fetch()
+					assert.Less(t, len(got), len(good), "the last piece of wrong bytes never leaves")
+					assert.NotEqual(t, digest.FromBytes(bad), digest.FromBytes(got))
+					if !mode.chunked { // a chunked answer ends cleanly at the cut, only its length shows it
+						assert.Error(t, err, "the client sees a cut transfer")
+					}
+				})
 			}
 		})
 	}

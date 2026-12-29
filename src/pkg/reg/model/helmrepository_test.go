@@ -40,16 +40,16 @@ func TestValidateChartRepositories(t *testing.T) {
 		"at most 20 chart repositories are allowed":                                       more(many...),
 		`invalid chart repository URL "ftp://x": it must start with`:                      more("ftp://x"),
 		`"https:///x": it has no host`:                                                    more("https:///x"),
-		`"https://demo:xxxxx@x": it must not hold a login`:                                more("https://demo:secret@x"),
+		`"https://x": it must not hold a login`:                                           more("https://demo:secret@x"),
 		`invalid chart repository URL "https://x/": it must not have a query`:             more("https://x/?token=y"),
 		`it must not have a query`:                                                        more("https://x/#frag"),
-		`its path may only hold`:                                                          more("https://x/my%20charts"),
-		`its path may only hold `:                                                         more("https://x/a+b"),
+		`its path becomes part of a chart name`:                                           more("https://x/my%20charts"),
 		`it is too long`:                                                                  more("https://x/" + strings.Repeat("x", 250)),
 		`"...": it cannot be parsed`:                                                      more("https://x\x7f"),
 		`have the same host and path`:                                                     more("http://CHARTS.example.com:8080/stable/"),
 		"a login is only possible with exactly one chart repository":                      helm(func(r *Registry) { r.AdditionalURLs, r.Credential.AccessKey = many[:1], "demo" }),
-		"one chart repository and any_public_repository off":                              helm(func(r *Registry) { r.AnyPublicRepository, r.Credential.AccessSecret = true, "x" }),
+		"a secret needs an access ID":                                                     helm(func(r *Registry) { r.Credential.AccessSecret = "x" }),
+		"one chart repository and any_public_repository off":                              helm(func(r *Registry) { r.AnyPublicRepository, r.Credential.AccessKey, r.Credential.AccessSecret = true, "u", "x" }),
 		"insecure cannot be combined":                                                     helm(func(r *Registry) { r.AnyPublicRepository, r.Insecure = true, true }),
 	} {
 		err := r.ValidateChartRepositories()
@@ -74,6 +74,34 @@ func TestRefusedURLDoesNotRepeatItsQuery(t *testing.T) {
 			if assert.Error(t, err, raw) {
 				assert.NotContains(t, err.Error(), "secret", raw)
 			}
+		}
+	}
+}
+
+func TestPathIsAnOCIName(t *testing.T) {
+	for path, ok := range map[string]bool{
+		"": true, "/": true, "/stable": true, "/stable/": true, "/Charts/V2": true, "/a.b/c_d/e-f/g__h/i--j": true, "/a/b/c": true,
+		"/a//b": false, "/-a": false, "/a-": false, "/a../b": false, "/a_-b": false, "/a___b": false, "/.a": false, "/a/": true, "/a//": false,
+		"/my charts": false, "/a+b": false, "/a~b": false, "/a:b": false,
+	} {
+		assert.Equal(t, ok, validNamePath(path), path)
+	}
+	for _, path := range []string{"/a//b", "/-a", "/a../b", "/a_-b"} {
+		r := &Registry{Type: RegistryTypeHelmRepository, URL: "https://x" + path}
+		assert.ErrorContains(t, r.ValidateChartRepositories(), "becomes part of a chart name", path)
+	}
+	assert.NoError(t, (&Registry{Type: RegistryTypeHelmRepository, URL: "https://x"}).ValidateChartRepositories())
+	assert.NoError(t, (&Registry{Type: RegistryTypeHelmRepository, URL: "https://x/stable/"}).ValidateChartRepositories())
+}
+
+func TestRefusedLoginInURLIsLeftOut(t *testing.T) {
+	for _, raw := range []string{"https://token@x/a", "https://u:p@x/a", "https://u:secret@x/a?q=secret"} {
+		err := (&Registry{Type: RegistryTypeHelmRepository, URL: raw}).ValidateChartRepositories()
+		if assert.Error(t, err, raw) {
+			assert.NotContains(t, err.Error(), "token", raw)
+			assert.NotContains(t, err.Error(), "u:", raw)
+			assert.NotContains(t, err.Error(), "secret", raw)
+			assert.NotContains(t, err.Error(), "@", raw)
 		}
 	}
 }
