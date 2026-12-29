@@ -144,6 +144,10 @@ func (l *localSink) PushBlob(_ string, _ distribution.Descriptor, r io.ReadClose
 
 // pullImage does what the proxy does for an image: HEAD and GET of the manifest, then the config and five layers
 func pullImage(t *testing.T, regID int64) {
+	saved := cacheFillSem
+	t.Cleanup(func() { cacheFillSem = saved })
+	cacheFillSem = make(chan struct{}, 6) // a skipped cache fill would never reach the sink
+
 	local := &localSink{}
 	c := &controller{local: local}
 	remote := NewLazyRemoteHelper(context.Background(), regID)
