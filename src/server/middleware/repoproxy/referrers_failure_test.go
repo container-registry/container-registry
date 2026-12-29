@@ -50,6 +50,7 @@ import (
 func TestReferrersUpstreamFailure(t *testing.T) {
 	const cachedIndex = `{"schemaVersion":2,"manifests":[{"mediaType":"application/vnd.oci.image.manifest.v1+json","digest":"sha256:01","size":1}]}`
 	const localIndex = `{"manifests":[]}`
+	const refused = `{"errors":[{"code":"SERVICE_UNAVAILABLE","message":"the login to the upstream registry was refused"}]}` + "\n"
 	dig := "sha256:" + strings.Repeat("c", 64)
 	status := func(code int) http.HandlerFunc {
 		return func(w http.ResponseWriter, _ *http.Request) {
@@ -62,7 +63,7 @@ func TestReferrersUpstreamFailure(t *testing.T) {
 	}
 	reset := func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }
 
-	// api answers the referrers API of the upstream, tag its fallback tag
+	// api answers the referrers API of the upstream, tag its fallback tag, or its token service if api is nil
 	cases := []struct {
 		name       string
 		api, tag   http.HandlerFunc
@@ -96,8 +97,17 @@ func TestReferrersUpstreamFailure(t *testing.T) {
 		{"no referrers API, 200 with an empty body", body(""), nil, model.Healthy, false, false, 200, "", localIndex, dig},
 		{"no referrers API, reference is no digest", status(404), nil, model.Healthy, false, false, 200, "", localIndex, "latest"},
 		{"no referrers API, 200 with a web page", body("<html>"), nil, model.Healthy, false, false, 200, "", localIndex, dig},
-		{"401", status(401), nil, model.Healthy, false, false, 200, "", localIndex, dig},
-		{"403", status(403), nil, model.Healthy, false, false, 200, "", localIndex, dig},
+		{"401", status(401), nil, model.Healthy, false, false, 503, "", refused, dig},
+		{"403", status(403), nil, model.Healthy, false, false, 503, "", refused, dig},
+		{"401 on the fallback tag", status(404), status(401), model.Healthy, false, false, 503, "", refused, dig},
+		{"403 on the fallback tag", status(404), status(403), model.Healthy, false, false, 503, "", refused, dig},
+		{"401 of the token service", nil, status(401), model.Healthy, false, false, 503, "", refused, dig},
+		{"403 of the token service", nil, status(403), model.Healthy, false, false, 503, "", refused, dig},
+		{"401 of the token service, index cached", nil, status(401), model.Healthy, true, false, 200, "", cachedIndex, dig},
+		{"401, index cached", status(401), nil, model.Healthy, true, false, 200, "", cachedIndex, dig},
+		{"403, index cached", status(403), nil, model.Healthy, true, false, 200, "", cachedIndex, dig},
+		{"SBOM push, 401", status(401), nil, model.Healthy, false, true, 200, "", localIndex, dig},
+		{"SBOM push, 403", status(403), nil, model.Healthy, false, true, 200, "", localIndex, dig},
 	}
 	require.NoError(t, libCache.Initialize(libCache.Memory, ""))
 	setLocalReferrers(t, "")
@@ -105,6 +115,11 @@ func TestReferrersUpstreamFailure(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch {
+				case tc.api == nil && r.URL.Path == "/token":
+					tc.tag(w, r)
+				case tc.api == nil:
+					w.Header().Set("Www-Authenticate", `Bearer realm="http://`+r.Host+`/token",service="upstream"`)
+					w.WriteHeader(http.StatusUnauthorized)
 				case strings.Contains(r.URL.Path, "/referrers/"):
 					tc.api(w, r)
 				case strings.Contains(r.URL.Path, "/manifests/"):
@@ -149,9 +164,13 @@ func TestReferrersUpstreamFailure(t *testing.T) {
 			if tc.body != "" {
 				assert.Equal(t, tc.body, rec.Body.String())
 			}
+			if tc.body == refused {
+				assert.Equal(t, 1, strings.Count(logs.String(), "[WARNING]"), logs.String())
+				assert.Regexp(t, "the upstream refused the referrers of "+repo+"@"+dig+": http status code: "+tc.name[:3], logs.String())
+			}
 			if tc.body == cachedIndex {
 				assert.Equal(t, 1, strings.Count(logs.String(), "[WARNING]"), logs.String())
-				assert.Regexp(t, "serving the cached referrers of "+repo+"@"+dig+", age 2h0m[0-9]+s, as the upstream failed: .*(500|EOF|unhealthy)", logs.String())
+				assert.Regexp(t, "serving the cached referrers of "+repo+"@"+dig+", age 2h0m[0-9]+s, as the upstream failed: .*(500|401|403|EOF|unhealthy)", logs.String())
 			}
 		})
 	}

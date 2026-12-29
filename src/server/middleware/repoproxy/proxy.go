@@ -728,16 +728,26 @@ func ProxyReferrerMiddleware() func(http.Handler) http.Handler {
 func serveReferrersWithoutUpstream(w http.ResponseWriter, r *http.Request, next http.Handler, art lib.ArtifactInfo, upstreamErr error) {
 	ctx := r.Context()
 	unavailable := referrersUnavailable(upstreamErr)
-	if (unavailable || errors.IsRateLimitError(upstreamErr)) && !isProxySession(ctx, art.ProjectName) {
-		if unavailable && serveCachedReferrers(w, r, art, upstreamErr) == nil {
+	// sent as 503: after a 401 clients log in to Harbor again, after a 404 they take the image as unsigned
+	refused := errors.IsErr(upstreamErr, errors.UnAuthorizedCode) || errors.IsErr(upstreamErr, errors.ForbiddenCode)
+	if (unavailable || refused || errors.IsRateLimitError(upstreamErr)) && !isProxySession(ctx, art.ProjectName) {
+		if (unavailable || refused) && serveCachedReferrers(w, r, art, upstreamErr) == nil {
 			return
 		}
-		if unavailable {
+		switch {
+		case unavailable:
 			httpLib.SendError(w, errors.ServiceUnavailableError(upstreamErr))
-			return
+		case refused:
+			log.Warningf("the upstream refused the referrers of %s@%s: %v", art.Repository, art.Reference, upstreamErr)
+			// SendError hides the message of a 503
+			w.Header().Set(contentType, "application/json; charset=utf-8")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			fmt.Fprintln(w, errors.NewErrs(errors.New("the login to the upstream registry was refused").
+				WithCode(errors.ServiceUnavailableCode)))
+		default:
+			httpLib.SendError(w, errors.New("too many requests to upstream registry").
+				WithCode(errors.RateLimitCode).WithRetryAfter(errors.RetryAfter(upstreamErr)))
 		}
-		httpLib.SendError(w, errors.New("too many requests to upstream registry").
-			WithCode(errors.RateLimitCode).WithRetryAfter(errors.RetryAfter(upstreamErr)))
 		return
 	}
 	log.Errorf("failed to proxy the referrer API to upstream, error %v, fallback to local registry", upstreamErr)
