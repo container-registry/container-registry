@@ -1965,7 +1965,7 @@ scannerRegistration:
   #    apiKeySecret:
   #      name: my-scanner-api-key
   #      key: api-key
-  # -- Job image. Needs `sh`, `curl` and `sed`.
+  # -- Job image. Needs `curl`, `sh` and the usual tools such as `sed`, `grep`, `tr` and `date`.
   image:
     # -- Registry host override (`global.imageRegistry` wins)
     registry: docker.io

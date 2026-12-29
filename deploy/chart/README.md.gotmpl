@@ -547,12 +547,12 @@ scannerRegistration:
 
 The Job is a normal Job of the release, not a Helm hook. It runs on install and on every upgrade, because its name carries a hash of its spec and the release revision, and Helm removes the Job of the previous revision. Its pod never restarts, so the log of a failed run stays.
 
-The script looks each scanner up by name. A new name is registered, a changed URL or setting is updated, and an unchanged entry is left alone. An entry with `apiKeySecret` is updated on every run, so a rotated key reaches Harbor. Removing an entry from the list does not remove the scanner from Harbor. The name `Trivy` is reserved by Harbor.
+The script looks each scanner up by name. A new name is registered, a changed URL or setting is updated, and an unchanged entry is left alone. An entry with `apiKeySecret` is updated on every run, so a rotated key reaches Harbor. If the URL changes and Harbor holds a credential for the scanner, the entry needs `apiKeySecret`, else the Job fails. Removing an entry from the list does not remove the scanner from Harbor. Removing `default: true` does not change the default scanner in Harbor. The name `Trivy` is reserved by Harbor.
 
 If Harbor or the adapter does not answer, the script retries for `scannerRegistration.waitSeconds` (600) in total and then stops. A wrong user or password stops it at once. In both cases the Job fails, and the last line of its log says what failed and which value to set:
 
 ```shell
-kubectl logs job/<release>-harbor-scanner-registration-<hash>
+kubectl -n <namespace> logs --tail=-1 -l app.kubernetes.io/component=scanner-registration,app.kubernetes.io/instance=<release>
 ```
 
 The Job runs as `scannerRegistration.username` with the release admin password, or with the password in `scannerRegistration.existingSecret`.

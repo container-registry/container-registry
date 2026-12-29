@@ -546,12 +546,12 @@ scannerRegistration:
 
 The Job is a normal Job of the release, not a Helm hook. It runs on install and on every upgrade, because its name carries a hash of its spec and the release revision, and Helm removes the Job of the previous revision. Its pod never restarts, so the log of a failed run stays.
 
-The script looks each scanner up by name. A new name is registered, a changed URL or setting is updated, and an unchanged entry is left alone. An entry with `apiKeySecret` is updated on every run, so a rotated key reaches Harbor. Removing an entry from the list does not remove the scanner from Harbor. The name `Trivy` is reserved by Harbor.
+The script looks each scanner up by name. A new name is registered, a changed URL or setting is updated, and an unchanged entry is left alone. An entry with `apiKeySecret` is updated on every run, so a rotated key reaches Harbor. If the URL changes and Harbor holds a credential for the scanner, the entry needs `apiKeySecret`, else the Job fails. Removing an entry from the list does not remove the scanner from Harbor. Removing `default: true` does not change the default scanner in Harbor. The name `Trivy` is reserved by Harbor.
 
 If Harbor or the adapter does not answer, the script retries for `scannerRegistration.waitSeconds` (600) in total and then stops. A wrong user or password stops it at once. In both cases the Job fails, and the last line of its log says what failed and which value to set:
 
 ```shell
-kubectl logs job/<release>-harbor-scanner-registration-<hash>
+kubectl -n <namespace> logs --tail=-1 -l app.kubernetes.io/component=scanner-registration,app.kubernetes.io/instance=<release>
 ```
 
 The Job runs as `scannerRegistration.username` with the release admin password, or with the password in `scannerRegistration.existingSecret`.
@@ -1368,7 +1368,7 @@ Kubernetes: `>=1.28.0-0`
 | scannerRegistration.existingSecret | string | `""` | Secret with the password of `username`. Empty uses the admin password of this release (`existingSecretAdminPassword`, or the generated core Secret). |
 | scannerRegistration.existingSecretPasswordKey | string | `"password"` | Key of the password in `existingSecret` |
 | scannerRegistration.extra | list | `[]` | Scanners to register. Each entry needs `name` and `url`; optional keys are `description`, `default` (make it the default scanner), `useInternalAddr`, `skipCertVerify` and `apiKeySecret` (`name` and `key` of a Secret that holds the adapter API key). |
-| scannerRegistration.image | object | `{"digest":"","registry":"docker.io","repository":"curlimages/curl","tag":"8.23.0"}` | Job image. Needs `sh`, `curl` and `sed`. |
+| scannerRegistration.image | object | `{"digest":"","registry":"docker.io","repository":"curlimages/curl","tag":"8.23.0"}` | Job image. Needs `curl`, `sh` and the usual tools such as `sed`, `grep`, `tr` and `date`. |
 | scannerRegistration.image.digest | string | `""` | Pin by digest (sha256:...); used instead of tag when set |
 | scannerRegistration.image.registry | string | `"docker.io"` | Registry host override (`global.imageRegistry` wins) |
 | scannerRegistration.image.repository | string | `"curlimages/curl"` | Repository path |
