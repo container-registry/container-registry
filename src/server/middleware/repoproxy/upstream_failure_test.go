@@ -16,7 +16,9 @@ package repoproxy
 
 import (
 	"bytes"
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -31,6 +33,7 @@ import (
 	"github.com/goharbor/harbor/src/controller/project"
 	registryCtl "github.com/goharbor/harbor/src/controller/registry"
 	"github.com/goharbor/harbor/src/lib"
+	liberrors "github.com/goharbor/harbor/src/lib/errors"
 	"github.com/goharbor/harbor/src/lib/log"
 	proModels "github.com/goharbor/harbor/src/pkg/project/models"
 	"github.com/goharbor/harbor/src/pkg/reg"
@@ -93,19 +96,29 @@ func TestBlobGetUpstreamFailure(t *testing.T) {
 		upstream http.HandlerFunc
 		status   int
 		local    bool
+		head     bool
 	}{
-		{"upstream answers 500", uncached, model.Healthy, answer(http.StatusInternalServerError), http.StatusServiceUnavailable, false},
-		{"upstream drops the connection", uncached, model.Healthy, reset, http.StatusServiceUnavailable, false},
-		{"upstream drops the body", uncached, model.Healthy, noBody, http.StatusServiceUnavailable, false},
-		{"upstream marked unhealthy", uncached, model.Unhealthy, reset, http.StatusServiceUnavailable, false},
-		{"cached blob, upstream marked unhealthy", cachedBlob, model.Unhealthy, reset, http.StatusOK, true},
-		{"upstream has no such blob", uncached, model.Healthy, answer(http.StatusNotFound), http.StatusNotFound, false},
-		{"upstream wants a login, 401", uncached, model.Healthy, answer(http.StatusUnauthorized), http.StatusServiceUnavailable, false},
-		{"upstream refuses access, 403", uncached, model.Healthy, answer(http.StatusForbidden), http.StatusServiceUnavailable, false},
-		{"token service refuses the login, 401", uncached, model.Healthy, tokenService(http.StatusUnauthorized), http.StatusServiceUnavailable, false},
-		{"token service refuses access, 403", uncached, model.Healthy, tokenService(http.StatusForbidden), http.StatusServiceUnavailable, false},
-		{"storage behind the upstream answers 403", uncached, model.Healthy, redirect, http.StatusForbidden, false},
-		{"upstream limits requests", uncached, model.Healthy, answer(http.StatusTooManyRequests), http.StatusTooManyRequests, false},
+		{"upstream answers 500", uncached, model.Healthy, answer(http.StatusInternalServerError), http.StatusServiceUnavailable, false, false},
+		{"upstream drops the connection", uncached, model.Healthy, reset, http.StatusServiceUnavailable, false, false},
+		{"upstream drops the body", uncached, model.Healthy, noBody, http.StatusServiceUnavailable, false, false},
+		{"upstream marked unhealthy", uncached, model.Unhealthy, reset, http.StatusServiceUnavailable, false, false},
+		{"cached blob, upstream marked unhealthy", cachedBlob, model.Unhealthy, reset, http.StatusOK, true, false},
+		{"upstream has no such blob", uncached, model.Healthy, answer(http.StatusNotFound), http.StatusNotFound, false, false},
+		{"upstream wants a login, 401", uncached, model.Healthy, answer(http.StatusUnauthorized), http.StatusServiceUnavailable, false, false},
+		{"upstream refuses access, 403", uncached, model.Healthy, answer(http.StatusForbidden), http.StatusServiceUnavailable, false, false},
+		{"token service refuses the login, 401", uncached, model.Healthy, tokenService(http.StatusUnauthorized), http.StatusServiceUnavailable, false, false},
+		{"token service refuses access, 403", uncached, model.Healthy, tokenService(http.StatusForbidden), http.StatusServiceUnavailable, false, false},
+		{"storage behind the upstream answers 403", uncached, model.Healthy, redirect, http.StatusForbidden, false, false},
+		{"upstream limits requests", uncached, model.Healthy, answer(http.StatusTooManyRequests), http.StatusTooManyRequests, false, false},
+		{"HEAD, upstream wants a login, 401", uncached, model.Healthy, answer(http.StatusUnauthorized), http.StatusNotFound, false, true},
+		{"HEAD, upstream refuses access, 403", uncached, model.Healthy, answer(http.StatusForbidden), http.StatusNotFound, false, true},
+		{"HEAD, token service refuses the login, 401", uncached, model.Healthy, tokenService(http.StatusUnauthorized), http.StatusNotFound, false, true},
+		{"HEAD, token service refuses access, 403", uncached, model.Healthy, tokenService(http.StatusForbidden), http.StatusNotFound, false, true},
+		{"HEAD, storage behind the upstream answers 403", uncached, model.Healthy, redirect, http.StatusForbidden, false, true},
+		{"HEAD, upstream answers 500", uncached, model.Healthy, answer(http.StatusInternalServerError), http.StatusServiceUnavailable, false, true},
+		{"HEAD, upstream drops the connection", uncached, model.Healthy, reset, http.StatusServiceUnavailable, false, true},
+		{"HEAD, upstream marked unhealthy", uncached, model.Unhealthy, reset, http.StatusServiceUnavailable, false, true},
+		{"HEAD, upstream limits requests", uncached, model.Healthy, answer(http.StatusTooManyRequests), http.StatusTooManyRequests, false, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -130,7 +143,11 @@ func TestBlobGetUpstreamFailure(t *testing.T) {
 				}
 			})
 			art := lib.ArtifactInfo{ProjectName: "proxy", Repository: "proxy/library/app", Digest: tc.digest}
-			req := httptest.NewRequest(http.MethodGet, "/v2/proxy/library/app/blobs/"+tc.digest, nil)
+			method := http.MethodGet
+			if tc.head {
+				method = http.MethodHead
+			}
+			req := httptest.NewRequest(method, "/v2/proxy/library/app/blobs/"+tc.digest, nil)
 			_, upstreamStatus, checkLog := strings.Cut(tc.name, ", 40")
 			var logs bytes.Buffer
 			if checkLog {
@@ -145,12 +162,35 @@ func TestBlobGetUpstreamFailure(t *testing.T) {
 			assert.Equal(t, tc.status, rec.Code)
 			assert.Equal(t, tc.local, served, "served from the local registry")
 			if checkLog {
-				assert.Equal(t, refused, rec.Body.String())
+				if tc.head {
+					assert.Empty(t, rec.Body.String())
+				} else {
+					assert.Equal(t, refused, rec.Body.String())
+				}
 				assert.Equal(t, 1, strings.Count(logs.String(), "[WARNING]"), logs.String())
 				assert.Contains(t, logs.String(), "the upstream refused the blob proxy/library/app@"+uncached+": http status code: 40"+upstreamStatus)
 				assert.NotContains(t, logs.String(), "upstream detail")
 			}
 		})
+	}
+}
+
+// The upstream client sets no deadline per request and its timeout counts in minutes, so a wait that
+// never ends is tested with the error net/http returns for it, which must stay a 503 for HEAD and GET.
+func TestUpstreamBlobErrorTimeout(t *testing.T) {
+	stuck := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
+	defer stuck.Close()
+	for _, method := range []string{http.MethodHead, http.MethodGet} {
+		req, err := http.NewRequest(method, stuck.URL, nil)
+		require.NoError(t, err)
+		_, err = (&http.Client{Timeout: 50 * time.Millisecond}).Do(req)
+		var netErr net.Error
+		require.ErrorAs(t, err, &netErr)
+		require.True(t, netErr.Timeout())
+
+		got := upstreamBlobError(err)
+		assert.False(t, errors.As(got, new(refusedError)), method)
+		assert.True(t, liberrors.IsErr(got, liberrors.ServiceUnavailableCode), method)
 	}
 }
 
