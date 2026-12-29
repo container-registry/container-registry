@@ -54,6 +54,11 @@ func newClient(registry *model.Registry) (*client, error) {
 	return &client{base: base, http: &http.Client{Transport: transport, CheckRedirect: checkRedirect}}, nil
 }
 
+// origin names the chart repository by host and path. An OCI name cannot hold a port.
+func (c *client) origin() string {
+	return strings.ToLower(c.base.Hostname()) + strings.TrimSuffix(c.base.Path, "/")
+}
+
 func checkRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) >= maxRedirects {
 		return fmt.Errorf("stopped after %d redirects", maxRedirects)
@@ -132,17 +137,23 @@ func (c *client) get(ctx context.Context, target *url.URL, header http.Header) (
 	if err != nil {
 		return nil, hideQuery(err)
 	}
-	if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusNotModified && len(header) > 0 {
+	if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusNotModified && conditional(header) {
 		return resp, nil
 	}
 	resp.Body.Close()
-	// without the query, which may hold a signature
-	err = &statusError{url: target.Scheme + "://" + target.Host + target.Path, status: resp.StatusCode}
+	err = &statusError{url: withoutQuery(target), status: resp.StatusCode}
 	if resp.StatusCode == http.StatusTooManyRequests {
 		return nil, liberrors.New(err).WithCode(liberrors.RateLimitCode).WithRetryAfter(resp.Header.Get("Retry-After"))
 	}
 	return nil, err
 }
+
+func conditional(header http.Header) bool {
+	return header.Get("If-None-Match") != "" || header.Get("If-Modified-Since") != ""
+}
+
+// asStored keeps net/http from unpacking an archive that is sent with "Content-Encoding: gzip". Helm asks for no compression either.
+var asStored = http.Header{"Accept-Encoding": {"identity"}}
 
 // fetchIndex reads index.yaml. It returns nil if old is still current. The
 // download goes to disk first, so that a slow upstream holds up nobody else.
@@ -192,3 +203,21 @@ const (
 	indexIdle    = time.Hour
 	maxRetryWait = 15 * time.Minute // whatever Retry-After says
 )
+
+// resolve returns the address of a chart as Helm does: relative to the
+// repository, whose query, as a token, goes along.
+func (c *client) resolve(raw string) (*url.URL, error) {
+	ref, err := url.Parse(raw)
+	if err != nil {
+		return nil, errors.New("index.yaml has an address that cannot be parsed")
+	}
+	if !ref.IsAbs() {
+		base := c.base.JoinPath("/")
+		ref = base.ResolveReference(ref)
+		ref.RawQuery = c.base.RawQuery
+	}
+	if ref.Scheme != "http" && ref.Scheme != "https" {
+		return nil, fmt.Errorf("index.yaml has an address with the scheme %.20q, which is not supported", ref.Scheme)
+	}
+	return ref, nil
+}

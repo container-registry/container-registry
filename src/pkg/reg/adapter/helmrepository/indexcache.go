@@ -74,7 +74,7 @@ const (
 // Neither says anything about upstream, so neither is remembered.
 var (
 	errFull = liberrors.ServiceUnavailableError(errors.New("the indexes of chart repositories in use take all the memory they may")).WithRetryAfter("10")
-	errBusy = liberrors.ServiceUnavailableError(errors.New("other indexes of chart repositories are being read")).WithRetryAfter("10")
+	errBusy = liberrors.ServiceUnavailableError(errors.New("other files of chart repositories are being read")).WithRetryAfter("10")
 )
 
 // reading is one index on its way into the cache.
