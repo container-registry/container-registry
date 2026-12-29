@@ -70,13 +70,15 @@ type authorizer struct {
 func (a *authorizer) Modify(req *http.Request) error {
 	// Nil underlying authorizer means this is the first time the authorizer is called
 	// Try to connect to the registry and determine the auth scheme
+	a.Lock()
 	if a.authorizer == nil {
-		// to avoid concurrent issue
-		a.Lock()
+		// keep the lock to the end, so requests that wait here find the first token in the cache
 		defer a.Unlock()
 		if err := a.initialize(req.URL); err != nil {
 			return err
 		}
+	} else {
+		a.Unlock()
 	}
 
 	// check whether the request targets the registry

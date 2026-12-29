@@ -19,7 +19,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -103,6 +106,39 @@ func TestInitialize_BearerWithPathPrefix(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "/prefix/v2/", a.url.Path)
 	assert.NotNil(t, a.authorizer)
+}
+
+// The race detector reports this test when the authorizer is read without the lock
+func TestModify_ParallelFirstRequests(t *testing.T) {
+	var pings, tokens atomic.Int32
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/token" {
+			tokens.Add(1)
+			fmt.Fprintf(w, `{"token":"t","expires_in":300,"issued_at":%q}`, time.Now().UTC().Format(time.RFC3339))
+			return
+		}
+		pings.Add(1)
+		w.Header().Set("Www-Authenticate", fmt.Sprintf(`Bearer realm="%s/token",service="test"`, server.URL))
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer server.Close()
+
+	a := NewAuthorizer("user", "pass", true)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Go(func() {
+			<-start
+			req, _ := http.NewRequest(http.MethodGet, server.URL+"/v2/library/nginx/manifests/latest", nil)
+			assert.NoError(t, a.Modify(req))
+			assert.Equal(t, "Bearer t", req.Header.Get("Authorization"))
+		})
+	}
+	close(start)
+	wg.Wait()
+	assert.EqualValues(t, 1, pings.Load())
+	assert.EqualValues(t, 1, tokens.Load())
 }
 
 func TestIsTarget_NoPathPrefix(t *testing.T) {
