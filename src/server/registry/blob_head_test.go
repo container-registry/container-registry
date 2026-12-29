@@ -90,6 +90,8 @@ func TestBlobHeadRoute(t *testing.T) {
 	user.On("IsAuthenticated").Return(true)
 	user.On("GetUsername").Return("user")
 
+	origCore := config.LocalCoreURL()
+	t.Cleanup(func() { config.DefaultMgr().Set(context.Background(), common.CoreLocalURL, origCore) })
 	config.DefaultMgr().Set(context.Background(), common.CoreLocalURL, localCore())
 	require.Equal(t, localCore(), config.LocalCoreURL())
 
