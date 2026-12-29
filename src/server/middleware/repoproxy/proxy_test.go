@@ -23,10 +23,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/docker/distribution"
+	"github.com/docker/distribution/manifest/manifestlist"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -43,6 +45,7 @@ import (
 	libCache "github.com/goharbor/harbor/src/lib/cache"
 	_ "github.com/goharbor/harbor/src/lib/cache/memory"
 	liberrors "github.com/goharbor/harbor/src/lib/errors"
+	"github.com/goharbor/harbor/src/lib/log"
 	"github.com/goharbor/harbor/src/lib/q"
 	"github.com/goharbor/harbor/src/pkg"
 	"github.com/goharbor/harbor/src/pkg/accessory"
@@ -781,7 +784,7 @@ func (s *ProxyReferrerGetSuite) makeRequest(rawQuery string) *http.Request {
 
 // getWithoutUpstreamAPI answers the referrers call with 404 and the fallback tag with the given result.
 func (s *ProxyReferrerGetSuite) getWithoutUpstreamAPI(rawQuery string, tagMani distribution.Manifest, tagErr error) (*httptest.ResponseRecorder, error) {
-	testingmock.OnAnything(s.registryCtl, "Get").Return(&model.Registry{ID: 1, Status: model.Healthy}, nil)
+	testingmock.OnAnything(s.registryCtl, "Get").Return(&model.Registry{ID: 1, Name: "upstream-hub", Status: model.Healthy}, nil)
 	testingmock.OnAnything(s.mockRemote, "ListReferrers").Return(nil, nil, liberrors.NotFoundError(nil))
 	algorithm, _, _ := strings.Cut(s.art.Reference, ":")
 	s.mockRemote.On("Manifest", "app", algorithm+"-"+strings.Repeat("b", 64)).Return(tagMani, "", tagErr)
@@ -838,6 +841,43 @@ func (s *ProxyReferrerGetSuite) TestUpstreamNotFoundFallbackTagFails() {
 	_, err := s.getWithoutUpstreamAPI("", nil, errors.New("upstream timeout"))
 
 	s.Error(err, "the middleware serves the local registry on an error")
+}
+
+func (s *ProxyReferrerGetSuite) TestUpstreamNotFoundIgnoresInvalidFallbackTag() {
+	for name, tc := range map[string]struct{ mediaType, body string }{
+		"docker manifest list":  {manifestlist.MediaTypeManifestList, `{"schemaVersion":2,"mediaType":"application/vnd.docker.distribution.manifest.list.v2+json","manifests":[{"digest":"sha256:01","size":1}]}`},
+		"image manifest":        {ocispec.MediaTypeImageManifest, `{"schemaVersion":2,"config":{"digest":"sha256:01","size":1},"layers":[]}`},
+		"wrong mediaType field": {ocispec.MediaTypeImageIndex, `{"schemaVersion":2,"mediaType":"application/vnd.docker.distribution.manifest.list.v2+json","manifests":[{"digest":"sha256:01","size":1}]}`},
+		"wrong field type":      {ocispec.MediaTypeImageIndex, `{"schemaVersion":2,"manifests":[{"digest":"sha256:01","size":1,"artifactType":7}]}`},
+		"invalid JSON":          {ocispec.MediaTypeImageIndex, `{"schemaVersion":2,"manifests":[`},
+	} {
+		s.Run(name, func() {
+			s.TearDownTest()
+			s.SetupTest()
+			s.mockLocalReferrer()
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", tc.mediaType)
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			defer upstream.Close()
+			tag := "sha256-" + strings.Repeat("b", 64)
+			mani, _, tagErr := pkgRegistry.NewClient(upstream.URL, "", "", true).PullManifest("app", tag)
+
+			var logs bytes.Buffer
+			log.DefaultLogger().SetOutput(&logs)
+			defer log.DefaultLogger().SetOutput(os.Stdout)
+			w, err := s.getWithoutUpstreamAPI("", mani, tagErr)
+
+			s.Require().NoError(err)
+			s.Equal(http.StatusOK, w.Code)
+			var gotIndex ocispec.Index
+			s.Require().NoError(json.Unmarshal(w.Body.Bytes(), &gotIndex))
+			s.Require().Len(gotIndex.Manifests, 1, "only the local referrer")
+			s.Equal("application/vnd.goharbor.harbor.sbom.v1", gotIndex.Manifests[0].ArtifactType)
+			s.Equal(1, strings.Count(logs.String(), "[WARNING]"), logs.String())
+			s.Contains(logs.String(), fmt.Sprintf("referrers tag %q of upstream %q is not a valid image index, media type %q", tag, "upstream-hub", tc.mediaType))
+		})
+	}
 }
 
 func (s *ProxyReferrerGetSuite) TestUpstreamNotFoundShortensFallbackTag() {

@@ -61,6 +61,16 @@ var (
 	}
 )
 
+// InvalidManifestError means the registry answered, but with content that is not a valid manifest of its media type.
+type InvalidManifestError struct {
+	MediaType string
+	Err       error
+}
+
+func (e *InvalidManifestError) Error() string { return e.Err.Error() }
+
+func (e *InvalidManifestError) Unwrap() error { return e.Err }
+
 // Client defines the methods that a registry client should implements
 type Client interface {
 	// Ping the base API endpoint "/v2/"
@@ -293,7 +303,7 @@ func (c *client) PullManifest(repository, reference string, acceptedMediaTypes .
 	mediaType := resp.Header.Get("Content-Type")
 	manifest, _, err := distribution.UnmarshalManifest(mediaType, payload)
 	if err != nil {
-		return nil, "", err
+		return nil, "", &InvalidManifestError{MediaType: mediaType, Err: err}
 	}
 	digest := resp.Header.Get("Docker-Content-Digest")
 	return manifest, digest, nil

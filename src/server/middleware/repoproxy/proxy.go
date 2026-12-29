@@ -28,6 +28,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/docker/distribution"
 	"github.com/opencontainers/go-digest"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 
@@ -738,8 +739,8 @@ func getLocalReferrers(ctx context.Context, art lib.ArtifactInfo, artifactType s
 	return descs
 }
 
-// listReferrersByTag reads the OCI referrers fallback tag from the upstream, a missing tag means no referrers.
-func listReferrersByTag(remote proxy.RemoteInterface, art lib.ArtifactInfo, artifactType string) (*ocispec.Index, error) {
+// listReferrersByTag reads the OCI fallback tag from the upstream, by the spec no valid image index there means no referrers.
+func listReferrersByTag(remote proxy.RemoteInterface, upstream string, art lib.ArtifactInfo, artifactType string) (*ocispec.Index, error) {
 	subject, err := digest.Parse(art.Reference)
 	if err != nil {
 		return nil, err
@@ -754,24 +755,39 @@ func listReferrersByTag(remote proxy.RemoteInterface, art lib.ArtifactInfo, arti
 	if errors.IsNotFoundErr(err) {
 		return index, nil
 	}
-	if err != nil {
-		return nil, err
+	var tagged ocispec.Index
+	if err == nil {
+		tagged, err = parseImageIndex(mani)
 	}
-	mediaType, payload, err := mani.Payload()
-	if err != nil {
-		return nil, err
-	}
-	if mediaType != ocispec.MediaTypeImageIndex {
+	var invalid *pkgRegistry.InvalidManifestError
+	if errors.As(err, &invalid) {
+		log.Warningf("referrers tag %q of upstream %q is not a valid image index, media type %q", tag, upstream, invalid.MediaType)
 		return index, nil
 	}
-	var tagged ocispec.Index
-	if err := json.Unmarshal(payload, &tagged); err != nil {
+	if err != nil {
 		return nil, err
 	}
 	for _, desc := range tagged.Manifests {
 		if artifactType == "" || desc.ArtifactType == artifactType {
 			index.Manifests = append(index.Manifests, desc)
 		}
+	}
+	return index, nil
+}
+
+func parseImageIndex(mani distribution.Manifest) (ocispec.Index, error) {
+	var index ocispec.Index
+	mediaType, payload, err := mani.Payload()
+	if err != nil {
+		return index, err
+	}
+	if mediaType != ocispec.MediaTypeImageIndex {
+		err = fmt.Errorf("not an image index")
+	} else {
+		err = json.Unmarshal(payload, &index)
+	}
+	if err != nil {
+		return index, &pkgRegistry.InvalidManifestError{MediaType: mediaType, Err: err}
 	}
 	return index, nil
 }
@@ -825,7 +841,7 @@ func proxyReferrerGet(r *http.Request, w http.ResponseWriter, art lib.ArtifactIn
 	// a 404 means the upstream has no referrers API
 	if errors.IsNotFoundErr(err) {
 		headerMap = map[string][]string{contentType: {ocispec.MediaTypeImageIndex}}
-		index, err = listReferrersByTag(remote, art, r.URL.Query().Get("artifactType"))
+		index, err = listReferrersByTag(remote, reg.Name, art, r.URL.Query().Get("artifactType"))
 	}
 	if err != nil {
 		return err
