@@ -97,6 +97,34 @@ func (_m *RemoteInterface) BlobReader(repo string, dig string) (int64, io.ReadCl
 	return r0, r1, r2
 }
 
+// BlobSize provides a mock function with given fields: repo, dig
+func (_m *RemoteInterface) BlobSize(repo string, dig string) (int64, error) {
+	ret := _m.Called(repo, dig)
+
+	if len(ret) == 0 {
+		panic("no return value specified for BlobSize")
+	}
+
+	var r0 int64
+	var r1 error
+	if rf, ok := ret.Get(0).(func(string, string) (int64, error)); ok {
+		return rf(repo, dig)
+	}
+	if rf, ok := ret.Get(0).(func(string, string) int64); ok {
+		r0 = rf(repo, dig)
+	} else {
+		r0 = ret.Get(0).(int64)
+	}
+
+	if rf, ok := ret.Get(1).(func(string, string) error); ok {
+		r1 = rf(repo, dig)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
 // ListReferrers provides a mock function with given fields: repo, digest, rawQuery
 func (_m *RemoteInterface) ListReferrers(repo string, digest string, rawQuery string) (*v1.Index, map[string][]string, error) {
 	ret := _m.Called(repo, digest, rawQuery)

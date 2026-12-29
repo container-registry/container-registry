@@ -45,6 +45,34 @@ func (_m *Client) BlobExist(repository string, digest string) (bool, error) {
 	return r0, r1
 }
 
+// BlobSize provides a mock function with given fields: repository, digest
+func (_m *Client) BlobSize(repository string, digest string) (int64, error) {
+	ret := _m.Called(repository, digest)
+
+	if len(ret) == 0 {
+		panic("no return value specified for BlobSize")
+	}
+
+	var r0 int64
+	var r1 error
+	if rf, ok := ret.Get(0).(func(string, string) (int64, error)); ok {
+		return rf(repository, digest)
+	}
+	if rf, ok := ret.Get(0).(func(string, string) int64); ok {
+		r0 = rf(repository, digest)
+	} else {
+		r0 = ret.Get(0).(int64)
+	}
+
+	if rf, ok := ret.Get(1).(func(string, string) error); ok {
+		r1 = rf(repository, digest)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
 // Catalog provides a mock function with no fields
 func (_m *Client) Catalog() ([]string, error) {
 	ret := _m.Called()

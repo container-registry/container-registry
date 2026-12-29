@@ -96,6 +96,8 @@ type Client interface {
 	DeleteManifest(repository, reference string) (err error)
 	// BlobExist checks the existence of the specified blob
 	BlobExist(repository, digest string) (exist bool, err error)
+	// BlobSize asks for the size of the specified blob with HEAD, it is 0 when the answer does not tell it
+	BlobSize(repository, digest string) (size int64, err error)
 	// PullBlob pulls the specified blob. The caller must close the returned "blob"
 	PullBlob(repository, digest string) (size int64, blob io.ReadCloser, err error)
 	// PullBlobChunk pulls the specified blob, but by chunked
@@ -377,6 +379,20 @@ func (c *client) BlobExist(repository, digest string) (bool, error) {
 	}
 	defer resp.Body.Close()
 	return true, nil
+}
+
+func (c *client) BlobSize(repository, digest string) (int64, error) {
+	req, err := http.NewRequest(http.MethodHead, buildBlobURL(c.url, repository, digest), nil)
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Accept-Encoding", "identity")
+	resp, err := c.do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	return max(resp.ContentLength, 0), nil
 }
 
 func (c *client) PullBlob(repository, digest string) (int64, io.ReadCloser, error) {
@@ -816,8 +832,10 @@ func (c *client) do(req *http.Request) (*http.Response, error) {
 			code = errors.RangeNotSatisfiableCode
 		}
 		return nil, errors.New(nil).WithCode(code).
+			WithUpstreamRedirected(resp.Request.URL.Host != req.URL.Host).
 			WithMessagef("http status code: %d, body: %s", resp.StatusCode, string(body)).
-			WithRetryAfter(resp.Header.Get("Retry-After"))
+			WithRetryAfter(resp.Header.Get("Retry-After")).
+			WithUpstreamStatus(resp.StatusCode)
 	}
 	return resp, nil
 }

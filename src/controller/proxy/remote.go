@@ -18,6 +18,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/http"
 	"sync"
 	"time"
 
@@ -38,6 +39,8 @@ type RemoteInterface interface {
 	// BlobRangeReader create a reader for the part of the remote blob named by the Range header value byteRange,
 	// contentRange is empty when the reader returns the whole blob
 	BlobRangeReader(repo, dig, byteRange string) (size int64, contentRange string, reader io.ReadCloser, err error)
+	// BlobSize gets the size of the remote blob without its content, 0 when the remote does not tell it
+	BlobSize(repo, dig string) (int64, error)
 	// Manifest get manifest by reference
 	Manifest(repo string, ref string) (distribution.Manifest, string, error)
 	// ManifestExist checks manifest exist, if exist, returns digest
@@ -183,6 +186,39 @@ func (r *remoteHelper) BlobRangeReader(repo, dig, byteRange string) (int64, stri
 	return sz, contentRange, bReader, nil
 }
 
+func (r *remoteHelper) BlobSize(repo, dig string) (int64, error) {
+	// not every adapter talks to a registry that answers HEAD
+	if registry, ok := r.registry.(interface {
+		BlobSize(repository, digest string) (int64, error)
+	}); ok {
+		size, err := registry.BlobSize(repo, dig)
+		if size > 0 || (err != nil && !headRefused(err)) {
+			return size, err
+		}
+	}
+	size, reader, err := r.BlobReader(repo, dig)
+	if err != nil {
+		return 0, err
+	}
+	_ = reader.Close() // only the headers are of use
+	return size, nil
+}
+
+// headRefused reports whether the error of a HEAD is about the method and says nothing about the blob
+func headRefused(err error) bool {
+	var answer *errors.Error
+	if !errors.As(err, &answer) {
+		return false
+	}
+	switch answer.UpstreamStatus {
+	case http.StatusMethodNotAllowed, http.StatusNotImplemented:
+		return true
+	case http.StatusForbidden:
+		return answer.UpstreamRedirected // a storage link can be signed for GET only
+	}
+	return false
+}
+
 func (r *remoteHelper) Manifest(repo string, ref string) (distribution.Manifest, string, error) {
 	man, dig, err := r.registry.PullManifest(repo, ref)
 	r.dropAfter(err)
@@ -241,6 +277,14 @@ func (l *lazyRemote) BlobRangeReader(repo, dig, byteRange string) (int64, string
 		return 0, "", nil, err
 	}
 	return r.BlobRangeReader(repo, dig, byteRange)
+}
+
+func (l *lazyRemote) BlobSize(repo, dig string) (int64, error) {
+	r, err := l.get()
+	if err != nil {
+		return 0, err
+	}
+	return r.BlobSize(repo, dig)
 }
 
 func (l *lazyRemote) Manifest(repo string, ref string) (distribution.Manifest, string, error) {

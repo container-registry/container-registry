@@ -56,6 +56,7 @@ import (
 	accModel "github.com/goharbor/harbor/src/pkg/accessory/model"
 	proModels "github.com/goharbor/harbor/src/pkg/project/models"
 	"github.com/goharbor/harbor/src/pkg/proxy/connection"
+	"github.com/goharbor/harbor/src/pkg/proxy/secret"
 	"github.com/goharbor/harbor/src/pkg/reg/model"
 	pkgRegistry "github.com/goharbor/harbor/src/pkg/registry"
 	"github.com/goharbor/harbor/src/server/middleware"
@@ -83,7 +84,7 @@ var proxyHeaderNames = []string{
 
 var tooManyRequestsError = errors.New("too many requests to upstream registry").WithCode(errors.RateLimitCode)
 
-// BlobGetMiddleware handle get blob request
+// BlobGetMiddleware handle get or head blob request
 func BlobGetMiddleware() func(http.Handler) http.Handler {
 	return middleware.New(func(w http.ResponseWriter, r *http.Request, next http.Handler) {
 		if err := handleBlob(w, r, next); err != nil {
@@ -97,6 +98,12 @@ func handleBlob(w http.ResponseWriter, r *http.Request, next http.Handler) error
 	art, p, proxyCtl, err := preCheck(ctx, true)
 	if err != nil {
 		return err
+	}
+	// UseLocalBlob and the cache fill send this HEAD to learn what the cache holds. Their secret counts even when
+	// it has expired, asking the cache again would start a loop.
+	if r.Method == http.MethodHead && p.IsProxy() && (secret.GetSecret(r) != "" || isProxySession(ctx, art.ProjectName)) {
+		next.ServeHTTP(w, r)
+		return nil
 	}
 
 	// go will panic if the network connection is ever interrupted, despite recovering successfully
@@ -163,6 +170,9 @@ func handleBlob(w http.ResponseWriter, r *http.Request, next http.Handler) error
 	if config.Metric().Enabled {
 		metric.TotalProxyUpstreamReq.WithLabelValues(p.Name, r.Method).Inc()
 	}
+	if r.Method == http.MethodHead {
+		return upstreamBlobError(proxyBlobHead(ctx, w, p, art))
+	}
 	size, contentRange, reader, err := proxyCtl.ProxyBlobRange(ctx, p, art, singleRange(r))
 	if err != nil {
 		return upstreamBlobError(err)
@@ -173,6 +183,23 @@ func handleBlob(w http.ResponseWriter, r *http.Request, next http.Handler) error
 		return nil
 	}
 	return upstreamBlobError(serveBlob(w, reader, size, art.Digest))
+}
+
+// proxyBlobHead answers a HEAD for a blob that is not cached, it does not fill the cache.
+func proxyBlobHead(ctx context.Context, w http.ResponseWriter, p *proModels.Project, art lib.ArtifactInfo) error {
+	remote, err := proxy.NewRemoteHelper(ctx, p.RegistryID)
+	if err != nil {
+		return err
+	}
+	size, err := remote.BlobSize(proxy.GetRemoteRepo(art), art.Digest)
+	if err != nil {
+		return err
+	}
+	setHeaders(w, size, "", art.Digest)
+	if size == 0 { // the upstream does not tell it
+		w.Header().Del(contentLength)
+	}
+	return nil
 }
 
 // upstreamBlobError turns an unclassified upstream failure into a 503, so clients see a temporary

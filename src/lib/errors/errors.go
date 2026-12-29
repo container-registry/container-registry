@@ -35,8 +35,12 @@ type Error struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
 	Stack   *stack `json:"-"`
+	// UpstreamRedirected is set when the failed answer came from another host the upstream redirected to
+	UpstreamRedirected bool `json:"-"`
 	// RetryAfter is the Retry-After header value of the failed upstream answer, sent to the client only with a 429
 	RetryAfter string `json:"-"`
+	// UpstreamStatus is the HTTP status of the failed upstream answer, 0 when there was no answer
+	UpstreamStatus int `json:"-"`
 }
 
 // Error returns a human readable error, error.Error() will not contains the track information. Needs it? just call error.StackTrace()
@@ -47,6 +51,12 @@ func (e *Error) Error() string {
 		out = out + ": " + e.Cause.Error()
 	}
 	return out
+}
+
+// WithUpstreamRedirected ...
+func (e *Error) WithUpstreamRedirected(redirected bool) *Error {
+	e.UpstreamRedirected = redirected
+	return e
 }
 
 // StackTrace ...
@@ -86,6 +96,12 @@ func (e *Error) WithCode(code string) *Error {
 // WithRetryAfter ...
 func (e *Error) WithRetryAfter(value string) *Error {
 	e.RetryAfter = value
+	return e
+}
+
+// WithUpstreamStatus ...
+func (e *Error) WithUpstreamStatus(status int) *Error {
+	e.UpstreamStatus = status
 	return e
 }
 
