@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -34,6 +35,7 @@ type indexKey struct {
 	id                      int64
 	url, user, password, ca string
 	insecure                bool
+	public                  bool // named by a client, not by the admin
 }
 
 func keyOf(r *model.Registry) indexKey {
@@ -69,7 +71,11 @@ const (
 	maxIndexMemory = 128 << 20 // of all indexes of this process
 	turnWait       = 10 * time.Second
 	roomRetry      = 10 * time.Second // see errFull
+	inUse          = 3 * time.Second  // an index asked for lately may be read by a request
 )
+
+// roomWait is how long a read waits for room before it gets 503; a variable for tests.
+var roomWait = 5 * time.Second
 
 // Neither says anything about upstream, so neither is remembered.
 var (
@@ -79,12 +85,16 @@ var (
 
 // reading is one index on its way into the cache.
 type reading struct {
+	ctx   context.Context
 	cache *indexCache
 	taken int64
 	turn  bool
+	// public reads must not push out what the admin listed
+	public bool
 }
 
 func (r *reading) start(ctx context.Context) error {
+	r.ctx = ctx
 	timer := time.NewTimer(turnWait)
 	defer timer.Stop()
 	select {
@@ -101,7 +111,7 @@ func (r *reading) take(bytes int64) error {
 	if r.taken+bytes > r.cache.limit {
 		return fmt.Errorf("the index of this chart repository alone needs more than the %d MB that all indexes may take: %w", r.cache.limit>>20, errFull)
 	}
-	if err := r.cache.take(bytes); err != nil {
+	if err := r.cache.take(r.ctx, bytes, r.public); err != nil {
 		return err
 	}
 	r.taken += bytes
@@ -114,23 +124,38 @@ func (r *reading) end() {
 	}
 }
 
-// take makes room for bytes and drops indexes for it that nobody used lately.
-func (c *indexCache) take(bytes int64) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for c.size+bytes > c.limit {
-		if !c.dropOldest() {
+// take makes room for bytes: it drops indexes that no request asked for lately, oldest first, and
+// waits a few seconds for one to become free. The lock is not held while it waits.
+func (c *indexCache) take(ctx context.Context, bytes int64, public bool) error {
+	deadline := time.NewTimer(roomWait)
+	defer deadline.Stop()
+	for {
+		c.mu.Lock()
+		for c.size+bytes > c.limit {
+			if !c.dropOldest(public) {
+				break
+			}
+		}
+		if c.size+bytes <= c.limit {
+			c.size += bytes
+			c.mu.Unlock()
+			return nil
+		}
+		c.mu.Unlock()
+		select {
+		case <-deadline.C:
 			return errFull
+		case <-ctx.Done():
+			return errFull
+		case <-time.After(100 * time.Millisecond):
 		}
 	}
-	c.size += bytes
-	return nil
 }
 
-func (c *indexCache) dropOldest() bool {
+func (c *indexCache) dropOldest(public bool) bool {
 	var oldest *indexKey
 	for k, e := range c.entries {
-		if e.size > 0 && c.spare(k, e) && (oldest == nil || e.used.Before(c.entries[*oldest].used)) {
+		if e.size > 0 && c.spare(k, e, public) && (oldest == nil || e.used.Before(c.entries[*oldest].used)) {
 			oldest = &k
 		}
 	}
@@ -142,7 +167,13 @@ func (c *indexCache) dropOldest() bool {
 }
 
 // spare reports whether an index may go when another one needs its room.
-func (c *indexCache) spare(_ indexKey, e *cachedIndex) bool { return c.now().Sub(e.used) > indexTTL }
+func (c *indexCache) spare(k indexKey, e *cachedIndex, public bool) bool {
+	idle := c.now().Sub(e.used) > inUse
+	if public {
+		return k.public && idle
+	}
+	return k.public || idle
+}
 
 func (c *indexCache) drop(key indexKey) {
 	c.size -= c.entries[key].size
@@ -197,6 +228,28 @@ func (c *indexCache) store(key indexKey, e *cachedIndex) {
 		defer c.mu.Unlock()
 		c.dropIdle()
 	})
+	c.evict(anyIndexesKept, func(e *cachedIndex) bool { return e.err == nil })
+	c.evict(maxFailures, func(e *cachedIndex) bool { return e.err != nil })
+}
+
+// maxFailures bounds the repositories remembered as not readable.
+const maxFailures = 1000
+
+// evict drops the public entries of a kind that were not used for the longest time.
+func (c *indexCache) evict(keep int, kind func(*cachedIndex) bool) {
+	var keys []indexKey
+	for k, e := range c.entries {
+		if k.public && kind(e) {
+			keys = append(keys, k)
+		}
+	}
+	if len(keys) <= keep {
+		return
+	}
+	slices.SortFunc(keys, func(a, b indexKey) int { return c.entries[a].used.Compare(c.entries[b].used) })
+	for _, k := range keys[:len(keys)-keep] {
+		c.drop(k)
+	}
 }
 
 func (c *indexCache) dropIdle() {
@@ -232,7 +285,14 @@ func (c *indexCache) refresh(up *client, old *cachedIndex) *cachedIndex {
 	if old != nil && old.index != nil {
 		version = old.version
 	}
-	r := &reading{cache: c}
+	if up.public {
+		release, err := acquire(ctx, publicIndexReads)
+		if err != nil {
+			return c.failed(up, old, err)
+		}
+		defer release()
+	}
+	r := &reading{cache: c, public: up.public}
 	defer r.end()
 	idx, version, err := up.fetchIndex(ctx, version, r)
 	if err != nil || idx == nil {
@@ -243,6 +303,12 @@ func (c *indexCache) refresh(up *client, old *cachedIndex) *cachedIndex {
 		return c.again(old, version, indexTTL)
 	case err == nil:
 		return &cachedIndex{index: idx, version: version, size: r.taken, next: c.now().Add(indexTTL)}
+	}
+	return c.failed(up, old, err)
+}
+
+func (c *indexCache) failed(up *client, old *cachedIndex, err error) *cachedIndex {
+	switch {
 	case old != nil && old.index != nil && !refused(err):
 		log.Warningf("failed to refresh the index of chart repository %s, serving the last one: %v", up.base.Redacted(), err)
 		return c.again(old, old.version, retryWait(err))

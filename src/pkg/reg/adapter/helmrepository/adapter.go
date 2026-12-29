@@ -55,7 +55,7 @@ var indexes = newIndexCache()
 
 type adapter struct {
 	registry *model.Registry
-	client   *client
+	sources  []*source // in search order
 	records  *records
 }
 
@@ -65,11 +65,18 @@ var (
 )
 
 func newAdapter(registry *model.Registry, c cache.Cache) (*adapter, error) {
-	client, err := newClient(registry)
-	if err != nil {
-		return nil, errors.BadRequestError(err)
+	if err := registry.ValidateChartRepositories(); err != nil {
+		return nil, err
 	}
-	return &adapter{registry: registry, client: client, records: newRecords(c, registry.ID)}, nil
+	a := &adapter{registry: registry, records: newRecords(c, registry.ID)}
+	for _, u := range registry.ChartRepositories() {
+		src, err := newSource(registry, u)
+		if err != nil {
+			return nil, errors.BadRequestError(err)
+		}
+		a.sources = append(a.sources, src)
+	}
+	return a, nil
 }
 
 // Info ...
@@ -82,22 +89,44 @@ func (a *adapter) Info() (*model.RegistryInfo, error) {
 	}, nil
 }
 
-// HealthCheck reads the start of index.yaml only: it runs every few minutes, and an index can have 27 MB.
+// HealthCheck is fine if one repository answers: Harbor asks nothing upstream of an unhealthy endpoint.
 func (a *adapter) HealthCheck() (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), healthTimeout)
 	defer cancel()
-	resp, err := a.client.get(ctx, a.client.base.JoinPath("index.yaml"), nil)
+	results := make(chan error, len(a.sources))
+	for _, src := range a.sources {
+		go func() {
+			err := src.ping(ctx)
+			if err != nil {
+				log.Errorf("health check of chart repository %s failed: %v", src.client.base.Redacted(), err)
+			}
+			results <- err
+		}()
+	}
+	status := model.Unhealthy
+	for range a.sources {
+		if err := <-results; err == nil {
+			status = model.Healthy
+		}
+	}
+	return status, nil
+}
+
+// ping reads the start of index.yaml only: it runs every few minutes, and an index can have 27 MB.
+func (s *source) ping(ctx context.Context) error {
+	resp, err := s.client.get(ctx, s.client.base.JoinPath("index.yaml"), nil)
 	if err != nil {
-		log.Errorf("health check of chart repository %s failed: %v", a.client.base.Redacted(), err)
-		return model.Unhealthy, nil
+		return err
 	}
 	defer resp.Body.Close()
 	head, err := io.ReadAll(io.LimitReader(resp.Body, healthBytes))
-	if head = bytes.TrimSpace(head); err != nil || len(head) == 0 || head[0] == '<' {
-		log.Errorf("health check of chart repository %s failed: index.yaml is empty or a web page: %v", a.client.base.Redacted(), err)
-		return model.Unhealthy, nil
+	if err != nil {
+		return err
 	}
-	return model.Healthy, nil
+	if head = bytes.TrimSpace(head); len(head) == 0 || head[0] == '<' {
+		return errors.New("index.yaml is empty or a web page")
+	}
+	return nil
 }
 
 func errUnsupported() error {

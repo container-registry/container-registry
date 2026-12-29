@@ -34,6 +34,8 @@ import (
 
 const (
 	releaseTTL = 7 * 24 * time.Hour
+	// publicTTL is for repositories a client names.
+	publicTTL = 24 * time.Hour
 	// artifactExtra keeps an artifact longer than the release that names it.
 	artifactExtra = time.Hour
 	// uncheckedTTL is for a version without a digest in the index: only its content tells that it changed.
@@ -47,6 +49,7 @@ const (
 // record says what became of a version that was asked for and where its content
 // is. What Harbor makes itself, as the manifest, is made again from there.
 type record struct {
+	Origin         string // of the chart repository
 	Chart, Version string
 	URL            string // of the chart
 	Digest         digest.Digest
@@ -95,16 +98,16 @@ type outcome struct {
 }
 
 // fingerprint changes whenever the index says something else about a release.
-func fingerprint(rel *release) string {
-	raw, _ := json.Marshal(rel) // strings only
+func fingerprint(origin string, rel *release) string {
+	raw, _ := json.Marshal([]any{origin, rel}) // strings only
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:])
 }
 
 // ofRelease returns the record of the artifact built for a release, or nil.
-func (r *records) ofRelease(ctx context.Context, repository string, rel *release) (*record, error) {
+func (r *records) ofRelease(ctx context.Context, repository, origin string, rel *release) (*record, error) {
 	var o outcome
-	if ok, err := r.fetch(ctx, r.key("release", repository, fingerprint(rel)), &o); !ok {
+	if ok, err := r.fetch(ctx, r.key("release", repository, fingerprint(origin, rel)), &o); !ok {
 		return nil, err
 	}
 	if o.Refusal != "" {
@@ -134,8 +137,8 @@ func (r *records) fetch(ctx context.Context, key string, v any) (bool, error) {
 	return err == nil, err
 }
 
-func (r *records) save(ctx context.Context, repository string, rel *release, rec *record) error {
-	if err := r.put(ctx, r.key("artifact", repository, rec.Digest.String()), rec, releaseTTL+artifactExtra); err != nil {
+func (r *records) save(ctx context.Context, repository, origin string, rel *release, rec *record, ttl time.Duration) error {
+	if err := r.put(ctx, r.key("artifact", repository, rec.Digest.String()), rec, ttl+artifactExtra); err != nil {
 		return err
 	}
 	blobs := []digest.Digest{rec.Config}
@@ -143,24 +146,23 @@ func (r *records) save(ctx context.Context, repository string, rel *release, rec
 		blobs = append(blobs, l.Digest)
 	}
 	for _, d := range blobs {
-		if err := r.put(ctx, r.key("blob", repository, d.String()), rec.Digest, releaseTTL+artifactExtra); err != nil {
+		if err := r.put(ctx, r.key("blob", repository, d.String()), rec.Digest, ttl+artifactExtra); err != nil {
 			return err
 		}
 	}
-	ttl := releaseTTL
 	if len(rel.Digests) == 0 {
 		ttl = uncheckedTTL
 	}
-	return r.put(ctx, r.key("release", repository, fingerprint(rel)), outcome{Digest: rec.Digest}, ttl)
+	return r.put(ctx, r.key("release", repository, fingerprint(origin, rel)), outcome{Digest: rec.Digest}, ttl)
 }
 
 func (r *records) forget(ctx context.Context, repository string, d digest.Digest) error {
 	return r.cache.Delete(ctx, r.key("artifact", repository, d.String()))
 }
 
-func (r *records) saveRefusal(ctx context.Context, repository string, rel *release, no *refusal) error {
+func (r *records) saveRefusal(ctx context.Context, repository, origin string, rel *release, no *refusal) error {
 	text := no.Error()
-	return r.put(ctx, r.key("release", repository, fingerprint(rel)), outcome{Refusal: text[:min(len(text), maxRefusal)], Gone: no.gone}, refusalTTL)
+	return r.put(ctx, r.key("release", repository, fingerprint(origin, rel)), outcome{Refusal: text[:min(len(text), maxRefusal)], Gone: no.gone}, refusalTTL)
 }
 
 func (r *records) put(ctx context.Context, key string, value any, ttl time.Duration) error {

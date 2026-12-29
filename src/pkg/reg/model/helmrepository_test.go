@@ -1,0 +1,62 @@
+// Copyright Project Harbor Authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//    http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package model
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+)
+
+func TestValidateChartRepositories(t *testing.T) {
+	var many []string
+	for i := range maxChartRepositories {
+		many = append(many, fmt.Sprintf("https://%d.example.com", i))
+	}
+	helm := func(change func(r *Registry)) *Registry {
+		r := &Registry{Type: RegistryTypeHelmRepository, URL: "https://charts.example.com/stable", Credential: &Credential{}}
+		change(r)
+		return r
+	}
+	more := func(urls ...string) *Registry { return helm(func(r *Registry) { r.AdditionalURLs = urls }) }
+	for want, r := range map[string]*Registry{
+		"":  more("https://charts.example.com", "http://10.0.0.1:8080/Charts/"),
+		" ": helm(func(r *Registry) { r.Credential.AccessKey = "demo" }),
+		"additional_urls and any_public_repository are only for the type helm-repository": {Type: RegistryTypeHarbor, AnyPublicRepository: true},
+		"at most 20 chart repositories are allowed":                                       more(many...),
+		`invalid chart repository URL "ftp://x": it must start with`:                      more("ftp://x"),
+		`"https:///x": it has no host`:                                                    more("https:///x"),
+		`"https://demo:xxxxx@x": it must not hold a login`:                                more("https://demo:secret@x"),
+		`it must not have a query`:                                                        more("https://x/?token=y"),
+		`it is too long`:                                                                  more("https://x/" + strings.Repeat("x", 250)),
+		`"...": it cannot be parsed`:                                                      more("https://x\x7f"),
+		`have the same host and path`:                                                     more("http://CHARTS.example.com:8080/stable/"),
+		"a login is only possible with exactly one chart repository":                      helm(func(r *Registry) { r.AdditionalURLs, r.Credential.AccessKey = many[:1], "demo" }),
+		"one chart repository and any_public_repository off":                              helm(func(r *Registry) { r.AnyPublicRepository, r.Credential.AccessSecret = true, "x" }),
+		"insecure cannot be combined":                                                     helm(func(r *Registry) { r.AnyPublicRepository, r.Insecure = true, true }),
+	} {
+		err := r.ValidateChartRepositories()
+		if strings.TrimSpace(want) == "" {
+			assert.NoError(t, err)
+			for _, u := range r.AdditionalURLs {
+				assert.False(t, strings.HasSuffix(u, "/"), u)
+			}
+		} else {
+			assert.ErrorContains(t, err, want)
+		}
+	}
+}

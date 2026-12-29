@@ -16,8 +16,10 @@ package helmrepository
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -124,6 +126,7 @@ func numbered(t *testing.T, up *upstream, id int64) (indexKey, *client) {
 }
 
 func TestIndexMemoryIsBounded(t *testing.T) {
+	setRoomWait(t, time.Millisecond)
 	up := newUpstream(t)
 	cache, now := newIndexCache(), time.Now()
 	cache.now = func() time.Time { return now }
@@ -259,4 +262,59 @@ func TestRedirectFromHTTPSToHTTPIsRefused(t *testing.T) {
 	assert.Error(t, checkRedirect(to, []*http.Request{from}))
 	assert.NoError(t, checkRedirect(from, []*http.Request{to}))
 	assert.Error(t, checkRedirect(from, make([]*http.Request, maxRedirects)))
+}
+
+func setRoomWait(t *testing.T, d time.Duration) {
+	old := roomWait
+	roomWait = d
+	t.Cleanup(func() { roomWait = old })
+}
+
+// An index goes as soon as no request asked for it lately, and a read that finds no room waits for that.
+func TestRoomIsMadeForTheNextRead(t *testing.T) {
+	var offset atomic.Int64
+	start := time.Now()
+	c := newIndexCache()
+	c.now, c.limit = func() time.Time { return start.Add(time.Duration(offset.Load())) }, 30
+	put := func(url string) error {
+		if err := c.take(t.Context(), 10, false); err != nil {
+			return err
+		}
+		c.store(indexKey{url: url}, &cachedIndex{size: 10})
+		return nil
+	}
+	for i := range 6 { // one after the other, a few seconds apart
+		require.NoError(t, put(fmt.Sprint(i)))
+		offset.Add(int64(inUse + time.Second))
+	}
+	assert.Equal(t, int64(30), c.size)
+	assert.NotContains(t, c.entries, indexKey{url: "0"}, "the oldest went")
+
+	require.NoError(t, put("a"))
+	require.NoError(t, put("b"))
+	require.NoError(t, put("c")) // all three are in use now
+	setRoomWait(t, 10*time.Second)
+	got := make(chan error, 1)
+	go func() { got <- c.take(t.Context(), 10, false) }()
+	select {
+	case err := <-got:
+		t.Fatalf("it did not wait: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	offset.Add(int64(inUse + time.Second))
+	require.NoError(t, <-got)
+	assert.Equal(t, int64(30), c.size, "one went, the one that waited has its room")
+
+	setRoomWait(t, time.Millisecond)
+	c.mu.Lock()
+	for k := range c.entries {
+		c.entries[k].used = c.now()
+	}
+	c.mu.Unlock()
+	assert.ErrorIs(t, c.take(t.Context(), 10, false), errFull, "all are in use and the time is up")
+
+	setRoomWait(t, time.Hour)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	assert.ErrorIs(t, c.take(ctx, 10, false), errFull, "the client left")
 }

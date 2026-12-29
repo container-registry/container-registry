@@ -21,7 +21,6 @@ import (
 	"fmt"
 	"io"
 	"net/url"
-	"path"
 	"slices"
 	"strings"
 	"time"
@@ -108,7 +107,11 @@ func (a *adapter) PullBlob(repository, dgst string) (int64, io.ReadCloser, error
 		case l.URL == "":
 			isProvenance = true
 		default:
-			body, err := a.openLayer(ctx, l)
+			src, err := a.sourceOf(rec)
+			if err != nil {
+				return 0, nil, err
+			}
+			body, err := src.openLayer(ctx, l)
 			return l.Size, body, err
 		}
 	}
@@ -128,22 +131,18 @@ func (a *adapter) PullBlob(repository, dgst string) (int64, io.ReadCloser, error
 
 // ListTags ...
 func (a *adapter) ListTags(repository string) ([]string, error) {
-	idx, err := a.index()
+	f, err := a.locate(repository)
 	if err != nil {
 		return nil, err
 	}
-	if len(idx[repository]) == 0 {
-		return nil, notFound("the chart repository has no chart %s", repository)
+	if len(f.index[f.chart]) == 0 {
+		return nil, notFound("chart repository %s has no chart %s", f.client.origin(), f.chart)
 	}
-	return idx.tags(repository), nil
+	return f.index.tags(f.chart), nil
 }
 
 func notFound(format string, args ...any) error {
 	return liberrors.NotFoundError(fmt.Errorf(format, args...))
-}
-
-func (a *adapter) index() (index, error) {
-	return indexes.get(keyOf(a.registry), a.client)
 }
 
 func (a *adapter) resolve(ctx context.Context, repository, reference string) (*record, error) {
@@ -154,15 +153,15 @@ func (a *adapter) resolve(ctx context.Context, repository, reference string) (*r
 		}
 		return rec, err
 	}
-	idx, err := a.index()
+	f, err := a.locate(repository)
 	if err != nil {
 		return nil, err
 	}
-	rel := idx.find(repository, reference)
+	rel := f.index.find(f.chart, reference)
 	if rel == nil {
-		return nil, notFound("the chart repository has no version %s of chart %s", reference, repository)
+		return nil, notFound("chart repository %s has no version %s of chart %s", f.client.origin(), reference, f.chart)
 	}
-	return a.record(ctx, repository, rel)
+	return a.record(ctx, repository, f, rel)
 }
 
 // recordOf returns the record of the artifact a digest belongs to. If its record is gone, a
@@ -173,18 +172,21 @@ func (a *adapter) recordOf(ctx context.Context, repository string, d digest.Dige
 		return nil, liberrors.BadRequestError(err)
 	}
 	rec, err := a.records.ofDigest(ctx, repository, d)
-	if rec != nil || err != nil {
-		return rec, err
-	}
-	idx, err := a.index()
 	if err != nil {
 		return nil, err
 	}
-	for _, rel := range idx[repository] {
+	if rec != nil && a.byOrigin(rec.Origin) != nil {
+		return rec, nil
+	}
+	f, err := a.locate(repository)
+	if err != nil {
+		return nil, err
+	}
+	for _, rel := range f.index[f.chart] {
 		if !slices.Contains(rel.Digests, d.Encoded()) {
 			continue
 		}
-		rec, err := a.record(ctx, repository, rel)
+		rec, err := a.record(ctx, repository, f, rel)
 		if err != nil {
 			return nil, err
 		}
@@ -198,31 +200,36 @@ func (a *adapter) recordOf(ctx context.Context, repository string, d digest.Dige
 var builds singleflight.Group
 
 // record returns the record of a version and builds its artifact if there is none.
-func (a *adapter) record(ctx context.Context, repository string, rel *release) (*record, error) {
-	rec, err := a.records.ofRelease(ctx, repository, rel)
+func (a *adapter) record(ctx context.Context, repository string, f *found, rel *release) (*record, error) {
+	origin := f.client.origin()
+	rec, err := a.records.ofRelease(ctx, repository, origin, rel)
 	if rec != nil || err != nil {
 		return rec, err
 	}
-	v, err, _ := builds.Do(a.records.key("release", repository, fingerprint(rel)), func() (any, error) {
-		rec, err := a.records.ofRelease(ctx, repository, rel)
+	v, err, _ := builds.Do(a.records.key("release", repository, fingerprint(origin, rel)), func() (any, error) {
+		rec, err := a.records.ofRelease(ctx, repository, origin, rel)
 		if rec != nil || err != nil {
 			return rec, err
 		}
-		art, err := a.build(ctx, repository, rel)
+		art, err := f.build(ctx, f.chart, rel)
 		var no *refusal
 		switch {
 		case errors.As(err, &no):
-			if err := a.records.saveRefusal(ctx, repository, rel, no); err != nil {
+			if err := a.records.saveRefusal(ctx, repository, origin, rel, no); err != nil {
 				log.Warningf("failed to remember that %v: %v", no, err)
 			}
-			log.Warningf("chart repository %s: %v", a.client.base.Redacted(), no)
+			log.Warningf("chart repository %s: %v", origin, no)
 			return nil, no.coded()
 		case err != nil:
 			return nil, err
 		}
 		// without its record the blobs of this manifest could not be served
 		artifacts.put(a.records.key("artifact", repository, art.Digest.String()), art)
-		return &art.record, a.records.save(ctx, repository, rel, &art.record)
+		ttl := releaseTTL
+		if f.client.public {
+			ttl = publicTTL
+		}
+		return &art.record, a.records.save(ctx, repository, origin, rel, &art.record, ttl)
 	})
 	if err != nil {
 		return nil, err
@@ -240,7 +247,11 @@ func (a *adapter) complete(ctx context.Context, repository string, rec *record) 
 		if art := artifacts.get(key); art != nil {
 			return art, nil
 		}
-		art, err := a.build(ctx, rec.Chart, rec.release())
+		src, err := a.sourceOf(rec)
+		if err != nil {
+			return nil, err
+		}
+		art, err := src.build(ctx, rec.Chart, rec.release())
 		var no *refusal
 		if errors.As(err, &no) {
 			return nil, no.coded()
@@ -277,9 +288,16 @@ func (r *refusal) coded() error {
 
 // build reads the chart from the first address that serves what the index
 // promises. An index may list a version several times with wrong digests among them.
-func (a *adapter) build(ctx context.Context, repository string, rel *release) (*ociArtifact, error) {
+func (s *source) build(ctx context.Context, chart string, rel *release) (*ociArtifact, error) {
 	ctx, cancel := context.WithTimeout(ctx, chartTimeout)
 	defer cancel()
+	if s.client.public {
+		release, err := acquire(ctx, publicReads)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+	}
 	var reasons []string
 	gone := true
 	for i, raw := range rel.URLs {
@@ -288,13 +306,13 @@ func (a *adapter) build(ctx context.Context, repository string, rel *release) (*
 			reasons = append(reasons, fmt.Sprintf("%d more addresses not tried", len(rel.URLs)-i))
 			break
 		}
-		art, err := a.buildFrom(ctx, repository, rel, raw)
+		art, err := s.buildFrom(ctx, chart, rel, raw)
 		var no *refusal
 		if err != nil && !errors.As(err, &no) {
 			return nil, err
 		}
 		if err == nil {
-			art.Chart, art.Version = repository, rel.Version
+			art.Origin, art.Chart, art.Version = s.client.origin(), chart, rel.Version
 			return art, nil
 		}
 		gone = gone && no.gone
@@ -304,18 +322,18 @@ func (a *adapter) build(ctx context.Context, repository string, rel *release) (*
 	if gone {
 		what = "is listed, but its file is gone"
 	}
-	return nil, &refusal{error: fmt.Errorf("chart %s %s %s: %s", repository, rel.Version, what, strings.Join(reasons, "; ")), gone: gone}
+	return nil, &refusal{error: fmt.Errorf("chart %s %s %s: %s", chart, rel.Version, what, strings.Join(reasons, "; ")), gone: gone}
 }
 
-func (a *adapter) buildFrom(ctx context.Context, repository string, rel *release, raw string) (*ociArtifact, error) {
+func (s *source) buildFrom(ctx context.Context, chart string, rel *release, raw string) (*ociArtifact, error) {
 	if strings.HasPrefix(raw, ociScheme) {
-		return a.buildFromOCI(ctx, repository, rel, raw)
+		return s.buildFromOCI(ctx, chart, rel, raw)
 	}
-	target, err := a.client.resolve(raw)
+	target, err := s.client.resolve(raw)
 	if err != nil {
 		return nil, &refusal{error: err}
 	}
-	resp, err := a.client.get(ctx, target, asStored)
+	resp, err := s.client.get(ctx, target, asStored)
 	if refused(err) {
 		var status *statusError
 		return nil, &refusal{error: err, gone: errors.As(err, &status) && status.missing()}
@@ -347,14 +365,14 @@ func (a *adapter) buildFrom(ctx context.Context, repository string, rel *release
 	if err != nil {
 		return nil, &refusal{error: fmt.Errorf("%s is no valid chart: %w", withoutQuery(target), err)}
 	}
-	if err := checkName(withoutQuery(target), rel, path.Base(repository), meta.Name, meta.Version); err != nil {
+	if err := checkName(withoutQuery(target), rel, chart, meta.Name, meta.Version); err != nil {
 		return nil, err
 	}
-	prov, err := a.provenance(ctx, target, content.Digest())
+	prov, err := s.provenance(ctx, target, content.Digest())
 	if err != nil {
 		return nil, err
 	}
-	art, err := buildArtifact(meta, a.client.origin(), layer{URL: target.String(), Digest: content.Digest(), Size: content.Size()}, prov)
+	art, err := buildArtifact(meta, s.client.origin(), layer{URL: target.String(), Digest: content.Digest(), Size: content.Size()}, prov)
 	if err != nil {
 		return nil, err
 	}
@@ -378,15 +396,15 @@ func shorten(digests []string) string {
 }
 
 // openLayer streams a chart from upstream. A reader that reaches the end without an error has the right bytes.
-func (a *adapter) openLayer(ctx context.Context, l layer) (io.ReadCloser, error) {
+func (s *source) openLayer(ctx context.Context, l layer) (io.ReadCloser, error) {
 	if strings.HasPrefix(l.URL, ociScheme) {
-		return a.openOCI(ctx, l)
+		return s.openOCI(ctx, l)
 	}
 	target, err := url.Parse(l.URL)
 	if err != nil {
 		return nil, err
 	}
-	resp, err := a.client.get(ctx, target, asStored)
+	resp, err := s.client.get(ctx, target, asStored)
 	if err != nil {
 		return nil, err
 	}

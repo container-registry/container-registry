@@ -68,6 +68,8 @@ func (r *registryAPI) CreateRegistry(ctx context.Context, params operation.Creat
 		}
 		registry.SigningKeys = *params.Registry.SigningKeys
 	}
+	registry.AdditionalURLs = params.Registry.AdditionalUrls
+	registry.AnyPublicRepository = lib.BoolValue(params.Registry.AnyPublicRepository)
 	if params.Registry.Credential != nil {
 		registry.Credential = &model.Credential{
 			Type:         params.Registry.Credential.Type,
@@ -180,6 +182,12 @@ func (r *registryAPI) UpdateRegistry(ctx context.Context, params operation.Updat
 				return r.SendError(ctx, errors.New(nil).WithCode(errors.BadRequestCode).WithMessage(err.Error()))
 			}
 			registry.SigningKeys = *params.Registry.SigningKeys
+		}
+		if params.Registry.AdditionalUrls != nil {
+			registry.AdditionalURLs = params.Registry.AdditionalUrls
+		}
+		if params.Registry.AnyPublicRepository != nil {
+			registry.AnyPublicRepository = *params.Registry.AnyPublicRepository
 		}
 		if registry.Credential == nil {
 			registry.Credential = &model.Credential{}
@@ -304,6 +312,10 @@ func (r *registryAPI) PingRegistry(ctx context.Context, params operation.PingReg
 			}
 			registry.URL = url
 		}
+		if params.Registry.ID == nil {
+			registry.AdditionalURLs = params.Registry.AdditionalUrls
+			registry.AnyPublicRepository = lib.BoolValue(params.Registry.AnyPublicRepository)
+		}
 		if params.Registry.Insecure != nil && params.Registry.ID == nil {
 			registry.Insecure = *params.Registry.Insecure
 		}
@@ -338,6 +350,9 @@ func (r *registryAPI) PingRegistry(ctx context.Context, params operation.PingReg
 	}
 
 	if err := requireRegistryType(ctx, registry.Type); err != nil {
+		return r.SendError(ctx, err)
+	}
+	if err := registry.ValidateChartRepositories(); err != nil {
 		return r.SendError(ctx, err)
 	}
 	healthy, err := r.ctl.IsHealthy(ctx, registry)

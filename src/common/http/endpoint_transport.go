@@ -64,6 +64,11 @@ func NewEndpointTransport(endpoint string, opts ...TransportOption) (http.RoundT
 	return cached.(http.RoundTripper), nil
 }
 
+// PublicTransport is for hosts that a client names: each needs a public address.
+var PublicTransport = sync.OnceValue(func() http.RoundTripper {
+	return guardEndpointTransport(newDefaultTransport(), "", net.DefaultResolver)
+})
+
 // endpointTransport pins the address of every host but the endpoint, so that an
 // egress proxy cannot resolve a checked name again to another address.
 type endpointTransport struct {

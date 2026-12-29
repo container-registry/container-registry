@@ -27,6 +27,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/opencontainers/go-digest"
 	v1 "github.com/opencontainers/image-spec/specs-go/v1"
@@ -254,10 +255,10 @@ func TestRecordsAreBounded(t *testing.T) {
 	id := func(i int) digest.Digest { return digest.FromString(fmt.Sprint(i)) }
 	rel := func(i int) *release { return &release{Version: fmt.Sprint(i), Digests: []string{"x"}} }
 	for i := range 3 {
-		require.NoError(t, r.save(t.Context(), "demo", rel(i), &record{Digest: id(i), Config: id(10 + i), Layers: []layer{{Digest: id(20 + i)}}}))
+		require.NoError(t, r.save(t.Context(), "demo", "", rel(i), &record{Digest: id(i), Config: id(10 + i), Layers: []layer{{Digest: id(20 + i)}}}, time.Hour))
 	}
 	for i, want := range []bool{false, true, true} {
-		got, err := r.ofRelease(t.Context(), "demo", rel(i))
+		got, err := r.ofRelease(t.Context(), "demo", "", rel(i))
 		require.NoError(t, err)
 		assert.Equal(t, want, got != nil, i)
 		for _, d := range []digest.Digest{id(i), id(10 + i), id(20 + i)} {

@@ -21,7 +21,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"path"
 	"slices"
 	"strings"
 
@@ -79,8 +78,8 @@ func (t ociTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return resp, nil
 }
 
-func (a *adapter) ociOptions(ctx context.Context) []remote.Option {
-	return []remote.Option{remote.WithContext(ctx), remote.WithTransport(ociTransport{next: a.client.transport})}
+func (s *source) ociOptions(ctx context.Context) []remote.Option {
+	return []remote.Option{remote.WithContext(ctx), remote.WithTransport(ociTransport{next: s.client.transport})}
 }
 
 // ociError keeps a rate limit and tells an answer of the registry from a failure that may pass.
@@ -104,7 +103,7 @@ func ociError(err error) error {
 
 // buildFromOCI takes over the manifest of a chart that the index only points to,
 // unchanged, so that its digest is the one of its registry.
-func (a *adapter) buildFromOCI(ctx context.Context, chart string, rel *release, raw string) (*ociArtifact, error) {
+func (s *source) buildFromOCI(ctx context.Context, chart string, rel *release, raw string) (*ociArtifact, error) {
 	address := strings.TrimPrefix(raw, ociScheme)
 	// a name without a dot or port would be read as one of Docker Hub, but Helm takes it for a host
 	if host, _, _ := strings.Cut(address, "/"); !strings.ContainsAny(host, ".:") {
@@ -117,7 +116,7 @@ func (a *adapter) buildFromOCI(ctx context.Context, chart string, rel *release, 
 	if err != nil {
 		return nil, &refusal{error: fmt.Errorf("index.yaml has the address %.200q: %w", raw, err)}
 	}
-	options := a.ociOptions(ctx)
+	options := s.ociOptions(ctx)
 	desc, err := remote.Get(ref, options...)
 	if err != nil {
 		return nil, ociError(err)
@@ -147,7 +146,7 @@ func (a *adapter) buildFromOCI(ctx context.Context, chart string, rel *release, 
 		}
 		art.Layers = append(art.Layers, layer{URL: repo, Digest: l.Digest, Size: l.Size})
 	}
-	config, err := a.openOCI(ctx, layer{URL: repo, Digest: m.Config.Digest, Size: m.Config.Size})
+	config, err := s.openOCI(ctx, layer{URL: repo, Digest: m.Config.Digest, Size: m.Config.Size})
 	if err != nil {
 		return nil, err
 	}
@@ -160,19 +159,19 @@ func (a *adapter) buildFromOCI(ctx context.Context, chart string, rel *release, 
 	if err := json.Unmarshal(art.ConfigRaw, &meta); err != nil {
 		return nil, &refusal{error: fmt.Errorf("%s has no valid config: %w", raw, err)}
 	}
-	if err := checkName(raw, rel, path.Base(chart), meta.Name, meta.Version); err != nil {
+	if err := checkName(raw, rel, chart, meta.Name, meta.Version); err != nil {
 		return nil, err
 	}
 	return art, nil
 }
 
 // openOCI streams a blob. The library checks its digest.
-func (a *adapter) openOCI(ctx context.Context, l layer) (io.ReadCloser, error) {
+func (s *source) openOCI(ctx context.Context, l layer) (io.ReadCloser, error) {
 	ref, err := name.NewDigest(strings.TrimPrefix(l.URL, ociScheme) + "@" + l.Digest.String())
 	if err != nil {
 		return nil, err
 	}
-	blob, err := remote.Layer(ref, a.ociOptions(ctx)...)
+	blob, err := remote.Layer(ref, s.ociOptions(ctx)...)
 	if err != nil {
 		return nil, ociError(err)
 	}

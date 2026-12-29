@@ -15,6 +15,8 @@
 package helmrepository
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -36,6 +38,7 @@ type client struct {
 	base      *url.URL
 	http      *http.Client
 	transport http.RoundTripper // without the login
+	public    bool              // of a repository that a client names, not the admin
 }
 
 func newClient(registry *model.Registry) (*client, error) {
@@ -58,7 +61,7 @@ func newClient(registry *model.Registry) (*client, error) {
 
 // origin names the chart repository by host and path. An OCI name cannot hold a port.
 func (c *client) origin() string {
-	return strings.ToLower(c.base.Hostname()) + strings.TrimSuffix(c.base.Path, "/")
+	return model.ChartRepositoryName(c.base)
 }
 
 func checkRedirect(req *http.Request, via []*http.Request) error {
@@ -86,6 +89,9 @@ func (l *endpointLogin) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	return l.next.RoundTrip(req)
 }
+
+// errWebPage is how many sites answer any path.
+var errWebPage = errors.New("index.yaml is a web page")
 
 // statusError is an answer other than the wanted one.
 type statusError struct {
@@ -179,7 +185,15 @@ func (c *client) fetchIndex(ctx context.Context, old *indexVersion, r *reading) 
 	if resp.StatusCode == http.StatusNotModified {
 		return nil, old, nil
 	}
-	content, err := spool.FromReader(resp.Body, maxIndexBytes)
+	limit := int64(maxIndexBytes)
+	if c.public {
+		limit = anyIndexBytes
+	}
+	body := bufio.NewReader(resp.Body)
+	if head, _ := body.Peek(512); bytes.HasPrefix(bytes.TrimSpace(head), []byte("<")) {
+		return nil, nil, errWebPage
+	}
+	content, err := spool.FromReader(body, limit)
 	if err != nil {
 		return nil, nil, fmt.Errorf("index.yaml: %w", err)
 	}
@@ -224,6 +238,11 @@ func (c *client) resolve(raw string) (*url.URL, error) {
 	}
 	if ref.Scheme != "http" && ref.Scheme != "https" {
 		return nil, fmt.Errorf("index.yaml has an address with the scheme %.20q, which is not supported", ref.Scheme)
+	}
+	if c.public {
+		if err := checkHTTPS(ref); err != nil {
+			return nil, err
+		}
 	}
 	return ref, nil
 }

@@ -31,13 +31,13 @@ import (
 // provenance returns the .prov file next to a chart, or nil if there is none
 // that signs these bytes. A passing failure is an error: a manifest without the
 // file would have another digest. Checking the signature is up to the client.
-func (a *adapter) provenance(ctx context.Context, chart *url.URL, content digest.Digest) ([]byte, error) {
+func (s *source) provenance(ctx context.Context, chart *url.URL, content digest.Digest) ([]byte, error) {
 	target := *chart
 	target.Path += ".prov"
 	if chart.RawPath != "" {
 		target.RawPath = chart.RawPath + ".prov"
 	}
-	resp, err := a.client.get(ctx, &target, nil)
+	resp, err := s.client.get(ctx, &target, nil)
 	var status *statusError
 	if errors.As(err, &status) && status.status >= 400 && status.status < 500 &&
 		status.status != http.StatusTooManyRequests && status.status != http.StatusRequestTimeout {

@@ -106,6 +106,9 @@ func (c *controller) validate(ctx context.Context, registry *model.Registry) err
 		return err
 	}
 	registry.URL = url
+	if err := registry.ValidateChartRepositories(); err != nil {
+		return err
+	}
 
 	healthy, err := c.IsHealthy(ctx, registry)
 	if err != nil {
