@@ -17,6 +17,7 @@
 package security
 
 import (
+	"context"
 	"net/http"
 	"os"
 	"testing"
@@ -49,17 +50,28 @@ func setAdminPassword(password string) func() {
 	if err != nil {
 		log.Fatalf("failed to get the ormer: %v", err)
 	}
-	var hash, salt, version string
-	if err := o.Raw("SELECT password, salt, password_version FROM harbor_user WHERE user_id = ?", adminID).
-		QueryRow(&hash, &salt, &version); err != nil {
+	var hash, salt, version, updated string
+	if err := o.Raw("SELECT password, salt, password_version, update_time::text FROM harbor_user WHERE user_id = ?", adminID).
+		QueryRow(&hash, &salt, &version, &updated); err != nil {
 		log.Fatalf("failed to read the admin password: %v", err)
 	}
 	if err := pkguser.Mgr.UpdatePassword(ctx, adminID, password); err != nil {
 		log.Fatalf("failed to set the admin password: %v", err)
 	}
 	return func() {
-		if _, err := o.Raw("UPDATE harbor_user SET password = ?, salt = ?, password_version = ? WHERE user_id = ?",
-			hash, salt, version, adminID).Exec(); err != nil {
+		if err := orm.WithTransaction(func(ctx context.Context) error {
+			tx, err := orm.FromContext(ctx)
+			if err != nil {
+				return err
+			}
+			// Without this, the update trigger of the table overwrites update_time.
+			if _, err := tx.Raw("SET LOCAL session_replication_role = replica").Exec(); err != nil {
+				return err
+			}
+			_, err = tx.Raw("UPDATE harbor_user SET password = ?, salt = ?, password_version = ?, update_time = ? WHERE user_id = ?",
+				hash, salt, version, updated, adminID).Exec()
+			return err
+		})(ctx); err != nil {
 			log.Fatalf("failed to restore the admin password: %v", err)
 		}
 	}
