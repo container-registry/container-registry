@@ -19,11 +19,13 @@ import (
 	"fmt"
 	"io"
 	"sync"
+	"time"
 
 	"github.com/docker/distribution"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 
 	"github.com/goharbor/harbor/src/lib"
+	"github.com/goharbor/harbor/src/lib/errors"
 	"github.com/goharbor/harbor/src/pkg/reg"
 	"github.com/goharbor/harbor/src/pkg/reg/adapter"
 	"github.com/goharbor/harbor/src/pkg/reg/model"
@@ -81,21 +83,78 @@ func (r *remoteHelper) init(ctx context.Context) error {
 	if reg.Status != model.Healthy {
 		return fmt.Errorf("current registry is unhealthy, regID:%v, Name:%v, Status: %v", reg.ID, reg.Name, reg.Status)
 	}
+	r.registry, err = sharedAdapter(reg)
+	return err
+}
+
+// adapterSettings is what an adapter is built from, comparable with ==
+type adapterSettings struct {
+	registry   model.Registry
+	credential model.Credential
+}
+
+type sharedEntry struct {
+	settings adapterSettings
+	registry adapter.ArtifactRegistry
+}
+
+// shared holds one adapter per upstream registry, so its ping and its tokens serve all requests
+var shared = struct {
+	sync.Mutex
+	m map[int64]sharedEntry
+}{m: map[int64]sharedEntry{}}
+
+// sharedAdapter returns the adapter of the registry and builds a new one when the settings have changed
+func sharedAdapter(reg *model.Registry) (adapter.ArtifactRegistry, error) {
+	settings := adapterSettings{registry: *reg}
+	if reg.Credential != nil {
+		settings.credential = *reg.Credential
+	}
+	// not settings: the pointer and what a health check changes
+	settings.registry.Credential, settings.registry.Status = nil, ""
+	settings.registry.CreationTime, settings.registry.UpdateTime = time.Time{}, time.Time{}
+
+	shared.Lock()
+	entry, ok := shared.m[reg.ID]
+	shared.Unlock()
+	if ok && entry.settings == settings {
+		return entry.registry, nil
+	}
+
+	// built without the lock, some adapters log in to the upstream here
 	factory, err := adapter.GetFactory(reg.Type)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	adp, err := factory.Create(reg)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	r.registry = adp.(adapter.ArtifactRegistry)
-	return nil
+	registry := adp.(adapter.ArtifactRegistry)
+	shared.Lock()
+	defer shared.Unlock()
+	shared.m[reg.ID] = sharedEntry{settings: settings, registry: registry}
+	return registry, nil
+}
+
+// dropAfter drops the shared adapter after an upstream error, so the next request finds out again how
+// to authenticate. Not found, rate limit and a range outside the blob say nothing about that.
+func (r *remoteHelper) dropAfter(err error) {
+	if err == nil || errors.IsErr(err, errors.NotFoundCode) || errors.IsErr(err, errors.RateLimitCode) ||
+		errors.IsErr(err, errors.RangeNotSatisfiableCode) {
+		return
+	}
+	shared.Lock()
+	defer shared.Unlock()
+	if shared.m[r.regID].registry == r.registry {
+		delete(shared.m, r.regID)
+	}
 }
 
 func (r *remoteHelper) BlobReader(repo, dig string) (int64, io.ReadCloser, error) {
 	sz, bReader, err := r.registry.PullBlob(repo, dig)
 	if err != nil {
+		r.dropAfter(err)
 		return 0, nil, err
 	}
 	if r.opts != nil && r.opts.Speed > 0 {
@@ -115,6 +174,7 @@ func (r *remoteHelper) BlobRangeReader(repo, dig, byteRange string) (int64, stri
 	}
 	sz, contentRange, bReader, err := puller.PullBlobRange(repo, dig, byteRange)
 	if err != nil {
+		r.dropAfter(err)
 		return 0, "", nil, err
 	}
 	if r.opts != nil && r.opts.Speed > 0 {
@@ -124,19 +184,27 @@ func (r *remoteHelper) BlobRangeReader(repo, dig, byteRange string) (int64, stri
 }
 
 func (r *remoteHelper) Manifest(repo string, ref string) (distribution.Manifest, string, error) {
-	return r.registry.PullManifest(repo, ref)
+	man, dig, err := r.registry.PullManifest(repo, ref)
+	r.dropAfter(err)
+	return man, dig, err
 }
 
 func (r *remoteHelper) ManifestExist(repo string, ref string) (bool, *distribution.Descriptor, error) {
-	return r.registry.ManifestExist(repo, ref)
+	exist, desc, err := r.registry.ManifestExist(repo, ref)
+	r.dropAfter(err)
+	return exist, desc, err
 }
 
 func (r *remoteHelper) ListTags(repo string) ([]string, error) {
-	return r.registry.ListTags(repo)
+	tags, err := r.registry.ListTags(repo)
+	r.dropAfter(err)
+	return tags, err
 }
 
 func (r *remoteHelper) ListReferrers(repo string, digest string, rawQuery string) (*ocispec.Index, map[string][]string, error) {
-	return r.registry.ListReferrers(repo, digest, rawQuery)
+	index, header, err := r.registry.ListReferrers(repo, digest, rawQuery)
+	r.dropAfter(err)
+	return index, header, err
 }
 
 // NewLazyRemoteHelper builds the remote on its first call, so a pull served from the cache makes no
