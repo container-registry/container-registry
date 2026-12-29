@@ -713,26 +713,61 @@ func ProxyReferrerMiddleware() func(http.Handler) http.Handler {
 		log.Debug("current project is a harbor proxy cache project, will proxy the referrer API to the upstream")
 		remote, err := proxy.NewRemoteHelper(r.Context(), p.RegistryID, proxy.WithSpeed(p.ProxyCacheSpeed()))
 		if err != nil {
-			// NewRemoteHelper refuses unhealthy registries, so this is where the cached index is served
-			if serveCachedReferrers(ctx, w, referrerCacheKey(r.URL.RequestURI())) == nil {
-				return
-			}
-			log.Errorf("failed to proxy the referrer API to upstream, error %v, fallback to local registry", err)
-			next.ServeHTTP(w, r)
+			// NewRemoteHelper refuses unhealthy registries
+			serveReferrersWithoutUpstream(w, r, next, art, err)
 			return
 		}
-		// for any error, fallback to local registry
-		if proxyErr := proxyReferrerGet(r, w, art, remote, p.RegistryID); proxyErr != nil {
-			log.Errorf("failed to proxy the referrer API to upstream, error %v, fallback to local registry", proxyErr)
-			next.ServeHTTP(w, r)
+		if err := proxyReferrerGet(r, w, art, remote, p.RegistryID); err != nil {
+			serveReferrersWithoutUpstream(w, r, next, art, err)
 		}
 	})
+}
+
+// serveReferrersWithoutUpstream answers after an upstream failure. The local registry knows only a part of the
+// referrers, and clients read a list without the upstream ones as an unsigned image, so it answers only when the
+// upstream has no usable referrers API. Harbor's own SBOM push asks for the referrers too and must not fail.
+func serveReferrersWithoutUpstream(w http.ResponseWriter, r *http.Request, next http.Handler, art lib.ArtifactInfo, upstreamErr error) {
+	ctx := r.Context()
+	unavailable := referrersUnavailable(upstreamErr)
+	if unavailable && serveCachedReferrers(ctx, w, referrerCacheKey(r.URL.RequestURI()), art, upstreamErr) == nil {
+		return
+	}
+	if (unavailable || errors.IsRateLimitError(upstreamErr)) && !isProxySession(ctx, art.ProjectName) {
+		if unavailable {
+			httpLib.SendError(w, errors.ServiceUnavailableError(upstreamErr))
+			return
+		}
+		httpLib.SendError(w, errors.New("too many requests to upstream registry").
+			WithCode(errors.RateLimitCode).WithRetryAfter(errors.RetryAfter(upstreamErr)))
+		return
+	}
+	log.Errorf("failed to proxy the referrer API to upstream, error %v, fallback to local registry", upstreamErr)
+	next.ServeHTTP(w, r)
+}
+
+// referrersUnavailable tells a failed upstream from one that answers, but has no usable referrers API:
+// some registries answer 400, 405 or 501 instead of 404, or 200 with nothing or something that is no index.
+func referrersUnavailable(err error) bool {
+	if errors.ErrCode(err) != errors.GeneralCode {
+		return false
+	}
+	var answer *errors.Error
+	if errors.As(err, &answer) && answer.UpstreamStatus != 0 {
+		return answer.UpstreamStatus >= http.StatusInternalServerError && answer.UpstreamStatus != http.StatusNotImplemented
+	}
+	if err == io.EOF { // an empty body, a dropped connection comes wrapped in a url.Error
+		return false
+	}
+	var badSyntax *json.SyntaxError
+	var badType *json.UnmarshalTypeError
+	return !errors.As(err, &badSyntax) && !errors.As(err, &badType)
 }
 
 // referrerCache defines the cache structure for referrer index
 type referrerCache struct {
 	Content []byte              `json:"content"`
 	Header  map[string][]string `json:"header"`
+	SavedAt time.Time           `json:"saved_at"`
 }
 
 // writeProxyHeaders writes proxy-allowed headers from headerMap to response writer
@@ -859,7 +894,7 @@ func getLocalReferrers(ctx context.Context, art lib.ArtifactInfo, artifactType s
 func listReferrersByTag(remote proxy.RemoteInterface, upstream string, art lib.ArtifactInfo, artifactType string) (*ocispec.Index, error) {
 	subject, err := digest.Parse(art.Reference)
 	if err != nil {
-		return nil, err
+		return nil, errors.BadRequestError(err)
 	}
 	encoded := subject.Encoded()
 	tag := fmt.Sprintf("%s-%s", subject.Algorithm(), encoded[:min(len(encoded), 64)]) // the spec limits the part to 64 characters
@@ -908,7 +943,8 @@ func parseImageIndex(mani distribution.Manifest) (ocispec.Index, error) {
 	return index, nil
 }
 
-func serveCachedReferrers(ctx context.Context, w http.ResponseWriter, key string) error {
+// serveCachedReferrers answers with the last list from the upstream and logs why and how old it is.
+func serveCachedReferrers(ctx context.Context, w http.ResponseWriter, key string, art lib.ArtifactInfo, upstreamErr error) error {
 	c := libCache.Default()
 	if c == nil {
 		return fmt.Errorf("the global cache is not initialized")
@@ -924,7 +960,11 @@ func serveCachedReferrers(ctx context.Context, w http.ResponseWriter, key string
 		return fmt.Errorf("the upstream registry is unhealthy or no cached referrer index found")
 	}
 
-	log.Debugf("referrer index found in cache, key: %s", key)
+	age := "unknown" // entries of older versions have no time
+	if !cachedContent.SavedAt.IsZero() {
+		age = time.Since(cachedContent.SavedAt).Round(time.Second).String()
+	}
+	log.Warningf("serving the cached referrers of %s@%s, age %s, as the upstream failed: %v", art.Repository, art.Reference, age, upstreamErr)
 	writeProxyHeaders(w, cachedContent.Header)
 	w.WriteHeader(http.StatusOK)
 	_, err = io.Copy(w, bytes.NewReader(cachedContent.Content)) // return cached content if registry is unhealthy
@@ -950,7 +990,7 @@ func proxyReferrerGet(r *http.Request, w http.ResponseWriter, art lib.ArtifactIn
 	key := referrerCacheKey(r.URL.RequestURI())
 	// if registry is unhealthy, try to get from cache
 	if reg.Status != model.Healthy {
-		return serveCachedReferrers(ctx, w, key)
+		return serveCachedReferrers(ctx, w, key, art, errors.New("the upstream registry is unhealthy"))
 	}
 
 	index, headerMap, err := remote.ListReferrers(proxy.GetRemoteRepo(art), art.Reference, r.URL.RawQuery)
@@ -1001,6 +1041,7 @@ func proxyReferrerGet(r *http.Request, w http.ResponseWriter, art lib.ArtifactIn
 	cacheContent := referrerCache{
 		Content: b,
 		Header:  headerMap,
+		SavedAt: time.Now(),
 	}
 	log.Debugf("save referrer index to cache, key: %s", key)
 	if err := c.Save(ctx, key, cacheContent, referrerCacheTTL); err != nil {
