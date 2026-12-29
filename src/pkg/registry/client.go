@@ -784,7 +784,7 @@ func (c *client) do(req *http.Request) (*http.Response, error) {
 	// the registry, not a redirect target, refused a cached token: try once more with a new one
 	drop, cached := req.Context().Value(bearer.DropTokenKey{}).(func())
 	if cached && err == nil && resp.StatusCode == http.StatusUnauthorized && resp.Request.Response == nil &&
-		req.Body == nil && (req.Method == http.MethodGet || req.Method == http.MethodHead) {
+		(req.Body == nil || req.Body == http.NoBody) && (req.Method == http.MethodGet || req.Method == http.MethodHead) {
 		resp.Body.Close()
 		drop()
 		req.Header.Del("Authorization")

@@ -128,6 +128,30 @@ func TestRetryWithNewTokenAfterRevocation(t *testing.T) {
 	}
 }
 
+func TestRetryWithNoBody(t *testing.T) {
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		t.Run(method, func(t *testing.T) {
+			u := newTokenUpstream(t)
+			c := NewClient(u.URL, "ann", "pw", true)
+			send := func() error {
+				req, err := http.NewRequest(method, u.URL+"/v2/a/manifests/latest", http.NoBody)
+				require.NoError(t, err)
+				resp, err := c.Do(req)
+				if err != nil {
+					return err
+				}
+				return resp.Body.Close()
+			}
+			require.NoError(t, send())
+			u.take()
+
+			u.revokeAll()
+			require.NoError(t, send())
+			require.Len(t, u.take(), 3, "refused request, new token, repeated request")
+		})
+	}
+}
+
 func TestRetryHappensOnlyOnce(t *testing.T) {
 	u := newTokenUpstream(t)
 	c := NewClient(u.URL, "ann", "pw", true)
