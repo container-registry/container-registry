@@ -42,6 +42,7 @@ All changes go through PRs. Never push directly to `main`.
 
 ### 1. Branch Naming
 
+<<<<<<< HEAD
 Use a short, descriptive branch name prefixed by the change type:
 
 ```
@@ -49,6 +50,106 @@ feat/oidc-federated-login
 fix/x509-negative-serial
 ci/parallel-image-builds
 docs/contributing-guide
+=======
+
+Ensure your GOPATH and PATH have been configured in accordance with the Go environment instructions.
+
+#### Web
+
+Harbor web UI is built based on [Clarity](https://clarity.design/) and [Angular](https://angular.io/) web framework. To setup a web UI development environment, please make sure that the [npm](https://www.npmjs.com/get-npm) tool is installed first.
+
+|  Harbor  |  Requires Angular  |  Requires Clarity  |
+|----------|--------------------|--------------------|
+|   1.1    |      2.4.1         |       0.8.7        |
+|   1.2    |      4.1.3         |       0.9.8        |
+|   1.3    |      4.3.0         |       0.10.17      |
+|   1.4    |      4.3.0         |       0.10.17      |
+|   1.5    |      4.3.0         |       0.10.27      |
+|   1.6    |      4.3.0         |       0.10.27      |
+|   1.7    |      6.0.3         |       0.12.10      |
+|   1.8    |      7.1.3         |       1.0.0        |
+|   1.9    |      7.1.3         |       1.0.0        |
+|   1.10   |      8.2.0         |       2.2.0        |
+|   2.0    |      8.2.0         |       2.3.8        |
+|   2.1    |      8.2.0         |       2.3.8        |
+|   2.2    |      10.1.2        |       4.0.2        |
+|   2.3    |      10.1.2        |       4.0.2        |
+|   2.4    |      12.0.3        |       5.3.0        |
+
+To run the Web UI code, please refer to the UI [start](https://github.com/goharbor/harbor/tree/main/src/portal) guideline.
+
+To run the code, please refer to the [build](https://goharbor.io/docs/edge/build-customize-contribute/compile-guide/) guideline.
+
+## Contribute Workflow
+
+PR are always welcome, even if they only contain small fixes like typos or a few lines of code. If there will be a significant effort, please document it as an issue and get a discussion going before starting to work on it.
+
+Please submit a PR broken down into small changes bit by bit. A PR consisting of a lot of features and code changes may be hard to review. It is recommended to submit PRs in an incremental fashion.
+
+Note: If you split your pull request to small changes, please make sure any of the changes goes to `main` will not break anything. Otherwise, it can not be merged until this feature completed.
+
+### Fork and clone
+
+Fork the Harbor repository and clone the code to your local workspace. Per Go's [workspace instructions](https://golang.org/doc/code.html#Workspaces), place Harbor's code on your `GOPATH`. Refer to section [Fork Repository](#fork-repository) for details.
+
+Define a local working directory:
+```sh
+working_dir=$GOPATH/src/github.com/goharbor
+```
+
+Set user to match your github profile name:
+```sh
+user={your github profile name}
+```
+
+Both `$working_dir` and `$user` are mentioned in the figure above.
+
+### Branch
+Changes should be made on your own fork in a new branch. The branch should be named  `XXX-description` where XXX is the number of the issue. PR should be rebased on top of `main` without multiple branches mixed into the PR. If your PR do not merge cleanly, use commands listed below to get it up to date.
+
+```sh
+#goharbor is the origin upstream
+
+cd $working_dir/harbor
+git fetch goharbor
+git checkout main
+git rebase goharbor/main
+```
+
+Branch from the updated `main` branch:
+
+```sh
+git checkout -b my_feature main
+```
+
+### Develop, Build and Test
+
+Write code on the new branch in your fork. The coding style used in Harbor is suggested by the Golang community. See the [style doc](https://github.com/golang/go/wiki/CodeReviewComments) for details.
+
+Try to limit column width to 120 characters for both code and markdown documents such as this one.
+
+Before committing Go changes, run the project's `golangci-lint` checks from the repository root.
+Use the version required by `GOLANGCI_LINT_VERSION` in the [Makefile](Makefile).
+If the linter is missing or has the wrong version, `make lint` prints the matching installation command.
+
+On a fresh checkout, generate the API code before linting. API generation requires a running Docker daemon.
+
+```sh
+make gen_apis
+make lint
+```
+
+The `lint` target runs in the Go module under `src/` using its `.golangci.yaml` configuration.
+Fix any reported issues before submitting the pull request.
+
+## Recommended Make Commands
+
+Harbor provides a Makefile-driven developer workflow. Use these commands during development and testing.
+
+### Testing & Validation
+```sh
+make go_check      # Generate APIs/mocks; check mocks, spelling, comment formatting, and Go lint
+>>>>>>> 9923b3914 (docs: use the current Go lint workflow in the contribution guide (#24428))
 ```
 
 ### 2. Commit Messages (Conventional Commits)
@@ -338,4 +439,84 @@ task images           # Build and push Docker images
 task info             # Print version and build info
 ```
 
+<<<<<<< HEAD
 See [README.md](README.md) for full prerequisites and setup instructions.
+=======
+The commit message should follow the convention on [How to Write a Git Commit Message](http://chris.beams.io/posts/git-commit/). Be sure to include any related GitHub issue references in the commit message. See [GFM syntax](https://guides.github.com/features/mastering-markdown/#GitHub-flavored-markdown) for referencing issues and commits.
+
+To help write conformant commit messages, it is recommended to set up the [git-good-commit](https://github.com/tommarshall/git-good-commit) commit hook. Run this command in the Harbor repo's root directory:
+
+```sh
+curl https://cdn.jsdelivr.net/gh/tommarshall/git-good-commit@v0.6.1/hook.sh > .git/hooks/commit-msg && chmod +x .git/hooks/commit-msg
+```
+
+### Automated Testing
+
+Check the CI results for your pull request and investigate any failures caused by your changes.
+
+1. For Go changes, the `UTTEST` job in the [GitHub Actions CI workflow](.github/workflows/CI.yml) runs
+   `make go_check`, including `golangci-lint`, then runs the Go unit tests with race detection and coverage.
+   Review the coverage report and add tests for uncovered code.
+2. The `APITEST_*` jobs run end-to-end API tests. The `OFFLINE` job builds the online and offline installers.
+
+### Push and Create PR
+When ready for review, push your branch to your fork repository on `github.com`:
+```sh
+git push --force-with-lease $user my_feature
+
+```
+
+Then visit your fork at https://github.com/$user/harbor and click the `Compare & Pull Request` button next to your `my_feature` branch to create a new pull request (PR). Description of a pull request should refer to all the issues that it addresses. Remember to put a reference to issues (such as `Closes #XXX` and `Fixes #XXX`) in commits so that the issues can be closed when the PR is merged.
+
+Once your pull request has been opened it will be assigned to one or more reviewers. Those reviewers will do a thorough code review, looking for correctness, bugs, opportunities for improvement, documentation and comments, and style.
+
+Commit changes made in response to review comments to the same branch on your fork.
+
+## Reporting issues
+
+It is a great way to contribute to Harbor by reporting an issue. Well-written and complete bug reports are always welcome! Please open an issue on GitHub and follow the template to fill in required information.
+
+Before opening any issue, please look up the existing [issues](https://github.com/goharbor/harbor/issues) to avoid submitting a duplicate.
+If you find a match, you can "subscribe" to it to get notified on updates. If you have additional helpful information about the issue, please leave a comment.
+
+When reporting issues, always include:
+
+* Version of docker engine and docker-compose
+* Configuration files of Harbor
+* Log files in /var/log/harbor/
+
+Because the issues are open to the public, when submitting the log and configuration files, be sure to remove any sensitive information, e.g. user name, password, IP address, and company name. You can
+replace those parts with "REDACTED" or other strings like "****".
+
+Be sure to include the steps to reproduce the problem if applicable. It can help us understand and fix your issue faster.
+
+## Documenting
+
+Update the documentation if you are creating or changing features. Good documentation is as important as the code itself.
+
+The main location for the documentation is the [website repository](https://github.com/goharbor/website). The images referred to in documents can be placed in `docs/img` in that repo.
+
+Documents are written with Markdown. See [Writing on GitHub](https://help.github.com/categories/writing-on-github/) for more details.
+
+## Develop and propose new features.
+### The following simple process can be used to submit new features or changes to the existing code.
+
+- See if your feature is already being worked on. Check both the [Issues](https://github.com/goharbor/harbor/issues) and the [PRs](https://github.com/goharbor/harbor/pulls) in the main Harbor repository as well as the [Community repository](https://github.com/goharbor/community).
+- Submit(open PR) the new proposal at [community/proposals/new](https://github.com/goharbor/community/tree/main/proposals/new) using the already existing [template](https://github.com/goharbor/community/blob/main/proposals/TEMPLATE.md)
+- The proposal must be labeled as "kind/proposal" - check examples [here](https://github.com/goharbor/community/pulls?q=is%3Apr+is%3Aopen+sort%3Aupdated-desc+label%3Akind%2Fproposal)
+- The proposal can be modified and adapted to meet the requirements from the community, other maintainers and contributors. The overall architecture needs to be consistent to avoid duplicate work in the [Roadmap](https://github.com/goharbor/harbor/wiki#roadmap).
+- Proposal should be discussed at Community meeting [Community Meeting agenda](https://github.com/goharbor/community/wiki/Harbor-Community-Meetings) to be presented to maintainers and contributors.
+- When reviewed and approved it can be implemented either by the original submitter or anyone else from the community which we highly encourage, as the project is community driven. Open PRs in the respective repositories with all the necessary code and test changes as described in the current document.
+- Once implemented or during the implementation, the PRs are reviewed by maintainers and contributors, following the best practices and methods.
+- After merging the new PRs, the proposal must be moved to [community/proposals](https://github.com/goharbor/community/tree/main/proposals) and marked as done!
+- You have made Harbor even better, congratulations. Thank you!
+
+[community-meetings]: https://github.com/goharbor/community/blob/main/MEETING_SCHEDULE.md
+[past-meetings]: https://www.youtube.com/playlist?list=PLgInP-D86bCwTC0DYAa1pgupsQIAWPomv
+[users-slack]: https://cloud-native.slack.com/archives/CC1E09J6S
+[dev-slack]: https://cloud-native.slack.com/archives/CC1E0J0MC
+[cncf-slack]: https://slack.cncf.io
+[users-dl]: https://lists.cncf.io/g/harbor-users
+[dev-dl]: https://lists.cncf.io/g/harbor-dev
+[twitter]: http://twitter.com/project_harbor
+>>>>>>> 9923b3914 (docs: use the current Go lint workflow in the contribution guide (#24428))
