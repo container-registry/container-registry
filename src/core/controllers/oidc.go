@@ -318,7 +318,8 @@ func (oc *OIDCController) RedirectLogout() {
 		url.QueryEscape(token.RawIDToken),
 		url.QueryEscape(postRedirectURL),
 	)
-	log.Debugf("Redirect user to logout page of OIDC provider: %s", logoutURL)
+	// logoutURL is not logged, it contains the ID token
+	log.Debugf("Redirect user to logout page of OIDC provider: %s", endSessionURL)
 	oc.Controller.Redirect(logoutURL, http.StatusFound)
 }
 

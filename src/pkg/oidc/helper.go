@@ -80,7 +80,7 @@ type providerEntry struct {
 
 // EndSessionURL returns the logout endpoint of the configured IdP, empty when the IdP does not announce one.  It
 // waits only providerRecheckWait for a discovery: the Harbor session is already gone, so an unavailable IdP must
-// not hold up the logout.
+// not hold up the logout.  After that the cached provider still serves, and without one an error is returned.
 func EndSessionURL(ctx context.Context) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, providerRecheckWait)
 	defer cancel()
