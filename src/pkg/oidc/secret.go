@@ -273,8 +273,7 @@ func (dm *defaultManager) storeAgain(ctx context.Context, username string, r ref
 		}
 		// a token stored meanwhile, by a UI login or another core instance, is newer than the result
 		if sha256.Sum256([]byte(u.Token)) == r.from {
-			u.Token = r.to
-			if err := dm.metaDao.Update(ctx, u, "token"); err != nil {
+			if _, err := dm.metaDao.ReplaceToken(ctx, u.ID, u.Token, r.to); err != nil {
 				log.Debugf("Failed to persist token again, user id: %d, error: %v", u.UserID, err)
 				return nil, err
 			}

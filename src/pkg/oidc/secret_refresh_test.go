@@ -735,6 +735,13 @@ func setupFailedStore(t *testing.T, username string) (*defaultManager, *atomic.V
 		stored.Store(u.Token)
 		return nil
 	})
+	dao.On("ReplaceToken", mock.Anything, int64(3), mock.Anything, mock.Anything).
+		Return(func(_ context.Context, _ int64, oldToken, newToken string) (bool, error) {
+			if !writable.Load() {
+				return false, fmt.Errorf("database unavailable")
+			}
+			return stored.CompareAndSwap(oldToken, newToken), nil
+		})
 	dm.metaDao = dao
 	refreshTokenFn = func(context.Context, *Token) (*Token, error) { return refreshedToken("new-id-token"), nil }
 	_, err = dm.VerifySecret(context.Background(), username, "Secret123")

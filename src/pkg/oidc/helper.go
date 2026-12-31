@@ -219,14 +219,18 @@ func requestToken(conf *oauth2.Config, request func(*oauth2.Config) (*oauth2.Tok
 	return token, otherErr
 }
 
-// isClientRefused reports whether the IdP did not accept the client authentication of a token request.
+// isClientRefused reports whether the IdP may not have accepted the client authentication of a token request.
+// Some IdPs answer invalid_request when the client ID is not where they expect it.
 func isClientRefused(err error) bool {
 	var re *oauth2.RetrieveError
-	if !errors.As(err, &re) {
+	if !errors.As(err, &re) || isTokenRejected(err) {
 		return false
 	}
-	return re.ErrorCode == "invalid_client" || re.ErrorCode == "unauthorized_client" ||
-		re.Response != nil && re.Response.StatusCode == http.StatusUnauthorized
+	switch re.ErrorCode {
+	case "invalid_client", "unauthorized_client", "invalid_request":
+		return true
+	}
+	return re.Response != nil && re.Response.StatusCode == http.StatusUnauthorized
 }
 
 // preferredAuthStyle returns the client authentication style to try first.  It is only a preference: discovery

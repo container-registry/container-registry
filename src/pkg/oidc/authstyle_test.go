@@ -134,7 +134,7 @@ func TestRequestTokenFallsBackFromPreferredStyle(t *testing.T) {
 }
 
 func TestRequestTokenFollowsChangedClientMethod(t *testing.T) {
-	for _, refused := range []tokenAnswer{invalidClient, {http.StatusBadRequest, "unauthorized_client"}} {
+	for _, refused := range []tokenAnswer{invalidClient, {http.StatusBadRequest, "unauthorized_client"}, {http.StatusBadRequest, "invalid_request"}} {
 		s := newTokenServer(t, accepted, refused)
 		require.NoError(t, s.refresh())
 		s.header, s.params = refused, accepted
@@ -158,9 +158,11 @@ func TestRequestTokenTriesOneStyleWhenTheOtherCannotHelp(t *testing.T) {
 
 	s = newTokenServer(t, accepted, accepted)
 	require.NoError(t, s.refresh())
-	s.header = invalidGrant
-	assert.True(t, isTokenRejected(s.refresh()))
-	assert.Equal(t, []string{"header", "header"}, s.styles)
+	for _, rejected := range []tokenAnswer{invalidGrant, {http.StatusUnauthorized, "invalid_grant"}} {
+		s.header, s.styles = rejected, nil
+		assert.True(t, isTokenRejected(s.refresh()))
+		assert.Equal(t, []string{"header"}, s.styles)
+	}
 }
 
 func TestTokenRequestsUseAuthStyle(t *testing.T) {
