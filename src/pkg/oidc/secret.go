@@ -219,7 +219,7 @@ func (dm *defaultManager) refreshAndStore(ctx context.Context, username string, 
 	log.Debug("Refreshing token")
 	from := sha256.Sum256([]byte(oidcUser.Token))
 	settings, hasSettings := settingsDigest(ctx)
-	// the OIDC HTTP client has no timeout, a hung IdP would otherwise hold every later request of the user
+	// bounds all IdP calls and the retry together, every later request of the user waits for them
 	rctx, cancel := context.WithTimeout(ctx, refreshTimeout)
 	refreshed, err := retryTransient(rctx, func() (*Token, error) { return refreshTokenFn(rctx, token) })
 	cancel()

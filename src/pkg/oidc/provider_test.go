@@ -36,6 +36,8 @@ import (
 type discoveryServer struct {
 	*httptest.Server
 	healthy   atomic.Bool
+	status    atomic.Int32 // answered while not healthy, 503 by default
+	issuer    string       // the server's URL by default
 	requests  atomic.Int32
 	onRequest func()
 }
@@ -44,17 +46,22 @@ func newDiscoveryServer(t *testing.T) *discoveryServer {
 	t.Helper()
 	d := &discoveryServer{}
 	d.healthy.Store(true)
+	d.status.Store(http.StatusServiceUnavailable)
 	d.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		d.requests.Add(1)
 		if d.onRequest != nil {
 			d.onRequest()
 		}
 		if !d.healthy.Load() {
-			w.WriteHeader(http.StatusServiceUnavailable)
+			w.WriteHeader(int(d.status.Load()))
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"issuer":%q,"authorization_endpoint":"%[1]s/auth","token_endpoint":"%[1]s/token","jwks_uri":"%[1]s/keys"}`, d.URL)
+		issuer := d.issuer
+		if issuer == "" {
+			issuer = d.URL
+		}
+		fmt.Fprintf(w, `{"issuer":%q,"authorization_endpoint":"%[2]s/auth","token_endpoint":"%[2]s/token","jwks_uri":"%[2]s/keys"}`, issuer, d.URL)
 	}))
 	t.Cleanup(d.Close)
 	return d
@@ -65,13 +72,15 @@ var settingReads atomic.Int32
 
 func setupProvider(t *testing.T, endpoint *atomic.Value) *providerHelper {
 	t.Helper()
-	oldSetting, oldRecheck := oidcSettingFn, providerRecheck
+	oldSetting, oldRecheck, oldWait, oldMaxAge := oidcSettingFn, providerRecheck, providerRecheckWait, providerMaxAge
 	settingReads.Store(0)
 	oidcSettingFn = func(context.Context) (*cfgModels.OIDCSetting, error) {
 		settingReads.Add(1)
 		return &cfgModels.OIDCSetting{Endpoint: endpoint.Load().(string), VerifyCert: true}, nil
 	}
-	t.Cleanup(func() { oidcSettingFn, providerRecheck = oldSetting, oldRecheck })
+	t.Cleanup(func() {
+		oidcSettingFn, providerRecheck, providerRecheckWait, providerMaxAge = oldSetting, oldRecheck, oldWait, oldMaxAge
+	})
 	return &providerHelper{}
 }
 
@@ -277,4 +286,121 @@ func TestProviderSettingsChangeDuringDiscoveryGetsOwnProvider(t *testing.T) {
 	cur, err := p.get(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, second.URL+"/token", cur.Endpoint().TokenURL, "the late discovery of the old settings must not replace the current provider")
+}
+
+// hangRediscovery discovers a provider, then makes its next discovery hang until the returned function is called.
+func hangRediscovery(t *testing.T, d *discoveryServer, p *providerHelper) (*gooidc.Provider, func()) {
+	t.Helper()
+	first, err := p.get(context.Background())
+	require.NoError(t, err)
+	providerRecheck = 0
+	release := make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(unblock)
+	d.onRequest = func() { <-release }
+	return first, unblock
+}
+
+func TestProviderRecheckDoesNotHoldUpRequest(t *testing.T) {
+	d := newDiscoveryServer(t)
+	var endpoint atomic.Value
+	endpoint.Store(d.URL)
+	p := setupProvider(t, &endpoint)
+	first, unblock := hangRediscovery(t, d, p)
+
+	providerRecheckWait = 10 * time.Millisecond
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	got, err := p.get(ctx)
+	require.NoError(t, err)
+	assert.Same(t, first, got)
+	assert.NoError(t, ctx.Err(), "the request needs its remaining time for the token endpoint")
+
+	unblock()
+	require.Eventually(t, func() bool { return p.instance.Load().provider != first }, 5*time.Second, time.Millisecond,
+		"the discovery continues without the request")
+}
+
+func TestProviderRecheckEndsWithCanceledRequest(t *testing.T) {
+	d := newDiscoveryServer(t)
+	var endpoint atomic.Value
+	endpoint.Store(d.URL)
+	p := setupProvider(t, &endpoint)
+	hangRediscovery(t, d, p)
+
+	providerRecheckWait = time.Minute
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, _ = p.get(ctx)
+	assert.Less(t, time.Since(start), 10*time.Second)
+}
+
+func TestProviderNotUsedBeyondMaxAge(t *testing.T) {
+	d := newDiscoveryServer(t)
+	var endpoint atomic.Value
+	endpoint.Store(d.URL)
+	p := setupProvider(t, &endpoint)
+	_, err := p.get(context.Background())
+	require.NoError(t, err)
+	providerRecheck = 0
+	d.healthy.Store(false)
+	_, err = p.get(context.Background())
+	require.NoError(t, err)
+
+	// failed rechecks must not extend the age
+	old := *p.instance.Load()
+	old.discovered = time.Now().Add(-providerMaxAge - time.Second)
+	p.instance.Store(&old)
+	providerRecheck = time.Hour
+	_, err = p.get(context.Background())
+	assert.Error(t, err, "the cached signing keys must not be trusted without limit")
+}
+
+func TestProviderDroppedWhenIdPRefusesDiscovery(t *testing.T) {
+	for name, tc := range map[string]struct {
+		change  func(d *discoveryServer)
+		refused bool
+	}{
+		"not found":         {func(d *discoveryServer) { d.healthy.Store(false); d.status.Store(http.StatusNotFound) }, true},
+		"other issuer":      {func(d *discoveryServer) { d.issuer = "https://other.example.com" }, true},
+		"too many requests": {func(d *discoveryServer) { d.healthy.Store(false); d.status.Store(http.StatusTooManyRequests) }, false},
+		"unreachable":       {func(d *discoveryServer) { d.Close() }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDiscoveryServer(t)
+			var endpoint atomic.Value
+			endpoint.Store(d.URL)
+			p := setupProvider(t, &endpoint)
+			_, err := p.get(context.Background())
+			require.NoError(t, err)
+
+			tc.change(d)
+			providerRecheck = 0
+			_, err = p.get(context.Background())
+			assert.Equal(t, tc.refused, err != nil)
+			assert.Equal(t, tc.refused, p.instance.Load() == nil)
+		})
+	}
+}
+
+func TestProviderOfPreviousEndpointNotServedAfterItsRecheck(t *testing.T) {
+	d := newDiscoveryServer(t)
+	var endpoint atomic.Value
+	endpoint.Store(d.URL)
+	p := setupProvider(t, &endpoint)
+	first, unblock := hangRediscovery(t, d, p)
+	providerRecheckWait = 10 * time.Millisecond
+	_, err := p.get(context.Background())
+	require.NoError(t, err)
+
+	down := newDiscoveryServer(t)
+	down.healthy.Store(false)
+	endpoint.Store(down.URL)
+	unblock()
+	require.Eventually(t, func() bool { return p.instance.Load().provider != first }, 5*time.Second, time.Millisecond)
+	// the recheck stored the previous endpoint as just checked
+	providerRecheck = time.Hour
+	_, err = p.get(context.Background())
+	assert.Error(t, err, "a client secret must not be sent to the previous endpoint")
 }

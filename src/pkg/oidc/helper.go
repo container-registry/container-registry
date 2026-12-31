@@ -61,7 +61,7 @@ type claimsProvider interface {
 }
 
 type providerHelper struct {
-	// held by the request rechecking a cached provider
+	// held while a cached provider is rechecked
 	sync.Mutex
 	instance  atomic.Pointer[providerEntry]
 	discovery singleflight.Group
@@ -74,7 +74,9 @@ type providerEntry struct {
 	verifyCert bool
 	// checked is when discovery last ran for this entry, successfully or not
 	checked time.Time
-	claims  endpointsClaims
+	// discovered is when discovery last succeeded
+	discovered time.Time
+	claims     endpointsClaims
 }
 
 type endpointsClaims struct {
@@ -93,22 +95,25 @@ func (e *providerEntry) publishClaims() {
 
 var EndpointsClaims endpointsClaims
 
-// get returns the provider, rediscovered when older than providerRecheck so setting changes take effect.  While
-// the settings are unchanged, one request rediscovers at a time and the others keep the cached provider, which
-// also stays when the rediscovery fails: a slow or unavailable discovery endpoint must not fail requests whose
-// tokens the cached document can still serve.  Without a usable cached provider, requests share one discovery.
+// get returns the provider for the current settings, rediscovered when older than providerRecheck.  One request
+// rediscovers at a time and the others keep the cached provider, which also stays while the IdP is unavailable: a
+// slow or failing discovery endpoint must not fail requests whose tokens the cached document can still serve.
+// Without a usable cached provider, requests share one discovery.
 func (p *providerHelper) get(ctx context.Context) (*gooidc.Provider, error) {
-	e := p.instance.Load()
-	if e != nil && time.Since(e.checked) <= providerRecheck {
-		return e.provider, nil
-	}
 	s, err := oidcSettingFn(ctx)
 	if err != nil {
 		log.Errorf("Failed to get OIDC configuration, error: %v", err)
 		return nil, err
 	}
-	if e != nil && e.matches(s) {
-		return p.recheck(ctx, e, s), nil
+	if e := p.instance.Load(); e != nil && e.matches(s) && time.Since(e.discovered) <= providerMaxAge {
+		if time.Since(e.checked) <= providerRecheck || !p.TryLock() {
+			return e.provider, nil
+		}
+		if p.instance.Load() == e {
+			return p.recheck(ctx, e, s)
+		}
+		p.Unlock()
+		return p.get(ctx)
 	}
 	// keyed by the settings: a request must not receive a provider discovered for other settings
 	ch := p.discovery.DoChan(discoveryKey(s), func() (any, error) {
@@ -134,29 +139,50 @@ func (p *providerHelper) get(ctx context.Context) (*gooidc.Provider, error) {
 	}
 }
 
-// recheck rediscovers the provider of e unless another request already does, and returns the cached provider
-// when that fails.  Both outcomes are stored only while e is still the cached entry, so a newer provider
+// recheck rediscovers the provider of e and releases the lock its caller holds.  It waits only providerRecheckWait
+// for the result, so that a hanging discovery endpoint does not use up the time the request has for its token.
+func (p *providerHelper) recheck(ctx context.Context, e *providerEntry, s *cfgModels.OIDCSetting) (*gooidc.Provider, error) {
+	type result struct {
+		provider *gooidc.Provider
+		err      error
+	}
+	done := make(chan result, 1)
+	go func() {
+		provider, err := p.rediscover(ctx, e, s)
+		p.Unlock()
+		done <- result{provider, err}
+	}()
+	t := time.NewTimer(providerRecheckWait)
+	defer t.Stop()
+	select {
+	case r := <-done:
+		return r.provider, r.err
+	case <-t.C:
+	case <-ctx.Done():
+	}
+	return e.provider, nil
+}
+
+// rediscover replaces e by a new discovery.  An unavailable IdP leaves the provider of e in use, one that refuses
+// the discovery does not.  The outcome is stored only while e is still the cached entry, so a newer provider
 // stored by a concurrent discovery is kept.
-func (p *providerHelper) recheck(ctx context.Context, e *providerEntry, s *cfgModels.OIDCSetting) *gooidc.Provider {
-	if !p.TryLock() {
-		return e.provider
-	}
-	defer p.Unlock()
-	if cur := p.instance.Load(); cur != e {
-		return cur.provider
-	}
+func (p *providerHelper) rediscover(ctx context.Context, e *providerEntry, s *cfgModels.OIDCSetting) (*gooidc.Provider, error) {
 	ne, err := discover(ctx, s)
+	if errors.Is(err, errDiscoveryRefused) {
+		p.instance.CompareAndSwap(e, nil)
+		return nil, err
+	}
 	if err != nil {
 		log.Warningf("Failed to refresh the OIDC discovery document, using the one fetched before, error: %v", err)
 		stale := *e
 		stale.checked = time.Now()
 		p.instance.CompareAndSwap(e, &stale)
-		return e.provider
+		return e.provider, nil
 	}
 	if p.instance.CompareAndSwap(e, ne) {
 		ne.publishClaims()
 	}
-	return ne.provider
+	return ne.provider, nil
 }
 
 func discoveryKey(s *cfgModels.OIDCSetting) string {
@@ -172,18 +198,41 @@ func discover(ctx context.Context, s *cfgModels.OIDCSetting) (*providerEntry, er
 	c := clientCtx(context.WithoutCancel(ctx), s.VerifyCert)
 	provider, err := gooidc.NewProvider(c, s.Endpoint)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create OIDC provider, error: %v", err)
+		if isDiscoveryRefusal(err) {
+			return nil, fmt.Errorf("%w, error: %w", errDiscoveryRefused, err)
+		}
+		return nil, fmt.Errorf("failed to create OIDC provider, error: %w", err)
 	}
-	e := &providerEntry{provider: provider, endpoint: s.Endpoint, verifyCert: s.VerifyCert, checked: time.Now()}
+	now := time.Now()
+	e := &providerEntry{provider: provider, endpoint: s.Endpoint, verifyCert: s.VerifyCert, checked: now, discovered: now}
 	if err := provider.Claims(&e.claims); err != nil {
 		return nil, err
 	}
 	return e, nil
 }
 
+var errDiscoveryRefused = errors.New("the IdP does not serve the configured OIDC endpoint")
+
+// isDiscoveryRefusal reports whether the IdP answered that it is not, or no longer, the configured issuer.
+func isDiscoveryRefusal(err error) bool {
+	var mismatch *gooidc.IssuerMismatchError
+	if errors.As(err, &mismatch) {
+		return true
+	}
+	// go-oidc returns an HTTP error only as text starting with the status
+	status, _, _ := strings.Cut(err.Error(), " ")
+	code, convErr := strconv.Atoi(status)
+	return convErr == nil && code >= http.StatusBadRequest && code < http.StatusInternalServerError &&
+		code != http.StatusRequestTimeout && code != http.StatusTooManyRequests
+}
+
 var (
-	oidcSettingFn   = config.OIDCSetting
-	providerRecheck = 3 * time.Second
+	oidcSettingFn       = config.OIDCSetting
+	providerRecheck     = 3 * time.Second
+	providerRecheckWait = 2 * time.Second
+	// providerMaxAge bounds how long a provider is used without a successful discovery.  It caches the signing
+	// keys, so a key the IdP removed stays trusted for that time when the IdP is unavailable.
+	providerMaxAge = 15 * time.Minute
 	// oidcClientTimeout bounds every call to the IdP: discovery, JWKS, token and userinfo.  Without it a hung IdP
 	// holds each OIDC CLI request open, because userinfo is called on every one.
 	oidcClientTimeout = 30 * time.Second
