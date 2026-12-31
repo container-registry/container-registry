@@ -33,17 +33,17 @@ import (
 	_ "github.com/goharbor/harbor/src/pkg/config/inmemory"
 )
 
-func TestTokenAuthStyle(t *testing.T) {
+func TestPreferredAuthStyle(t *testing.T) {
 	for name, tc := range map[string]struct {
 		methods any
 		authURL string
 		want    oauth2.AuthStyle
 	}{
-		"basic and post":  {[]string{"client_secret_basic", "client_secret_post"}, "", oauth2.AuthStyleAutoDetect},
+		"basic and post":  {[]string{"client_secret_basic", "client_secret_post"}, "", oauth2.AuthStyleInHeader},
 		"basic only":      {[]string{"client_secret_basic", "private_key_jwt"}, "", oauth2.AuthStyleInHeader},
 		"post only":       {[]string{"client_secret_post"}, "", oauth2.AuthStyleInParams},
-		"not advertised":  {nil, "", oauth2.AuthStyleAutoDetect},
-		"no secret style": {[]string{"private_key_jwt"}, "", oauth2.AuthStyleAutoDetect},
+		"not advertised":  {nil, "", oauth2.AuthStyleInHeader},
+		"no secret style": {[]string{"private_key_jwt"}, "", oauth2.AuthStyleInHeader},
 		"google":          {[]string{"client_secret_post", "client_secret_basic"}, "https://accounts.google.com/o/oauth2/v2/auth", oauth2.AuthStyleInParams},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -68,41 +68,99 @@ func TestTokenAuthStyle(t *testing.T) {
 
 			p, err := gooidc.NewProvider(context.Background(), srv.URL)
 			require.NoError(t, err)
-			assert.Equal(t, tc.want, tokenAuthStyle(p))
+			assert.Equal(t, tc.want, preferredAuthStyle(p))
 		})
 	}
 }
 
-func TestOauthConfCacheLearnsAuthStyle(t *testing.T) {
-	var requests int
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requests++
-		require.NoError(t, r.ParseForm())
-		// a client registered for client_secret_post: credentials in the header are refused
-		if _, _, ok := r.BasicAuth(); ok || r.PostForm.Get("client_secret") != "s" {
-			w.WriteHeader(http.StatusUnauthorized)
-			_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid_client"})
+// tokenServer is a token endpoint that answers each style with the given status and error code, 200 being a token.
+type tokenServer struct {
+	*httptest.Server
+	header, params tokenAnswer
+	styles         []string
+}
+
+type tokenAnswer struct {
+	status int
+	code   string
+}
+
+func newTokenServer(t *testing.T, header, params tokenAnswer) *tokenServer {
+	t.Helper()
+	old := authStyle.Swap(nil)
+	t.Cleanup(func() { authStyle.Store(old) })
+	s := &tokenServer{header: header, params: params}
+	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		answer, style := s.params, "params"
+		if _, _, ok := r.BasicAuth(); ok {
+			answer, style = s.header, "header"
+		}
+		s.styles = append(s.styles, style)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(answer.status)
+		if answer.status == http.StatusOK {
+			_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "a", "token_type": "Bearer", "expires_in": 60})
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "a", "token_type": "Bearer", "expires_in": 60})
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": answer.code})
 	}))
-	defer srv.Close()
+	t.Cleanup(s.Close)
+	return s
+}
 
-	cache := &oauthConfCache{}
-	newConf := func() *oauth2.Config {
-		return cache.get(&oauth2.Config{ClientID: "c", ClientSecret: "s", Endpoint: oauth2.Endpoint{TokenURL: srv.URL}})
-	}
-	for range 2 {
-		_, err := newConf().TokenSource(context.Background(), &oauth2.Token{RefreshToken: "r"}).Token()
-		require.NoError(t, err)
-	}
-	assert.Equal(t, 3, requests, "the style learned by the first refresh must be reused")
+func (s *tokenServer) refresh() error {
+	conf := &oauth2.Config{ClientID: "c", ClientSecret: "s", Endpoint: oauth2.Endpoint{TokenURL: s.URL, AuthStyle: oauth2.AuthStyleInHeader}}
+	_, err := requestToken(conf, func(c *oauth2.Config) (*oauth2.Token, error) {
+		return c.TokenSource(context.Background(), &oauth2.Token{RefreshToken: "r"}).Token()
+	})
+	return err
+}
 
-	first := newConf()
-	assert.Same(t, first, newConf())
-	changed := cache.get(&oauth2.Config{ClientID: "c", ClientSecret: "other", Endpoint: oauth2.Endpoint{TokenURL: srv.URL}})
-	assert.NotSame(t, first, changed)
+var (
+	accepted      = tokenAnswer{http.StatusOK, ""}
+	invalidClient = tokenAnswer{http.StatusUnauthorized, "invalid_client"}
+	invalidGrant  = tokenAnswer{http.StatusBadRequest, "invalid_grant"}
+	unavailable   = tokenAnswer{http.StatusServiceUnavailable, ""}
+)
+
+func TestRequestTokenFallsBackFromPreferredStyle(t *testing.T) {
+	// some servers answer a request without client_id in the body with a code other than invalid_client
+	for _, refused := range []tokenAnswer{invalidClient, {http.StatusBadRequest, "invalid_request"}} {
+		s := newTokenServer(t, refused, accepted)
+		require.NoError(t, s.refresh())
+		require.NoError(t, s.refresh())
+		assert.Equal(t, []string{"header", "params", "params"}, s.styles, "the style that worked must be reused")
+	}
+}
+
+func TestRequestTokenFollowsChangedClientMethod(t *testing.T) {
+	for _, refused := range []tokenAnswer{invalidClient, {http.StatusBadRequest, "unauthorized_client"}} {
+		s := newTokenServer(t, accepted, refused)
+		require.NoError(t, s.refresh())
+		s.header, s.params = refused, accepted
+		require.NoError(t, s.refresh(), "the client was switched to the other method at the IdP")
+		require.NoError(t, s.refresh())
+		assert.Equal(t, []string{"header", "header", "params", "params"}, s.styles)
+	}
+}
+
+func TestRequestTokenReportsRejectionFromEitherStyle(t *testing.T) {
+	assert.True(t, isTokenRejected(newTokenServer(t, invalidGrant, invalidClient).refresh()))
+	assert.True(t, isTokenRejected(newTokenServer(t, invalidClient, invalidGrant).refresh()))
+	assert.True(t, isTransient(newTokenServer(t, invalidGrant, unavailable).refresh()))
+	assert.False(t, isTokenRejected(newTokenServer(t, invalidClient, invalidClient).refresh()))
+}
+
+func TestRequestTokenTriesOneStyleWhenTheOtherCannotHelp(t *testing.T) {
+	s := newTokenServer(t, unavailable, accepted)
+	assert.True(t, isTransient(s.refresh()))
+	assert.Equal(t, []string{"header"}, s.styles)
+
+	s = newTokenServer(t, accepted, accepted)
+	require.NoError(t, s.refresh())
+	s.header = invalidGrant
+	assert.True(t, isTokenRejected(s.refresh()))
+	assert.Equal(t, []string{"header", "header"}, s.styles)
 }
 
 func TestTokenRequestsUseAuthStyle(t *testing.T) {
@@ -119,7 +177,11 @@ func TestTokenRequestsUseAuthStyle(t *testing.T) {
 }
 
 func testTokenRequestsUseAuthStyle(t *testing.T, methods []string, wantBasic int) {
+	oldDelay := refreshRetryDelay
+	refreshRetryDelay = 0
+	t.Cleanup(func() { refreshRetryDelay = oldDelay })
 	var basic, post int
+	unavailable := false
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -142,6 +204,11 @@ func testTokenRequestsUseAuthStyle(t *testing.T, methods []string, wantBasic int
 			return
 		}
 		post++
+		if unavailable {
+			unavailable = false
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "a", "token_type": "Bearer", "expires_in": 60, "id_token": "i"})
 	}))
 	defer srv.Close()
@@ -161,13 +228,13 @@ func testTokenRequestsUseAuthStyle(t *testing.T, methods []string, wantBasic int
 	oldInstance, oldTime := provider.instance.Load(), provider.creationTime
 	provider.instance.Store(p)
 	provider.creationTime = time.Now()
-	oldConfs := oauthConfs
-	oauthConfs = &oauthConfCache{}
+	oldStyle := authStyle.Swap(nil)
 	t.Cleanup(func() {
 		if oldInstance != nil {
 			provider.instance.Store(oldInstance)
 		}
-		provider.creationTime, oauthConfs = oldTime, oldConfs
+		provider.creationTime = oldTime
+		authStyle.Store(oldStyle)
 	})
 
 	ctx := context.Background()
@@ -179,4 +246,9 @@ func testTokenRequestsUseAuthStyle(t *testing.T, methods []string, wantBasic int
 	require.NoError(t, err)
 	assert.Equal(t, wantBasic, basic)
 	assert.Equal(t, 3, post)
+
+	unavailable = true
+	_, err = ExchangeToken(ctx, "code", "")
+	require.NoError(t, err, "one failure of the IdP's gateway must not fail a login")
+	assert.Equal(t, 5, post)
 }

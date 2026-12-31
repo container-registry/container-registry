@@ -33,11 +33,18 @@ import (
 
 	"github.com/goharbor/harbor/src/common/models"
 	"github.com/goharbor/harbor/src/common/utils"
+	cfgModels "github.com/goharbor/harbor/src/lib/config/models"
 	"github.com/goharbor/harbor/src/testing/mock"
 	daoMock "github.com/goharbor/harbor/src/testing/pkg/oidc/dao"
 )
 
 const testEncryptKey = "naa4JtarA1Zsc3uY"
+
+var testOIDCSetting = cfgModels.OIDCSetting{Endpoint: "https://idp.example.com", ClientID: "client", ClientSecret: "secret"}
+
+func stubOIDCSetting(s cfgModels.OIDCSetting) {
+	oidcSettingFn = func(context.Context) (*cfgModels.OIDCSetting, error) { return &s, nil }
+}
 
 func encryptToken(t *testing.T, token *Token) string {
 	t.Helper()
@@ -53,13 +60,14 @@ func encryptToken(t *testing.T, token *Token) string {
 // the last one.
 func setupVerifySecret(t *testing.T, username string, tokens ...*Token) (*defaultManager, *daoMock.MetaDAO) {
 	t.Helper()
-	oldKeyLoader, oldRefresh, oldUserInfo := keyLoader, refreshTokenFn, userInfoFromTokenFn
+	oldKeyLoader, oldRefresh, oldUserInfo, oldSetting := keyLoader, refreshTokenFn, userInfoFromTokenFn, oidcSettingFn
+	stubOIDCSetting(testOIDCSetting)
 	keyLoader = &keyGetter{key: testEncryptKey}
 	userInfoFromTokenFn = func(_ context.Context, tk *Token) (*UserInfo, error) {
 		return &UserInfo{Username: username, Subject: tk.AccessToken}, nil
 	}
 	t.Cleanup(func() {
-		keyLoader, refreshTokenFn, userInfoFromTokenFn = oldKeyLoader, oldRefresh, oldUserInfo
+		keyLoader, refreshTokenFn, userInfoFromTokenFn, oidcSettingFn = oldKeyLoader, oldRefresh, oldUserInfo, oldSetting
 		refreshFailures.Delete(username)
 		refreshedTokens.Delete(username)
 		rejectedTokens.Delete(username)
@@ -253,7 +261,8 @@ func TestVerifySecretRefreshesAgainAfterTokenReplaced(t *testing.T) {
 	newer := expiredToken()
 	newer.RefreshToken = "login-refresh"
 	dm, dao, _ := setupStoredToken(t, "heidi", newer)
-	rejectedTokens.Store("heidi", rejection{token: sha256.Sum256([]byte(encryptToken(t, expiredToken()))), at: time.Now()})
+	settings, _ := settingsDigest(context.Background())
+	rejectedTokens.Store("heidi", rejection{token: sha256.Sum256([]byte(encryptToken(t, expiredToken()))), settings: settings, at: time.Now()})
 	dao.On("Update", mock.Anything, mock.Anything, "token").Return(nil)
 	refreshTokenFn = func(_ context.Context, tk *Token) (*Token, error) {
 		assert.Equal(t, "login-refresh", tk.RefreshToken)
@@ -643,4 +652,133 @@ func TestVerifySecretUsesTokenStoredBeforeItsRefreshStarts(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "new-access", info.Subject)
 	assert.Zero(t, calls, "a refresh token already used by another refresh must not be sent")
+}
+
+func TestVerifySecretAsksIdPAgainAfterSettingsChange(t *testing.T) {
+	dm, dao, _ := setupStoredToken(t, "xena", expiredToken())
+	dao.On("Update", mock.Anything, mock.Anything, "token").Return(nil)
+	calls := 0
+	refreshTokenFn = func(context.Context, *Token) (*Token, error) {
+		calls++
+		s, err := oidcSettingFn(context.Background())
+		if err != nil || s.ClientID != testOIDCSetting.ClientID {
+			return nil, &oauth2.RetrieveError{ErrorCode: "invalid_grant"}
+		}
+		return refreshedToken("new-id-token"), nil
+	}
+
+	wrong := testOIDCSetting
+	wrong.ClientID = "other-client"
+	stubOIDCSetting(wrong)
+	for range 2 {
+		_, err := dm.VerifySecret(context.Background(), "xena", "Secret123")
+		require.True(t, IsRefreshFailure(err))
+	}
+	require.Equal(t, 1, calls)
+	stubOIDCSetting(testOIDCSetting)
+	_, err := dm.VerifySecret(context.Background(), "xena", "Secret123")
+	require.NoError(t, err, "a rejection of another client says nothing about the restored one")
+}
+
+func TestVerifySecretDoesNotRecordRejectionAcrossSettingsChange(t *testing.T) {
+	dm, _, _ := setupStoredToken(t, "yuri", expiredToken())
+	refreshTokenFn = func(context.Context, *Token) (*Token, error) {
+		changed := testOIDCSetting
+		changed.ClientID = "other-client"
+		stubOIDCSetting(changed)
+		return nil, &oauth2.RetrieveError{ErrorCode: "invalid_grant"}
+	}
+	_, err := dm.VerifySecret(context.Background(), "yuri", "Secret123")
+	require.True(t, IsRefreshFailure(err))
+	_, ok := rejectedTokens.Load("yuri")
+	assert.False(t, ok)
+}
+
+func TestVerifySecretRefreshesWithUnstoredRefreshToken(t *testing.T) {
+	dm, dao, _ := setupStoredToken(t, "zoe", expiredToken())
+	dao.On("Update", mock.Anything, mock.Anything, "token").Return(fmt.Errorf("database unavailable"))
+	var sent []string
+	refreshTokenFn = func(_ context.Context, tk *Token) (*Token, error) {
+		sent = append(sent, tk.RefreshToken)
+		next := refreshedToken("new-id-token")
+		if len(sent) == 1 {
+			next.Expiry = time.Now().Add(-time.Minute)
+		}
+		return next, nil
+	}
+
+	for range 2 {
+		_, err := dm.VerifySecret(context.Background(), "zoe", "Secret123")
+		require.NoError(t, err)
+	}
+	assert.Equal(t, []string{"old-refresh", "new-refresh"}, sent, "the refresh token in the database is already used")
+}
+
+// setupFailedStore refreshes the token of username while the database refuses the write, and returns a pointer to
+// the ciphertext the database holds and whether it accepts writes.
+func setupFailedStore(t *testing.T, username string) (*defaultManager, *atomic.Value, *atomic.Bool) {
+	t.Helper()
+	dm, _ := setupVerifySecret(t, username)
+	encSecret, err := utils.ReversibleEncrypt("Secret123", testEncryptKey)
+	require.NoError(t, err)
+	var stored atomic.Value
+	stored.Store(encryptToken(t, expiredToken()))
+	var writable atomic.Bool
+	dao := &daoMock.MetaDAO{}
+	dao.On("GetByUsername", mock.Anything, username).Return(func(context.Context, string) *models.OIDCUser {
+		return &models.OIDCUser{ID: 3, UserID: 3, Secret: encSecret, Token: stored.Load().(string)}
+	}, nil)
+	dao.On("Update", mock.Anything, mock.Anything, "token").Return(func(_ context.Context, u *models.OIDCUser, _ ...string) error {
+		if !writable.Load() {
+			return fmt.Errorf("database unavailable")
+		}
+		stored.Store(u.Token)
+		return nil
+	})
+	dm.metaDao = dao
+	refreshTokenFn = func(context.Context, *Token) (*Token, error) { return refreshedToken("new-id-token"), nil }
+	_, err = dm.VerifySecret(context.Background(), username, "Secret123")
+	require.NoError(t, err)
+	return dm, &stored, &writable
+}
+
+func TestVerifySecretStoresTokenAgainAfterFailedWrite(t *testing.T) {
+	dm, stored, writable := setupFailedStore(t, "abel")
+	writable.Store(true)
+	_, err := dm.VerifySecret(context.Background(), "abel", "Secret123")
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		tk := decryptToken(stored.Load().(string), testEncryptKey)
+		return tk != nil && tk.RefreshToken == "new-refresh"
+	}, 5*time.Second, time.Millisecond)
+}
+
+func TestStoreAgainKeepsNewerStoredToken(t *testing.T) {
+	dm, stored, writable := setupFailedStore(t, "bea")
+	v, ok := refreshedTokens.Load("bea")
+	require.True(t, ok)
+	writable.Store(true)
+	login := encryptToken(t, refreshedToken("login-id-token"))
+	stored.Store(login)
+	dm.storeAgain(context.Background(), "bea", v.(refreshResult))
+	require.Eventually(t, func() bool {
+		v, ok := refreshedTokens.Load("bea")
+		return ok && v.(refreshResult).stored
+	}, 5*time.Second, time.Millisecond)
+	assert.Equal(t, login, stored.Load(), "a token stored by a UI login is newer than the failed write")
+}
+
+func TestVerifySecretRefreshesNewerExpiredToken(t *testing.T) {
+	newer := expiredToken()
+	newer.RefreshToken = "newer-refresh"
+	dm, dao, _ := setupStoredTokens(t, "carl", encryptToken(t, expiredToken()), encryptToken(t, newer))
+	dao.On("Update", mock.Anything, mock.Anything, "token").Return(nil)
+	var sent []string
+	refreshTokenFn = func(_ context.Context, tk *Token) (*Token, error) {
+		sent = append(sent, tk.RefreshToken)
+		return refreshedToken("new-id-token"), nil
+	}
+	_, err := dm.VerifySecret(context.Background(), "carl", "Secret123")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"newer-refresh"}, sent)
 }
