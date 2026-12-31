@@ -4,9 +4,9 @@ dependencies:
   version: 1.1.1
 - name: postgres
   repository: oci://registry-1.docker.io/cloudpirates
-  version: 0.24.1
+  version: 0.24.2
 - name: harbor-scanner-trivy
   repository: oci://8gears.container-registry.com/8gcr/charts
   version: 1.1.4
-digest: sha256:d58f79a1ab99124f6eae80ae176d52def7f2f42f34a5d89f28f15abfa29a7295
-generated: "2026-12-24T19:02:20.662967107+05:30"
+digest: sha256:74b90c2cd8d1c04bed9647962ff6759610d509d99a983367b4b2eada1dde2caf
+generated: "2026-12-31T07:52:44.758285905Z"
