@@ -61,7 +61,7 @@ func newDiscoveryServer(t *testing.T) *discoveryServer {
 		if issuer == "" {
 			issuer = d.URL
 		}
-		fmt.Fprintf(w, `{"issuer":%q,"authorization_endpoint":"%[2]s/auth","token_endpoint":"%[2]s/token","jwks_uri":"%[2]s/keys"}`, issuer, d.URL)
+		fmt.Fprintf(w, `{"issuer":%q,"authorization_endpoint":"%[2]s/auth","token_endpoint":"%[2]s/token","jwks_uri":"%[2]s/keys","end_session_endpoint":"%[2]s/logout"}`, issuer, d.URL)
 	}))
 	t.Cleanup(d.Close)
 	return d
@@ -403,4 +403,64 @@ func TestProviderOfPreviousEndpointNotServedAfterItsRecheck(t *testing.T) {
 	providerRecheck = time.Hour
 	_, err = p.get(context.Background())
 	assert.Error(t, err, "a client secret must not be sent to the previous endpoint")
+}
+
+func setupEndSession(t *testing.T, endpoint *atomic.Value) {
+	t.Helper()
+	old := provider
+	provider = setupProvider(t, endpoint)
+	t.Cleanup(func() { provider = old })
+}
+
+func TestEndSessionURLFollowsSettingsWithoutPriorDiscovery(t *testing.T) {
+	first, second := newDiscoveryServer(t), newDiscoveryServer(t)
+	var endpoint atomic.Value
+	endpoint.Store(first.URL)
+	setupEndSession(t, &endpoint)
+	got, err := EndSessionURL(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, first.URL+"/logout", got)
+
+	endpoint.Store(second.URL)
+	got, err = EndSessionURL(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, second.URL+"/logout", got)
+}
+
+func TestEndSessionURLConcurrentWithRediscovery(t *testing.T) {
+	d := newDiscoveryServer(t)
+	var endpoint atomic.Value
+	endpoint.Store(d.URL)
+	setupEndSession(t, &endpoint)
+	providerRecheck = 0
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			for range 20 {
+				got, err := EndSessionURL(context.Background())
+				assert.NoError(t, err)
+				assert.Equal(t, d.URL+"/logout", got)
+			}
+		})
+	}
+	wg.Wait()
+}
+
+func TestEndSessionURLDoesNotWaitForHangingIdP(t *testing.T) {
+	d := newDiscoveryServer(t)
+	release := make(chan struct{})
+	d.onRequest = func() { <-release }
+	var endpoint atomic.Value
+	endpoint.Store(d.URL)
+	setupEndSession(t, &endpoint)
+	// the discovery continues in the background and reads the stubbed settings, so it must end before they are restored
+	t.Cleanup(func() {
+		close(release)
+		assert.Eventually(t, func() bool { return provider.instance.Load() != nil }, 5*time.Second, time.Millisecond)
+	})
+	providerRecheckWait = 20 * time.Millisecond
+	start := time.Now()
+	_, err := EndSessionURL(context.Background())
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.Less(t, time.Since(start), 5*time.Second)
 }

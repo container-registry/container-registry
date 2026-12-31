@@ -76,24 +76,26 @@ type providerEntry struct {
 	checked time.Time
 	// discovered is when discovery last succeeded
 	discovered time.Time
-	claims     endpointsClaims
 }
 
-type endpointsClaims struct {
-	EndSessionURL string `json:"end_session_endpoint"`
-	RevokeURL     string `json:"revocation_endpoint"`
+// EndSessionURL returns the logout endpoint of the configured IdP, empty when the IdP does not announce one.  It
+// waits only providerRecheckWait for a discovery: the Harbor session is already gone, so an unavailable IdP must
+// not hold up the logout.
+func EndSessionURL(ctx context.Context) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, providerRecheckWait)
+	defer cancel()
+	p, err := provider.get(ctx)
+	if err != nil {
+		return "", err
+	}
+	var claims struct {
+		EndSessionURL string `json:"end_session_endpoint"`
+	}
+	if err := p.Claims(&claims); err != nil {
+		return "", err
+	}
+	return claims.EndSessionURL, nil
 }
-
-// claimsMu serializes the writes of EndpointsClaims by concurrent discoveries
-var claimsMu sync.Mutex
-
-func (e *providerEntry) publishClaims() {
-	claimsMu.Lock()
-	defer claimsMu.Unlock()
-	EndpointsClaims = e.claims
-}
-
-var EndpointsClaims endpointsClaims
 
 // get returns the provider for the current settings, rediscovered when older than providerRecheck.  One request
 // rediscovers at a time and the others keep the cached provider, which also stays while the IdP is unavailable: a
@@ -124,7 +126,6 @@ func (p *providerHelper) get(ctx context.Context) (*gooidc.Provider, error) {
 		// a discovery for settings that changed meanwhile must not replace the provider of the current ones
 		if cur, err := oidcSettingFn(ctx); err == nil && ne.matches(cur) {
 			p.instance.Store(ne)
-			ne.publishClaims()
 		}
 		return ne.provider, nil
 	})
@@ -179,9 +180,7 @@ func (p *providerHelper) rediscover(ctx context.Context, e *providerEntry, s *cf
 		p.instance.CompareAndSwap(e, &stale)
 		return e.provider, nil
 	}
-	if p.instance.CompareAndSwap(e, ne) {
-		ne.publishClaims()
-	}
+	p.instance.CompareAndSwap(e, ne)
 	return ne.provider, nil
 }
 
@@ -204,11 +203,7 @@ func discover(ctx context.Context, s *cfgModels.OIDCSetting) (*providerEntry, er
 		return nil, fmt.Errorf("failed to create OIDC provider, error: %w", err)
 	}
 	now := time.Now()
-	e := &providerEntry{provider: provider, endpoint: s.Endpoint, verifyCert: s.VerifyCert, checked: now, discovered: now}
-	if err := provider.Claims(&e.claims); err != nil {
-		return nil, err
-	}
-	return e, nil
+	return &providerEntry{provider: provider, endpoint: s.Endpoint, verifyCert: s.VerifyCert, checked: now, discovered: now}, nil
 }
 
 var errDiscoveryRefused = errors.New("the IdP does not serve the configured OIDC endpoint")
