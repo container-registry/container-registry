@@ -6,6 +6,32 @@ This changelog mirrors [GitHub Releases](https://github.com/container-registry/h
 
 ---
 
+## [2.16.3](https://github.com/container-registry/container-registry/compare/v2.16.2...v2.16.3) (2027-01-01)
+
+
+### Features
+
+* Keep OpenPGP Signing Keys On A Registry Endpoint (backport [#1778](https://github.com/container-registry/container-registry/issues/1778)) ([#1923](https://github.com/container-registry/container-registry/issues/1923)) ([6ca8138](https://github.com/container-registry/container-registry/commit/6ca813864e5865d56a2c0ca40ab38b885a969ac4))
+* **portal:** Add A Feedback Link To The Sidebar (backport [#1899](https://github.com/container-registry/container-registry/issues/1899)) ([#1907](https://github.com/container-registry/container-registry/issues/1907)) ([af56ddd](https://github.com/container-registry/container-registry/commit/af56ddd1863c5ee3462449acb63a2e3a1a7599b2))
+* **portal:** Add What's New And Documentation Links To The Sidebar (backport [#1900](https://github.com/container-registry/container-registry/issues/1900)) ([#1905](https://github.com/container-registry/container-registry/issues/1905)) ([a5e5ea1](https://github.com/container-registry/container-registry/commit/a5e5ea123990b27ce76468d77bee26ec8d7ad846))
+* Require A New Admin Password While The Default Is Set (backport [#1901](https://github.com/container-registry/container-registry/issues/1901)) ([#1908](https://github.com/container-registry/container-registry/issues/1908)) ([4a0ba72](https://github.com/container-registry/container-registry/commit/4a0ba723760493f6514675929c8c1178abcaf363))
+
+
+### Bug Fixes
+
+* **compose:** Keep Temporary Files Of Large Uploads On Disk (backport [#1918](https://github.com/container-registry/container-registry/issues/1918)) ([#1926](https://github.com/container-registry/container-registry/issues/1926)) ([961d1d5](https://github.com/container-registry/container-registry/commit/961d1d5fc9a2fac5912e5a06d2a522c35d69874c))
+* Delete SBOM And Signature Accessories With Their Image In Garbage Collection (backport [#1904](https://github.com/container-registry/container-registry/issues/1904)) ([#1929](https://github.com/container-registry/container-registry/issues/1929)) ([957be15](https://github.com/container-registry/container-registry/commit/957be153dc050432cc0e73c80d695ad2ea9a1974))
+* Name The SBOM In The Audit Row Of An SBOM Generation (backport [#1914](https://github.com/container-registry/container-registry/issues/1914)) ([#1933](https://github.com/container-registry/container-registry/issues/1933)) ([a09ea9f](https://github.com/container-registry/container-registry/commit/a09ea9f50faf9398174976e33fa1407f811039bd))
+* Permit Package Registry Types For Proxy Cache By Default (backport [#1930](https://github.com/container-registry/container-registry/issues/1930)) ([#1932](https://github.com/container-registry/container-registry/issues/1932)) ([e892078](https://github.com/container-registry/container-registry/commit/e8920781d8b25b6c6c2b77d37f2a836d35e75036))
+* **portal:** Hide The Copy Box When There Is Nothing To Copy (backport [#1920](https://github.com/container-registry/container-registry/issues/1920)) ([#1924](https://github.com/container-registry/container-registry/issues/1924)) ([b077175](https://github.com/container-registry/container-registry/commit/b077175536c4cf2f8751ce6bcf73fb41589efcd5))
+* **portal:** Show Failed And Stopped Scans In The Empty Vulnerabilities Tab (backport [#1915](https://github.com/container-registry/container-registry/issues/1915)) ([#1934](https://github.com/container-registry/container-registry/issues/1934)) ([10649f6](https://github.com/container-registry/container-registry/commit/10649f69c4a4d0f65df7d748b88f97b4f467cab5))
+* **registry:** Refuse Signing Keys That Name A Private Key Block (backport [#1921](https://github.com/container-registry/container-registry/issues/1921)) ([#1925](https://github.com/container-registry/container-registry/issues/1925)) ([e97db6d](https://github.com/container-registry/container-registry/commit/e97db6db63f0c12a90fb1b3d81259d3a3a82740b))
+
+
+### Documentation
+
+* Fill What's New For 2.16.3 ([#1911](https://github.com/container-registry/container-registry/issues/1911)) ([e5ab569](https://github.com/container-registry/container-registry/commit/e5ab5696d4f2c8cd574e89900341412fe4fc17f3))
+
 ## [2.16.2](https://github.com/container-registry/container-registry/compare/v2.16.1...v2.16.2) (2026-12-24)
 
 
