@@ -183,6 +183,10 @@ image:
   source: upstream   # 8gcr (default) | upstream
 ```
 
+`image.source: upstream` is deprecated and will be removed in the chart for
+Harbor 2.18. Until then it stays the rollback path to goharbor 2.15 and 2.16;
+the install notes and `task helm:values-lint` warn when it is set.
+
 Override an individual image with `<component>.image.{registry,repository,tag,digest}`
 — `repository` is the path without the registry host, and `digest` pins by
 sha256 instead of the tag. For an air-gapped mirror, set `global.imageRegistry`

@@ -4,6 +4,10 @@ Run the chart against the upstream goharbor images on Docker Hub
 (`docker.io/goharbor/*`) instead of the default 8gcr builds.
 [`values.yaml`](values.yaml) carries the full configuration.
 
+`image.source: upstream` is deprecated and will be removed in the chart for
+Harbor 2.18. Use it as the rollback path to goharbor 2.15 and 2.16, not for new
+installations.
+
 The whole switch is one value:
 
 ```yaml

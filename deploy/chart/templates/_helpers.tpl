@@ -211,13 +211,21 @@ Usage: include "harbor.envWithExtra" (dict "chart" $list "extra" .Values.trivy.e
 */}}
 {{- define "harbor.envWithExtra" -}}
 {{- $byName := dict }}
-{{- range .extra }}{{ $_ := set $byName .name . }}{{ end }}
+{{- $late := dict }}
+{{- range .extra }}
+{{- $_ := set $byName .name . }}
+{{- if contains "$(" (toString (default "" .value)) }}
+{{- $_ := set $late .name true }}
+{{- end }}
+{{- end }}
 {{- $out := list }}
 {{- $used := dict }}
 {{- range .chart }}
 {{- if hasKey $byName .name }}
+{{- if not (hasKey $late .name) }}
 {{- $out = append $out (get $byName .name) }}
 {{- $_ := set $used .name true }}
+{{- end }}
 {{- else }}
 {{- $out = append $out . }}
 {{- end }}
