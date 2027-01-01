@@ -272,7 +272,7 @@ export const ArtifactSbomFieldMapper = {
     sbomDocumentNamespace: 'documentNamespace',
     sbomCreated: 'creationInfo.created',
     sbomPackage: {
-        packages: ['name', 'versionInfo', 'licenseConcluded'],
+        packages: ['name', 'versionInfo', 'licenseConcluded', 'externalRefs'],
     },
 };
 

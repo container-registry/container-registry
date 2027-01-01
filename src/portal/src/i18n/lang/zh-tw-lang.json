@@ -1141,7 +1141,8 @@
         "DOWNLOAD": "下載 SBOM",
         "Details": "SBOM 詳細資訊",
         "STOP": "停止產生 SBOM",
-        "TRIGGER_STOP_SUCCESS": "已成功觸發停止產生 SBOM。"
+        "TRIGGER_STOP_SUCCESS": "已成功觸發停止產生 SBOM。",
+        "EXPORT_CSV": "Export CSV"
     },
     "VULNERABILITY": {
         "STATE": {
@@ -1197,13 +1198,14 @@
         "NO_SCANNER": "沒有掃描器",
         "TRIGGER_STOP_SUCCESS": "已成功觸發停止掃描。",
         "STOP_NOW": "停止弱點掃描",
+        "EXPORT_CSV": "Export CSV",
+        "NOT_SCANNED_HELP": "No scan report exists for this artifact yet. Not scanned does not mean it has no vulnerabilities: scan it to find out.",
+        "CVSS3_VECTOR": "CVSS v3 vector",
+        "CVSS3_SOURCES": "CVSS v3 score by source",
         "SCANNED_AT": "Scanned {{time}} by {{scanner}}",
         "FIX_SUMMARY": "{{fixable}} of {{total}} have a fix",
         "ONLY_FIXABLE": "Has fix",
-        "NO_FILTER_MATCH": "No vulnerabilities match the selected filters.",
-        "NOT_SCANNED_HELP": "No scan report exists for this artifact yet. Not scanned does not mean it has no vulnerabilities: scan it to find out.",
-        "CVSS3_VECTOR": "CVSS v3 vector",
-        "CVSS3_SOURCES": "CVSS v3 score by source"
+        "NO_FILTER_MATCH": "No vulnerabilities match the selected filters."
     },
     "PUSH_IMAGE": {
         "TITLE": "推送指令",

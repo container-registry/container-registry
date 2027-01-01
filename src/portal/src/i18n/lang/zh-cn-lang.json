@@ -1141,7 +1141,8 @@
         "DOWNLOAD": "下载软件物料清单",
         "Details": "软件物料清单详情",
         "STOP": "停止生成软件物料清单",
-        "TRIGGER_STOP_SUCCESS": "成功触发停止执行"
+        "TRIGGER_STOP_SUCCESS": "成功触发停止执行",
+        "EXPORT_CSV": "Export CSV"
     },
     "VULNERABILITY": {
         "STATE": {
@@ -1197,13 +1198,14 @@
         "NO_SCANNER": "无扫描器",
         "TRIGGER_STOP_SUCCESS": "停止扫描成功",
         "STOP_NOW": "停止漏洞扫描",
+        "EXPORT_CSV": "Export CSV",
+        "NOT_SCANNED_HELP": "No scan report exists for this artifact yet. Not scanned does not mean it has no vulnerabilities: scan it to find out.",
+        "CVSS3_VECTOR": "CVSS v3 vector",
+        "CVSS3_SOURCES": "CVSS v3 score by source",
         "SCANNED_AT": "Scanned {{time}} by {{scanner}}",
         "FIX_SUMMARY": "{{fixable}} of {{total}} have a fix",
         "ONLY_FIXABLE": "Has fix",
-        "NO_FILTER_MATCH": "No vulnerabilities match the selected filters.",
-        "NOT_SCANNED_HELP": "No scan report exists for this artifact yet. Not scanned does not mean it has no vulnerabilities: scan it to find out.",
-        "CVSS3_VECTOR": "CVSS v3 vector",
-        "CVSS3_SOURCES": "CVSS v3 score by source"
+        "NO_FILTER_MATCH": "No vulnerabilities match the selected filters."
     },
     "PUSH_IMAGE": {
         "TITLE": "推送命令",

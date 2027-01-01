@@ -220,4 +220,27 @@ describe('ArtifactSbomComponent', () => {
             jasmine.objectContaining({ reference: 'sha256:late' })
         );
     });
+
+    it('should export the package list as CSV', async () => {
+        component.artifact = {};
+        fixture.detectChanges();
+        await fixture.whenStable();
+        fixture.detectChanges();
+        let blob: Blob;
+        let filename: string;
+        spyOn(window.URL, 'createObjectURL').and.callFake((b: Blob) => {
+            blob = b;
+            return 'blob:test';
+        });
+        spyOn(HTMLAnchorElement.prototype, 'click').and.callFake(function () {
+            filename = this.download;
+        });
+        fixture.nativeElement.querySelector('#sbom-csv-btn').click();
+        expect(filename).toEqual('alpine:3.15.5.csv');
+        const lines = (await blob.text()).split('\r\n');
+        expect(lines[0]).toEqual('"name","version","license","purl"');
+        expect(lines[2]).toEqual(
+            '"alpine-keys","2.4-r1","MIT","pkg:apk/alpine/alpine-keys@2.4-r1?arch=x86_64&distro=3.15.5"'
+        );
+    });
 });

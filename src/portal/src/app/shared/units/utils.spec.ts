@@ -27,6 +27,7 @@ import {
     isSameObject,
     setHiddenArrayToLocalStorage,
     setPageSizeToLocalStorage,
+    toCsv,
 } from './utils';
 import { ClrDatagridStateInterface } from '@clr/angular';
 import { QuotaUnit } from '../entities/shared.const';
@@ -238,5 +239,28 @@ describe('functions in utils.ts should work', () => {
         expect(lowerEndpointHost('http://[FE80::1%En0]:8080/X')).toBe(
             'http://[fe80::1%En0]:8080/X'
         );
+    });
+
+    it('function toCsv() should quote cells and neutralize formulas', () => {
+        expect(
+            toCsv([
+                ['id', 'note'],
+                ['CVE-1', 'say "hi", ok'],
+                ['=HYPERLINK("x")', 7.5],
+                [null, undefined],
+            ])
+        ).toBe(
+            '"id","note"\r\n' +
+                '"CVE-1","say ""hi"", ok"\r\n' +
+                '"\'=HYPERLINK(""x"")","7.5"\r\n' +
+                '"",""'
+        );
+    });
+
+    it('function toCsv() should neutralize every formula prefix', () => {
+        ['=1', '+1', '-1', '@SUM(A1)', '\t=1', '\r=1'].forEach(cell => {
+            expect(toCsv([[cell]])).toBe(`"'${cell}"`);
+        });
+        expect(toCsv([['pkg-1']])).toBe('"pkg-1"');
     });
 });

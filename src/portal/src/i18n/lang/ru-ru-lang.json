@@ -2384,7 +2384,8 @@
     "DOWNLOAD": "Скачать SBOM",
     "Details": "Подробности SBOM",
     "STOP": "Остановить генерацию SBOM",
-    "TRIGGER_STOP_SUCCESS": "Генерация SBOM успешно остановлена"
+    "TRIGGER_STOP_SUCCESS": "Генерация SBOM успешно остановлена",
+    "EXPORT_CSV": "Export CSV"
   },
   "VULNERABILITY": {
     "STATE": {
@@ -2446,7 +2447,8 @@
     "FIX_SUMMARY": "{{fixable}} of {{total}} have a fix",
     "NO_FILTER_MATCH": "No vulnerabilities match the selected filters.",
     "ONLY_FIXABLE": "Has fix",
-    "SCANNED_AT": "Scanned {{time}} by {{scanner}}"
+    "SCANNED_AT": "Scanned {{time}} by {{scanner}}",
+    "EXPORT_CSV": "Export CSV"
   },
   "PUSH_IMAGE": {
     "TITLE": "Команда Отправки",
