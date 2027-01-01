@@ -268,6 +268,48 @@ describe('PushImageButtonComponent (inline template)', () => {
         ).toContain('HINT');
     });
 
+    it('should keep the commands in place while the list scrolls', async () => {
+        const many = () =>
+            Array.from({ length: 50 }, (_, i) => extra(`format-${i}`, {}));
+        PUSH_SECTION_SOURCES.unshift(many);
+        try {
+            fixture = TestBed.createComponent(TestHostComponent);
+            component = fixture.componentInstance;
+            await settle();
+            component.pushButton.open();
+            await settle();
+            const last = tabs()[tabs().length - 1];
+            const list = last.closest('.clr-row > *');
+            const body = last.closest('.modal-body-wrapper');
+            const commandTop = () =>
+                body.querySelector('.command-input').getBoundingClientRect()
+                    .top;
+            const before = commandTop();
+            list.scrollTop = list.scrollHeight;
+            last.click();
+            await settle();
+            expect(commandTop()).toEqual(before);
+            expect(list.clientHeight).toBeLessThanOrEqual(body.clientHeight);
+            expect(last.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+                list.getBoundingClientRect().bottom + 1
+            );
+        } finally {
+            PUSH_SECTION_SOURCES.splice(PUSH_SECTION_SOURCES.indexOf(many), 1);
+        }
+    });
+
+    it('should keep the command box inside a narrow column', async () => {
+        await settle();
+        component.pushButton.open();
+        await settle();
+        const input = fixture.nativeElement.querySelector('.command-input');
+        input.closest('.modal-body').style.width = '330px';
+        const column = input.closest('.clr-row > *');
+        expect(input.getBoundingClientRect().right).toBeLessThanOrEqual(
+            column.getBoundingClientRect().right
+        );
+    });
+
     it('should leave out sections whose feature is off', async () => {
         PUSH_SECTION_SOURCES.unshift(extraSource);
         fixture = TestBed.createComponent(TestHostComponent);

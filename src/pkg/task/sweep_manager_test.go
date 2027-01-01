@@ -122,3 +122,43 @@ func (suite *sweepManagerTestSuite) TestListOrphanArtifactExecutions() {
 	suite.Contains(ids, stale)
 	suite.NotContains(ids, backing)
 }
+
+// TestListCandidatesKeepsTheLastFinishedScan covers an image whose newest scan is still open.
+func (suite *sweepManagerTestSuite) TestListCandidatesKeepsTheLastFinishedScan() {
+	ctx := suite.Context()
+	execDAO := dao.NewExecutionDAO()
+	mgr := &sweepManager{execDAO: execDAO}
+
+	// a finished scan of a missing artifact is always a candidate
+	ormer, err := orm.FromContext(ctx)
+	suite.Require().NoError(err)
+	var artID int64
+	suite.Require().NoError(ormer.Raw(`INSERT INTO artifact (project_id, repository_id, repository_name, digest, type, media_type, manifest_media_type, artifact_type)
+		VALUES (1, 1, 'library/sweep', 'sha256:sweepopen', 'IMAGE', 'm', 'm', 'a') RETURNING id`).QueryRow(&artID))
+	defer ormer.Raw("DELETE FROM artifact WHERE id = ?", artID).Exec()
+
+	create := func(vendorType string, status job.Status, age time.Duration) int64 {
+		id, err := execDAO.Create(ctx, &dao.Execution{VendorType: vendorType, VendorID: artID,
+			Status: status.String(), Trigger: "MANUAL", ExtraAttrs: "{}", StartTime: time.Now().Add(-age)})
+		suite.Require().NoError(err)
+		return id
+	}
+	for vendorType, keepsFinished := range map[string]bool{job.ImageScanJobVendorType: true, job.SBOMJobVendorType: true, job.WebhookJobVendorType: false} {
+		older := create(vendorType, job.SuccessStatus, 3*time.Hour)
+		defer execDAO.Delete(ctx, older)
+		good := create(vendorType, job.SuccessStatus, 2*time.Hour)
+		defer execDAO.Delete(ctx, good)
+		open := create(vendorType, job.RunningStatus, time.Hour)
+		defer execDAO.Delete(ctx, open)
+
+		ids, err := mgr.ListCandidates(ctx, vendorType, 1)
+		suite.Require().NoError(err)
+		suite.Contains(ids, older, vendorType)
+		suite.NotContains(ids, open, vendorType)
+		if keepsFinished {
+			suite.NotContains(ids, good, vendorType)
+		} else {
+			suite.Contains(ids, good, vendorType)
+		}
+	}
+}

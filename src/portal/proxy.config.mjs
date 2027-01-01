@@ -20,6 +20,18 @@ const HarborProxyConfig = [
     changeOrigin: false,
     logLevel,
   },
+  {
+    // tab and home screen icons, redirected by the portal nginx in production
+    context: ['/favicon.ico', '/favicon-dark.ico', '/apple-touch-icon.png'],
+    target: apiProxyTarget,
+    secure: false,
+    changeOrigin: false,
+    logLevel,
+    pathRewrite: path =>
+      path.startsWith('/favicon-dark.ico')
+        ? '/api/v2.0/branding/favicon?theme=dark'
+        : '/api/v2.0/branding/favicon',
+  },
 ];
 
 function setupForCorporateProxy(proxyConfig) {

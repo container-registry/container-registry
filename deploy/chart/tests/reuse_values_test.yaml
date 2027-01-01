@@ -13,6 +13,13 @@ tests:
       - failedTemplate:
           errorPattern: "Upgrading from a harbor-next 2.15 chart with --reuse-values is not supported"
 
+  - it: should refuse values without a harbor-scanner-trivy block (2.2.2 chart --reuse-values)
+    set:
+      harbor-scanner-trivy: null
+    asserts:
+      - failedTemplate:
+          errorPattern: "Upgrading with --reuse-values from a chart without harbor-scanner-trivy is not supported"
+
   - it: should render with chart defaults
     asserts:
       - notFailedTemplate: {}

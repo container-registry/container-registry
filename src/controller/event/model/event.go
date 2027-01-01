@@ -17,6 +17,7 @@ package model
 import (
 	"time"
 
+	"github.com/goharbor/harbor/src/pkg/auditext/fact"
 	"github.com/goharbor/harbor/src/pkg/auditext/model"
 	"github.com/goharbor/harbor/src/pkg/retention/policy/rule"
 )
@@ -100,7 +101,13 @@ type CommonEvent struct {
 	ResourceType         string
 	ResourceName         string
 	OperationDescription string
+	OperationFacts       fact.Text
 	IsSuccessful         bool
+}
+
+// Describe sets the description and its facts from the same text.
+func (c *CommonEvent) Describe(t fact.Text) {
+	c.OperationDescription, c.OperationFacts = t.String(), t
 }
 
 // ResolveToAuditLog ...
@@ -113,6 +120,7 @@ func (c *CommonEvent) ResolveToAuditLog() (*model.AuditLogExt, error) {
 		ResourceType:         c.ResourceType,
 		Resource:             c.ResourceName,
 		OperationDescription: c.OperationDescription,
+		OperationFacts:       c.OperationFacts,
 		IsSuccessful:         c.IsSuccessful,
 		ClientAddress:        c.SourceIP,
 		UserAgent:            c.UserAgent,

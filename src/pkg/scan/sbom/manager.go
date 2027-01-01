@@ -66,6 +66,8 @@ type Manager interface {
 	//    error  : non nil error if any errors occurred
 	//
 	UpdateReportData(ctx context.Context, uuid string, report string) error
+	// ClearReportData empties the report data of the given report if it still is the old one
+	ClearReportData(ctx context.Context, uuid string, old string) error
 
 	// GetBy the reports for the given digest by other properties.
 	//
@@ -183,6 +185,11 @@ func (bm *basicManager) UpdateReportData(ctx context.Context, uuid string, repor
 	}
 
 	return bm.dao.UpdateReportData(ctx, uuid, report)
+}
+
+// ClearReportData ...
+func (bm *basicManager) ClearReportData(ctx context.Context, uuid string, old string) error {
+	return bm.dao.ClearReportData(ctx, uuid, old)
 }
 
 func (bm *basicManager) List(ctx context.Context, query *q.Query) ([]*model.Report, error) {

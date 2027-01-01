@@ -1,0 +1,15 @@
+# Registration Job with one default scanner that needs an API key, and one without.
+externalURL: https://harbor.example.com
+database:
+  host: db.example.com
+harborAdminPassword: Harbor12345
+scannerRegistration:
+  extra:
+    - name: scanner-a
+      url: http://scanner-a.scanners.svc:8080
+      default: true
+      apiKeySecret:
+        name: scanner-a-api-key
+        key: api-key
+    - name: scanner-b
+      url: https://scanner-b.example.com

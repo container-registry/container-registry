@@ -20,9 +20,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/goharbor/harbor/src/lib"
 	"github.com/goharbor/harbor/src/lib/errors"
 	"github.com/goharbor/harbor/src/lib/log"
+	"github.com/goharbor/harbor/src/lib/orm"
 	"github.com/goharbor/harbor/src/lib/q"
 	"github.com/goharbor/harbor/src/pkg/scan/dao/scan"
 	"github.com/goharbor/harbor/src/pkg/scan/report"
@@ -50,7 +50,7 @@ type nativeToRelationalSchemaConverter struct {
 
 // NewNativeToRelationalSchemaConverter returns a new instance of a V1 report to V2 report converter
 func NewNativeToRelationalSchemaConverter() NativeScanReportConverter {
-	return &nativeToRelationalSchemaConverter{dao: scan.NewVulnerabilityRecordDao()}
+	return &nativeToRelationalSchemaConverter{dao: cleanupLockedDao{scan.NewVulnerabilityRecordDao()}}
 }
 
 // ToRelationalSchema converts the vulnerability report data present as JSON  to the new relational VulnerabilityRecord instance
@@ -69,13 +69,23 @@ func (c *nativeToRelationalSchemaConverter) ToRelationalSchema(ctx context.Conte
 	if err := json.Unmarshal([]byte(reportData), &rawReport); err != nil {
 		return "", "", errors.Wrap(err, "Error when toSchema V1 report to V2")
 	}
-
-	if err := c.toSchema(ctx, reportUUID, registrationUUID, digest, reportData); err != nil {
-		return "", "", errors.Wrap(err, "Error when converting vulnerability report")
+	if rawReport == nil {
+		return "", "", errors.Errorf("null vulnerability report for report UUID %s", reportUUID)
 	}
 
-	if err := c.updateReport(ctx, rawReport.Vulnerabilities, reportUUID); err != nil {
-		return "", "", errors.Wrap(err, "Error when updating report")
+	// One transaction, so a failed conversion leaves the records, the report's links and its
+	// counts as they were.
+	err := orm.WithTransaction(func(ctx context.Context) error {
+		if err := c.toSchema(ctx, reportUUID, registrationUUID, digest, rawReport); err != nil {
+			return errors.Wrap(err, "Error when converting vulnerability report")
+		}
+		if err := c.updateReport(ctx, rawReport.Vulnerabilities, reportUUID); err != nil {
+			return errors.Wrap(err, "Error when updating report")
+		}
+		return nil
+	})(orm.SetTransactionOpNameToContext(ctx, "tx-convert-report"))
+	if err != nil {
+		return "", "", err
 	}
 
 	rawReport.Vulnerabilities = nil
@@ -101,87 +111,83 @@ func (c *nativeToRelationalSchemaConverter) FromRelationalSchema(ctx context.Con
 	return rp, nil
 }
 
-func (c *nativeToRelationalSchemaConverter) toSchema(ctx context.Context, reportUUID string, registrationUUID string, _ string, rawReportData string) error {
-	var vulnReport vuln.Report
-	err := json.Unmarshal([]byte(rawReportData), &vulnReport)
-	if err != nil {
-		return err
-	}
-
-	var cveIDs []any
+func (c *nativeToRelationalSchemaConverter) toSchema(ctx context.Context, reportUUID string, registrationUUID string, _ string, vulnReport *vuln.Report) error {
+	// A report can list a finding twice. The first occurrence is stored and compared.
+	items := make(map[scan.RecordKey]*vuln.VulnerabilityItem, len(vulnReport.Vulnerabilities))
+	keys := make([]scan.RecordKey, 0, len(vulnReport.Vulnerabilities))
 	for _, v := range vulnReport.Vulnerabilities {
 		v.Severity = vuln.ParseSeverityVersion3(v.Severity.String())
-		cveIDs = append(cveIDs, v.ID)
+		k := scan.RecordKey{CVEID: v.ID, Package: v.Package, PackageVersion: v.Version}
+		if _, ok := items[k]; !ok {
+			items[k] = v
+			keys = append(keys, k)
+		}
 	}
 
-	records, err := c.dao.List(ctx, q.New(q.KeyWords{"cve_id": q.NewOrList(cveIDs), "registration_uuid": registrationUUID}))
+	// Matched on the full key: by CVE id alone the lookup returns every package and version ever
+	// stored for those CVEs, so its cost grows with the table instead of the report.
+	existing, err := c.dao.ListByKeys(ctx, registrationUUID, keys)
 	if err != nil {
 		return err
 	}
 
-	l := vulnReport.GetVulnerabilityItemList()
-	s := lib.Set{}
-
-	var (
-		outOfDateRecords []*scan.VulnerabilityRecord
-		recordIDs        []int64
-	)
-	for _, record := range records {
-		key := record.Key()
-
-		v, ok := l.GetItem(key)
-		if !ok {
-			// skip the record which not in the vulnReport.Vulnerabilities
-			continue
-		}
-
-		s.Add(key)
-
-		recordIDs = append(recordIDs, record.ID)
-
-		if record.Severity != v.Severity.String() || record.Status != v.Status {
-			record.Status = v.Status
-			record.Severity = v.Severity.String()
-			record.CVE3Score = v.CVSSDetails.ScoreV3
-			record.Fix = v.FixVersion
-			outOfDateRecords = append(outOfDateRecords, record)
+	recordIDs := make([]int64, 0, len(keys))
+	stored := make(map[scan.RecordKey]struct{}, len(existing))
+	var updates []*scan.RecordUpdate
+	for _, rec := range existing {
+		v := items[rec.Key()]
+		stored[rec.Key()] = struct{}{}
+		recordIDs = append(recordIDs, rec.ID)
+		if rec.Severity != v.Severity.String() || rec.Status != v.Status {
+			updates = append(updates, &scan.RecordUpdate{
+				ID:        rec.ID,
+				Severity:  v.Severity.String(),
+				Status:    v.Status,
+				Fix:       v.FixVersion,
+				CVE3Score: v.CVSSDetails.ScoreV3,
+			})
 		}
 	}
-
-	for _, record := range outOfDateRecords {
-		// Update the severity, fixed_version, and cvss_score_v3 of the record when it's changed in the scanner, closes #14745 #21463
-		if err := c.dao.Update(ctx, record, "severity", "fixed_version", "cvss_score_v3", "status"); err != nil {
-			return err
-		}
+	if err := c.dao.UpdateBatch(ctx, updates); err != nil {
+		return err
 	}
-
-	if len(outOfDateRecords) > 0 {
-		log.G(ctx).Infof("%d vulnerabilities' severity changed", len(outOfDateRecords))
+	if len(updates) > 0 {
+		log.G(ctx).Infof("%d vulnerabilities' severity changed", len(updates))
 	}
 
 	var newRecords []*scan.VulnerabilityRecord
-	for _, v := range vulnReport.Vulnerabilities {
-		if !s.Exists(v.Key()) {
-			newRecords = append(newRecords, toVulnerabilityRecord(ctx, v, registrationUUID))
+	for _, k := range keys {
+		if _, ok := stored[k]; !ok {
+			newRecords = append(newRecords, toVulnerabilityRecord(ctx, items[k], registrationUUID))
 		}
 	}
-
-	for _, record := range newRecords {
-		recordID, err := c.dao.Create(ctx, record)
+	inserted, err := c.dao.InsertBatch(ctx, newRecords)
+	if err != nil {
+		log.G(ctx).WithFields(log.Fields{"error": err, "report": reportUUID}).Errorf("Could not insert vulnerability records")
+		return err
+	}
+	for _, rec := range inserted {
+		stored[rec.Key()] = struct{}{}
+		recordIDs = append(recordIDs, rec.ID)
+	}
+	// A key still missing here was inserted by a concurrent scan after the lookup.
+	var raced []scan.RecordKey
+	for _, k := range keys {
+		if _, ok := stored[k]; !ok {
+			raced = append(raced, k)
+		}
+	}
+	if len(raced) > 0 {
+		others, err := c.dao.ListByKeys(ctx, registrationUUID, raced)
 		if err != nil {
-			fields := log.Fields{
-				"error":          err,
-				"report":         reportUUID,
-				"cveID":          record.CVEID,
-				"package":        record.Package,
-				"packageVersion": record.PackageVersion,
-			}
-			log.G(ctx).WithFields(fields).Errorf("Could not insert vulnerability record")
-
 			return err
 		}
-
-		recordIDs = append(recordIDs, recordID)
+		if len(others) != len(raced) {
+			return errors.Errorf("%d of %d vulnerability records inserted concurrently could not be read", len(raced)-len(others), len(raced))
+		}
+		for _, rec := range others {
+			recordIDs = append(recordIDs, rec.ID)
+		}
 	}
 
 	// Reconcile the report's vulnerability associations with a set-diff instead of a bulk insert so a

@@ -137,6 +137,24 @@ func (_m *DAO) Get(ctx context.Context, id int64) (*model.RepoRecord, error) {
 	return r0, r1
 }
 
+// HoldForPush provides a mock function with given fields: ctx, id
+func (_m *DAO) HoldForPush(ctx context.Context, id int64) error {
+	ret := _m.Called(ctx, id)
+
+	if len(ret) == 0 {
+		panic("no return value specified for HoldForPush")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, int64) error); ok {
+		r0 = rf(ctx, id)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
 // List provides a mock function with given fields: ctx, query
 func (_m *DAO) List(ctx context.Context, query *q.Query) ([]*model.RepoRecord, error) {
 	ret := _m.Called(ctx, query)
