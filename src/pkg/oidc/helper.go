@@ -261,18 +261,14 @@ type emailVerifiedClaim bool
 
 // UnmarshalJSON never fails, so a malformed email_verified cannot break the whole claims decode.
 func (e *emailVerifiedClaim) UnmarshalJSON(b []byte) error {
+	*e = false
 	var v any
-	if err := json.Unmarshal(b, &v); err != nil {
-		*e = false
-		return nil
-	}
+	_ = json.Unmarshal(b, &v)
 	switch t := v.(type) {
 	case bool:
 		*e = emailVerifiedClaim(t)
 	case string:
 		*e = emailVerifiedClaim(t == "true")
-	default:
-		*e = false
 	}
 	return nil
 }
@@ -525,9 +521,12 @@ func UserInfoFromToken(ctx context.Context, token *Token) (*UserInfo, error) {
 		log.Errorf("Failed to get OIDC configuration, error: %v", err)
 		return nil, err
 	}
-	local, err := UserInfoFromIDToken(ctx, token, *setting)
-	if err != nil {
-		return nil, err
+	var local *UserInfo
+	if token.RawIDToken != "" {
+		local, err = UserInfoFromIDToken(ctx, token, *setting)
+		if err != nil {
+			return nil, err
+		}
 	}
 	remote, err := userInfoFromRemote(ctx, token, *setting)
 	if err != nil {
@@ -608,7 +607,7 @@ func userInfoFromRemote(ctx context.Context, token *Token, setting cfgModels.OID
 // UserInfoFromIDToken extract user info from ID token
 func UserInfoFromIDToken(ctx context.Context, token *Token, setting cfgModels.OIDCSetting) (*UserInfo, error) {
 	if token.RawIDToken == "" {
-		return nil, nil
+		return nil, fmt.Errorf("ID token is empty")
 	}
 	idt, err := parseIDToken(ctx, token.RawIDToken)
 	if err != nil {

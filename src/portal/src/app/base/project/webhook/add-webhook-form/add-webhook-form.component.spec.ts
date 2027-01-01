@@ -94,7 +94,7 @@ describe('AddWebhookFormComponent', () => {
             'pushImage',
             'deleteImage',
         ],
-        notify_type: ['http', 'slack'],
+        notify_type: ['http', 'slack'] as any,
     };
 
     beforeEach(async () => {

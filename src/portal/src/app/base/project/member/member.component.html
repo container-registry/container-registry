@@ -54,29 +54,44 @@
                         'MEMBER.SET_ROLE' | translate
                     }}</label>
                     <div class="role-list-scroll">
-                        @for (group of roleGroups; track group.label) { @if
-                        (!$first && group.roles.length) {
-                        <div class="dropdown-divider"></div>
-                        } @for (role of group.roles; track role.id) {
-                        <button
-                            clrDropdownItem
-                            (click)="changeMembersRole(selectedRow, role.id)"
-                            [disabled]="
-                                !(
-                                    selectedRow.length &&
-                                    hasUpdateMemberPermission
-                                ) || onlySelf
-                            ">
-                            @if (role.is_builtin) {
-                            {{ getRoleDisplayName(role) | translate }}
-                            <span class="label label-blue role-builtin-badge">{{
-                                'MEMBER.BUILT_IN' | translate
-                            }}</span>
-                            } @else {
-                            {{ role.name }}
-                            }
-                        </button>
-                        } }
+                        <ng-container
+                            *ngFor="let group of roleGroups; let first = first">
+                            <div
+                                *ngIf="!first && group.roles.length"
+                                class="dropdown-divider"></div>
+                            <ng-container *ngFor="let role of group.roles">
+                                <button
+                                    clrDropdownItem
+                                    (click)="
+                                        changeMembersRole(selectedRow, role.id)
+                                    "
+                                    [disabled]="
+                                        !(
+                                            selectedRow.length &&
+                                            hasUpdateMemberPermission
+                                        ) || onlySelf
+                                    ">
+                                    <ng-container
+                                        *ngIf="
+                                            role.is_builtin;
+                                            else customRole
+                                        ">
+                                        {{
+                                            getRoleDisplayName(role) | translate
+                                        }}
+                                        <span
+                                            class="label label-blue role-builtin-badge"
+                                            >{{
+                                                'MEMBER.BUILT_IN' | translate
+                                            }}</span
+                                        >
+                                    </ng-container>
+                                    <ng-template #customRole>{{
+                                        role.name
+                                    }}</ng-template>
+                                </button>
+                            </ng-container>
+                        </ng-container>
                     </div>
                     <div class="dropdown-divider"></div>
                     <button

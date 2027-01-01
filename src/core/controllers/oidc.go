@@ -41,11 +41,12 @@ import (
 const tokenKey = "oidc_token"
 const stateKey = "oidc_state"
 const pkceCodeKey = "oidc_pkce_code"
-const userInfoKey = "oidc_user_info"
 const redirectURLKey = "oidc_redirect_url"
 const oidcUserComment = "Onboarded via OIDC provider"
 
 const loginUserOperation = "login_user"
+
+var errNoLocalAccount = fmt.Errorf("no local account found for OIDC identity")
 
 // OIDCController handles requests for OIDC login and callback
 type OIDCController struct {
@@ -306,7 +307,7 @@ func resolveOIDCUser(ctx context.Context, info *oidc.UserInfo, tokenBytes []byte
 
 	// User not found by sub/iss; try to find an existing local account by verified email
 	existingUser, err := findLocalAccountForIdentity(ctx, info)
-	if err != nil {
+	if err != nil && err != errNoLocalAccount {
 		return nil, err
 	}
 	if existingUser != nil {
@@ -378,12 +379,12 @@ func resolveOIDCUser(ctx context.Context, info *oidc.UserInfo, tokenBytes []byte
 // matches the IdP identity, or nil if none does.
 func findLocalAccountForIdentity(ctx context.Context, info *oidc.UserInfo) (*models.User, error) {
 	if info.Email == "" || !info.EmailVerified {
-		return nil, nil
+		return nil, errNoLocalAccount
 	}
 	u, err := ctluser.Ctl.GetByEmail(ctx, info.Email)
 	if err != nil {
 		if errors.IsNotFoundErr(err) {
-			return nil, nil
+			return nil, errNoLocalAccount
 		}
 		return nil, err
 	}

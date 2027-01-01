@@ -1,32 +1,33 @@
-@if (roleGroups) {
-<div class="role-radio-list">
-    @for (group of roleGroups; track group.label) { @if (group.roles.length) {
-    <fieldset>
-        <legend>{{ group.label | translate }}</legend>
-        @for (role of group.roles; track role.id) {
-        <clr-radio-wrapper>
-            <input
-                clrRadio
-                type="radio"
-                name="member_role"
-                id="{{ idPrefix }}-{{ role.id }}"
-                [value]="role.id"
-                [checked]="role.id === roleId"
-                [disabled]="disabled"
-                (change)="selectRole(role.id)"
-                (blur)="onTouched()" />
-            <label for="{{ idPrefix }}-{{ role.id }}">
-                {{
-                    role.is_builtin
-                        ? (roleDisplayName(role) | translate)
-                        : role.name
-                }}
-            </label>
-        </clr-radio-wrapper>
-        }
-    </fieldset>
-    } }
-</div>
-} @else {
-<span class="spinner spinner-inline"></span>
-}
+<ng-container *ngIf="roleGroups; else loading">
+    <div class="role-radio-list">
+        <ng-container *ngFor="let group of roleGroups">
+            <fieldset *ngIf="group.roles.length">
+                <legend>{{ group.label | translate }}</legend>
+                <ng-container *ngFor="let role of group.roles">
+                    <clr-radio-wrapper>
+                        <input
+                            clrRadio
+                            type="radio"
+                            name="member_role"
+                            id="{{ idPrefix }}-{{ role.id }}"
+                            [value]="role.id"
+                            [checked]="role.id === roleId"
+                            [disabled]="disabled"
+                            (change)="selectRole(role.id)"
+                            (blur)="onTouched()" />
+                        <label for="{{ idPrefix }}-{{ role.id }}">
+                            {{
+                                role.is_builtin
+                                    ? (roleDisplayName(role) | translate)
+                                    : role.name
+                            }}
+                        </label>
+                    </clr-radio-wrapper>
+                </ng-container>
+            </fieldset>
+        </ng-container>
+    </div>
+</ng-container>
+<ng-template #loading>
+    <span class="spinner spinner-inline"></span>
+</ng-template>
