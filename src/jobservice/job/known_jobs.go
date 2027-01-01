@@ -42,8 +42,6 @@ const (
 	TeamsJobVendorType = "TEAMS"
 	// DiscordJobVendorType : the name of the discord job in job service
 	DiscordJobVendorType = "DISCORD"
-	// TelegramJobVendorType : the name of the telegram job in job service
-	TelegramJobVendorType = "TELEGRAM"
 	// AMQPJobVendorType : the name of the amqp job in job service
 	AMQPJobVendorType = "AMQP"
 	// RetentionVendorType : the name of the retention job
@@ -79,7 +77,6 @@ var (
 		MatrixJobVendorType:                  lib.GetEnvInt64("MATRIX_EXECUTION_RETENTION_COUNT", 50),
 		TeamsJobVendorType:                   lib.GetEnvInt64("TEAMS_EXECUTION_RETENTION_COUNT", 50),
 		DiscordJobVendorType:                 lib.GetEnvInt64("DISCORD_EXECUTION_RETENTION_COUNT", 50),
-		TelegramJobVendorType:                lib.GetEnvInt64("TELEGRAM_EXECUTION_RETENTION_COUNT", 50),
 		AMQPJobVendorType:                    lib.GetEnvInt64("AMQP_EXECUTION_RETENTION_COUNT", 50),
 		WebhookJobVendorType:                 lib.GetEnvInt64("WEBHOOK_EXECUTION_RETENTION_COUNT", 50),
 		ReplicationVendorType:                lib.GetEnvInt64("REPLICATION_EXECUTION_RETENTION_COUNT", 50),

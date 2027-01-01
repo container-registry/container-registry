@@ -9956,7 +9956,6 @@ definitions:
       - matrix
       - teams
       - discord
-      - telegram
       - amqp
     example: 'http'
   PayloadFormatType:
