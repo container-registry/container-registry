@@ -66,5 +66,7 @@ jobs:
 
       - name: Check changed lines with Staticcheck, govet and gosec
         env:
-          LINT_BASE: ${{ github.event.merge_group.base_sha || github.event.before }}
+          # On a PR, github.event.before is the head before the last push, which the checkout does not have.
+          # Empty selects HEAD^1, the PR's base.
+          LINT_BASE: ${{ github.event.merge_group.base_sha || (github.event_name == 'push' && github.event.before) || '' }}
         run: task test:lint:changes

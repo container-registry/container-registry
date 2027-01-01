@@ -156,6 +156,55 @@ Example output (Secret):
 {{- end }}
 {{- end }}
 
+{{/*
+Merge env blocks (each `KEY: value` YAML text) into one block with unique
+keys; a later layer wins. Appending blocks instead renders duplicate keys:
+Helm keeps the last one, strict YAML parsers reject the manifest.
+Usage: include "harbor.mergedEnv" (list $chartEnv $globalEnv $userEnv)
+*/}}
+{{- define "harbor.mergedEnv" -}}
+{{- $out := dict }}
+{{- range . }}
+{{- $layer := fromYaml . }}
+{{- if hasKey $layer "Error" }}
+{{- fail (printf "harbor.mergedEnv: cannot parse env block: %s" (get $layer "Error")) }}
+{{- end }}
+{{- $out = mergeOverwrite $out $layer }}
+{{- end }}
+{{- range $key, $value := $out }}
+{{ $key }}: {{ if kindIs "invalid" $value }}""{{ else if and (kindIs "float64" $value) (eq ($value | int64 | float64) $value) }}{{ $value | int64 | toString | quote }}{{ else }}{{ $value | toString | quote }}{{ end }}
+{{- end }}
+{{- end }}
+
+{{/*
+Secret data with one copy of each key. Layers as on main, where a later
+duplicate won: `under` (chart keys <component>.secret may replace), the
+user's <component>.secret, then `over` (chart credentials that must match
+other components, so they stay pinned).
+Usage: include "harbor.secretEnvMerged" (dict "under" $text "user" .Values.core.secret "over" $text)
+*/}}
+{{- define "harbor.secretEnvMerged" -}}
+{{- $user := include "harbor.toEnvVars" (dict "values" (.user | default dict) "prefix" "" "isSecret" true) }}
+{{- $out := dict }}
+{{- range (list (.under | default "") $user .over) }}
+{{- $layer := fromYaml . }}
+{{- if hasKey $layer "Error" }}
+{{- fail (printf "harbor.secretEnvMerged: cannot parse secret data: %s" (get $layer "Error")) }}
+{{- end }}
+{{- $out = mergeOverwrite $out $layer }}
+{{- end }}
+{{- range $key, $value := $out }}
+  {{ $key }}: {{ $value | toString | quote }}
+{{- end }}
+{{- end }}
+
+{{/* global.env flattened like <component>.config; shared by core and jobservice. */}}
+{{- define "harbor.globalEnv" -}}
+{{- with (.Values.global | default dict).env }}
+{{- include "harbor.toEnvVars" (dict "values" . "prefix" "" "isSecret" false) }}
+{{- end }}
+{{- end }}
+
 
 {{/*
 =============================================================================
@@ -269,8 +318,14 @@ log:
   level: {{ .Values.logLevel }}
   {{- end }}
 redis:
+  {{- if include "harbor.registry.goharbor" . }}
+  {{- /* registry-photon is distribution v2.8: it ignores addrs and then
+         panics on the redis layerinfo cache without an address. */}}
+  addr: {{ include "harbor.redis.hostWithPort" . | quote }}
+  {{- else }}
   addrs:
     - {{ include "harbor.redis.hostWithPort" . | quote }}
+  {{- end }}
   {{- if contains "sentinel" (include "harbor.redis.scheme" .) }}
   sentinelMasterSet: {{ include "harbor.redis.masterSet" . | quote }}
   {{- end }}
@@ -470,6 +525,72 @@ Return image pull policy
 {{- end }}
 
 {{/*
+True for a goharbor component image: image.source=upstream, a repository
+under goharbor/, or registry-photon (mirrors keep these names).
+Usage: include "harbor.image.goharbor" (dict "root" $ "imageRoot" .Values.core.image)
+*/}}
+{{- define "harbor.image.goharbor" -}}
+{{- $repo := toString (.imageRoot | default dict).repository -}}
+{{- if or (regexMatch "(^|/)goharbor/" $repo) (regexMatch "(^|/)registry-photon$" $repo) (and (not $repo) (eq (.root.Values.image.source | default "8gcr") "upstream")) -}}true{{- end -}}
+{{- end }}
+
+{{/*
+goharbor images start through install_cert.sh, which copies the image CA
+bundle to <dir>/ca-bundle.crt.original once and then rewrites
+/etc/pki/tls/certs/ca-bundle.crt from it, so a read-only root filesystem
+crashes them. Instead of a writable root, the chart puts both paths on an
+emptyDir: an init container running the same image saves the bundle, and the
+container mounts that copy plus a writable, empty certs directory. An emptyDir
+alone does not work, because it would hide the bundle the script copies from.
+
+All helpers take (dict "root" $ "goharbor" <bool> "name" <container>
+"image" <ref> "dir" <install_cert.sh dir> "securityContext" <ctx>
+"resources" <res>) and render nothing unless goharbor is set and the root
+filesystem is read-only.
+*/}}
+{{- define "harbor.goharborCA.enabled" -}}
+{{- if and .goharbor (.securityContext | default dict).readOnlyRootFilesystem -}}true{{- end -}}
+{{- end }}
+
+{{- define "harbor.goharborCA.initContainer" -}}
+{{- if include "harbor.goharborCA.enabled" . -}}
+- name: ca-bundle-{{ .name }}
+  image: {{ .image }}
+  imagePullPolicy: {{ include "harbor.imagePullPolicy" .root }}
+  command:
+    - sh
+    - -c
+    - mkdir -p /goharbor-ca/{{ .name }}/certs && cp /etc/pki/tls/certs/ca-bundle.crt /goharbor-ca/{{ .name }}/ca-bundle.crt.original
+  securityContext:
+    {{- toYaml .securityContext | nindent 4 }}
+  resources:
+    {{- toYaml .resources | nindent 4 }}
+  volumeMounts:
+    - name: goharbor-ca
+      mountPath: /goharbor-ca
+{{- end }}
+{{- end }}
+
+{{- define "harbor.goharborCA.volumeMounts" -}}
+{{- if include "harbor.goharborCA.enabled" . -}}
+- name: goharbor-ca
+  mountPath: /etc/pki/tls/certs
+  subPath: {{ .name }}/certs
+- name: goharbor-ca
+  mountPath: {{ .dir }}/ca-bundle.crt.original
+  subPath: {{ .name }}/ca-bundle.crt.original
+  readOnly: true
+{{- end }}
+{{- end }}
+
+{{- define "harbor.goharborCA.volume" -}}
+{{- if include "harbor.goharborCA.enabled" . -}}
+- name: goharbor-ca
+  emptyDir: {}
+{{- end }}
+{{- end }}
+
+{{/*
 Return image pull secrets
 */}}
 {{- define "harbor.imagePullSecrets" -}}
@@ -602,6 +723,9 @@ Validate required values
 {{- end }}
 {{- if and (include "harbor.registry.goharbor" .) (eq (toString (.Values.registry.controller | default dict).enabled) "false") }}
 {{- fail "registry.controller.enabled=false with a goharbor registry image (image.source=upstream or registry-photon): it has no GC deletion API, so GC would drop database rows and keep the blobs. Remove registry.controller.enabled." }}
+{{- end }}
+{{- if and .Values.core.existingSecret (not .Values.existingSecretSecretKey) }}
+{{- fail (printf "core.existingSecret is set without existingSecretSecretKey, and this chart no longer guesses the encryption key. A release created on this chart used the core secret as the key (/etc/core/key): keep it with existingSecretSecretKey=%s and existingSecretSecretKeyKey=%s. A release migrated from the goharbor chart, or a new release on its database, needs the original 2.x secretKey: put it in a Secret and set existingSecretSecretKey to that Secret. A fresh install: set existingSecretSecretKey to a Secret with a new 16-character key." .Values.core.existingSecret (.Values.core.existingSecretKey | default "secret")) }}
 {{- end }}
 {{- if not .Values.externalURL }}
 {{- fail "externalURL is required. Please set externalURL in your values." }}

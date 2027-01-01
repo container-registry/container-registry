@@ -1,4 +1,4 @@
-<ng-container *ngIf="hasCommonProperties()">
+<ng-container *ngIf="hasCommonProperties() || configProperties.length">
     <h4 class="margin-bottom-075">{{ 'ARTIFACT.OVERVIEW' | translate }}</h4>
     <clr-stack-view>
         <clr-stack-block [clrSbExpanded]="true">
@@ -8,6 +8,19 @@
             <clr-stack-block *ngFor="let item of commonProperties | keyvalue">
                 <clr-stack-label>{{ item?.key }}</clr-stack-label>
                 <clr-stack-content>{{ item?.value }}</clr-stack-content>
+            </clr-stack-block>
+            <clr-stack-block
+                class="config-block"
+                *ngIf="configProperties.length"
+                [clrSbExpandable]="true"
+                [clrSbExpanded]="true">
+                <clr-stack-label>config</clr-stack-label>
+                <clr-stack-block *ngFor="let item of configProperties">
+                    <clr-stack-label>{{ item.key }}</clr-stack-label>
+                    <clr-stack-content class="pre-line">{{
+                        item.value
+                    }}</clr-stack-content>
+                </clr-stack-block>
             </clr-stack-block>
         </clr-stack-block>
     </clr-stack-view>

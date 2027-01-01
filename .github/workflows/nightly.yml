@@ -61,19 +61,7 @@ jobs:
         run: task nightly:validate-inputs
 
       - name: Configure ephemeral Git authentication
-        run: |
-          askpass="${RUNNER_TEMP}/git-askpass"
-          cat > "${askpass}" <<'EOF'
-          #!/usr/bin/env bash
-          case "$1" in
-            *Username*) printf '%s\n' 'x-access-token' ;;
-            *Password*) printf '%s\n' "${GH_TOKEN}" ;;
-            *) exit 1 ;;
-          esac
-          EOF
-          chmod 700 "${askpass}"
-          echo "GIT_ASKPASS=${askpass}" >> "${GITHUB_ENV}"
-          echo "GIT_TERMINAL_PROMPT=0" >> "${GITHUB_ENV}"
+        uses: $/.github/actions/git-askpass
 
       - name: Resolve nightly version
         id: version
@@ -111,7 +99,7 @@ jobs:
       # rebuilds that same PR on every night after. Nothing to release yet, so
       # the release half is skipped.
       - name: Update the nightly release PR
-        uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         with:
           # Same fallback as the channel push and the tag: a ruleset over the
           # channel branch would otherwise block the PR update.
