@@ -22,4 +22,5 @@ const (
 	NotifyTypeTeams    = "teams"
 	NotifyTypeDiscord  = "discord"
 	NotifyTypeTelegram = "telegram"
+	NotifyTypeAMQP     = "amqp"
 )

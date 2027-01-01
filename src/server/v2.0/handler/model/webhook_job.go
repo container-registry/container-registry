@@ -51,6 +51,8 @@ func (n *WebhookJob) ToSwagger() *models.WebhookJob {
 		notifyType = "discord"
 	} else if n.VendorType == job.TelegramJobVendorType {
 		notifyType = "telegram"
+	} else if n.VendorType == job.AMQPJobVendorType {
+		notifyType = "amqp"
 	}
 	webhookJob.NotifyType = notifyType
 
