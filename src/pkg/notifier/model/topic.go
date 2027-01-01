@@ -30,4 +30,6 @@ const (
 	TeamsTopic = "teams"
 	// TelegramTopic is topic for sending telegram payload
 	TelegramTopic = "telegram"
+	// AMQPTopic is topic for sending amqp payload
+	AMQPTopic = "amqp"
 )
