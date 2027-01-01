@@ -75,7 +75,7 @@ func (vt *v2Token) Generate(req *http.Request) security.Context {
 	if !tokenIssuedAfterProjectCreation(req.Context(), logger, claims) {
 		return nil
 	}
-	return v2token.New(req.Context(), claims.Subject, claims.Access)
+	return v2token.New(req.Context(), claims.Subject, claims.ID, claims.Access)
 }
 
 // tokenIssuedAfterProjectCreation prevents tokens from a deleted project

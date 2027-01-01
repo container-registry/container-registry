@@ -15,10 +15,31 @@
 package types
 
 import (
+	"maps"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/suite"
 )
+
+func FuzzResourceListRoundTrip(f *testing.F) {
+	f.Add("storage", int64(UNLIMITED))
+	f.Add("count", int64(0))
+	f.Add("custom\"name", int64(MaxLimitedValue))
+	f.Add("容量", int64(1<<53+1))
+	f.Fuzz(func(t *testing.T, name string, value int64) {
+		// JSON replaces invalid UTF-8 in object keys.
+		if !utf8.ValidString(name) {
+			return
+		}
+		want := ResourceList{ResourceStorage: 1024}
+		want[ResourceName(name)] = value
+		got, err := NewResourceList(want.String())
+		if err != nil || !maps.Equal(got, want) {
+			t.Errorf("resource list round trip: got (%v, %v), want %v", got, err, want)
+		}
+	})
+}
 
 type ResourcesSuite struct {
 	suite.Suite

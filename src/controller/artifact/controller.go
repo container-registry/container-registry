@@ -275,6 +275,9 @@ func (c *controller) ensureArtifact(ctx context.Context, repository, digest stri
 	// the recovery below handles, and must not be retried as one.
 	var accessoryErr error
 	if err = orm.WithTransaction(func(ctx context.Context) error {
+		if err := c.repoMgr.HoldForPush(ctx, repo.RepositoryID); err != nil {
+			return err
+		}
 		id, err := c.artMgr.Create(ctx, artifact)
 		if err != nil {
 			return err
@@ -590,6 +593,11 @@ func (c *controller) copyDeeply(ctx context.Context, srcRepo, reference, dstRepo
 	if err == nil {
 		// the child artifact already exists under the destination repository, skip
 		if !isRoot {
+			if !isAcc {
+				if err := c.copyMissingAttestations(ctx, srcArt, dstArt); err != nil {
+					return 0, err
+				}
+			}
 			return dstArt.ID, nil
 		}
 		// the root parent already exists, goto next step to ensure artifact: create artifact & references, copy tags & accessories.
@@ -660,6 +668,28 @@ ensureArt:
 		return 0, err
 	}
 	return id, nil
+}
+
+// copyMissingAttestations gives an existing image the attestations its index still lists.
+func (c *controller) copyMissingAttestations(ctx context.Context, src, dst *Artifact) error {
+	for _, acc := range src.Accessories {
+		data := acc.GetData()
+		// attestations pushed with a subject field are stored as TypeSubject
+		if data.Type != accessorymodel.TypeInTotoAttestation && data.Type != accessorymodel.TypeSubject {
+			continue
+		}
+		if err := c.regCli.Copy(src.RepositoryName, data.Digest, dst.RepositoryName, data.Digest, false); err != nil {
+			return err
+		}
+		_, art, err := c.ensureArtifact(ctx, dst.RepositoryName, data.Digest)
+		if err != nil {
+			return err
+		}
+		if err := c.accessoryMgr.Ensure(ctx, dst.Digest, dst.RepositoryName, dst.ID, art.ID, data.Size, data.Digest, data.Type); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (c *controller) UpdatePullTime(ctx context.Context, artifactID int64, tagID int64, time time.Time) error {

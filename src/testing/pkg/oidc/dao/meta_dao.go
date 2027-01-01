@@ -121,6 +121,34 @@ func (_m *MetaDAO) List(ctx context.Context, query *q.Query) ([]*models.OIDCUser
 	return r0, r1
 }
 
+// ReplaceToken provides a mock function with given fields: ctx, id, oldToken, newToken
+func (_m *MetaDAO) ReplaceToken(ctx context.Context, id int64, oldToken string, newToken string) (bool, error) {
+	ret := _m.Called(ctx, id, oldToken, newToken)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ReplaceToken")
+	}
+
+	var r0 bool
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, int64, string, string) (bool, error)); ok {
+		return rf(ctx, id, oldToken, newToken)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, int64, string, string) bool); ok {
+		r0 = rf(ctx, id, oldToken, newToken)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, int64, string, string) error); ok {
+		r1 = rf(ctx, id, oldToken, newToken)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
 // Update provides a mock function with given fields: ctx, oidcUser, props
 func (_m *MetaDAO) Update(ctx context.Context, oidcUser *models.OIDCUser, props ...string) error {
 	_va := make([]interface{}, len(props))

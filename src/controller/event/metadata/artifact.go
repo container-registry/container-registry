@@ -22,6 +22,7 @@ import (
 	event2 "github.com/goharbor/harbor/src/controller/event"
 	"github.com/goharbor/harbor/src/controller/event/metadata/requestinfo"
 	"github.com/goharbor/harbor/src/pkg/artifact"
+	"github.com/goharbor/harbor/src/pkg/auditext/pulllink"
 	"github.com/goharbor/harbor/src/pkg/notifier/event"
 )
 
@@ -68,6 +69,8 @@ type PullArtifactEventMetadata struct {
 	ClientAddress string
 	// UserAgent is the User-Agent header of the request that triggered the pull.
 	UserAgent string
+	// Link is set when an index GET on the same token named this manifest.
+	Link *pulllink.Link
 }
 
 // Resolve to the event from the metadata
@@ -85,6 +88,7 @@ func (p *PullArtifactEventMetadata) Resolve(event *event.Event) error {
 	}
 	data := &event2.PullArtifactEvent{
 		ArtifactEvent: ae,
+		Link:          p.Link,
 	}
 	data.Operator = p.Operator
 	event.Topic = event2.TopicPullArtifact

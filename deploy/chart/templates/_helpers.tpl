@@ -156,6 +156,55 @@ Example output (Secret):
 {{- end }}
 {{- end }}
 
+{{/*
+Merge env blocks (each `KEY: value` YAML text) into one block with unique
+keys; a later layer wins. Appending blocks instead renders duplicate keys:
+Helm keeps the last one, strict YAML parsers reject the manifest.
+Usage: include "harbor.mergedEnv" (list $chartEnv $globalEnv $userEnv)
+*/}}
+{{- define "harbor.mergedEnv" -}}
+{{- $out := dict }}
+{{- range . }}
+{{- $layer := fromYaml . }}
+{{- if hasKey $layer "Error" }}
+{{- fail (printf "harbor.mergedEnv: cannot parse env block: %s" (get $layer "Error")) }}
+{{- end }}
+{{- $out = mergeOverwrite $out $layer }}
+{{- end }}
+{{- range $key, $value := $out }}
+{{ $key }}: {{ if kindIs "invalid" $value }}""{{ else if and (kindIs "float64" $value) (eq ($value | int64 | float64) $value) }}{{ $value | int64 | toString | quote }}{{ else }}{{ $value | toString | quote }}{{ end }}
+{{- end }}
+{{- end }}
+
+{{/*
+Secret data with one copy of each key. Layers as on main, where a later
+duplicate won: `under` (chart keys <component>.secret may replace), the
+user's <component>.secret, then `over` (chart credentials that must match
+other components, so they stay pinned).
+Usage: include "harbor.secretEnvMerged" (dict "under" $text "user" .Values.core.secret "over" $text)
+*/}}
+{{- define "harbor.secretEnvMerged" -}}
+{{- $user := include "harbor.toEnvVars" (dict "values" (.user | default dict) "prefix" "" "isSecret" true) }}
+{{- $out := dict }}
+{{- range (list (.under | default "") $user .over) }}
+{{- $layer := fromYaml . }}
+{{- if hasKey $layer "Error" }}
+{{- fail (printf "harbor.secretEnvMerged: cannot parse secret data: %s" (get $layer "Error")) }}
+{{- end }}
+{{- $out = mergeOverwrite $out $layer }}
+{{- end }}
+{{- range $key, $value := $out }}
+  {{ $key }}: {{ $value | toString | quote }}
+{{- end }}
+{{- end }}
+
+{{/* global.env flattened like <component>.config; shared by core and jobservice. */}}
+{{- define "harbor.globalEnv" -}}
+{{- with (.Values.global | default dict).env }}
+{{- include "harbor.toEnvVars" (dict "values" . "prefix" "" "isSecret" false) }}
+{{- end }}
+{{- end }}
+
 
 {{/*
 =============================================================================
@@ -269,8 +318,14 @@ log:
   level: {{ .Values.logLevel }}
   {{- end }}
 redis:
+  {{- if include "harbor.registry.goharbor" . }}
+  {{- /* registry-photon is distribution v2.8: it ignores addrs and then
+         panics on the redis layerinfo cache without an address. */}}
+  addr: {{ include "harbor.redis.hostWithPort" . | quote }}
+  {{- else }}
   addrs:
     - {{ include "harbor.redis.hostWithPort" . | quote }}
+  {{- end }}
   {{- if contains "sentinel" (include "harbor.redis.scheme" .) }}
   sentinelMasterSet: {{ include "harbor.redis.masterSet" . | quote }}
   {{- end }}
@@ -297,8 +352,8 @@ http:
 {{- end }}
 
 {{/*
-Filesystem rootdirectory honored by the storage volumeMount on the
-registry/registryctl containers. Reads from .Values.registry.config.storage.filesystem.rootdirectory
+Filesystem rootdirectory honored by the storage volumeMount on
+the registry container. Reads from .Values.registry.config.storage.filesystem.rootdirectory
 with fallback to /storage.
 */}}
 {{- define "harbor.registry.storageMountPath" -}}
@@ -401,8 +456,11 @@ swap — keep it in sync with goharbor/harbor-helm on appVersion bumps.
     registry: 8gcr/harbor-registry
     registryctl: 8gcr/harbor-registryctl
     portal: 8gcr/harbor-portal
-    trivy: 8gcr/trivy-adapter
+    trivy: 8gcr/harbor-scanner-trivy
     exporter: 8gcr/harbor-exporter
+  tags:
+    # renovate: datasource=github-tags depName=container-registry/harbor-scanner-trivy
+    trivy: v0.44.0
 upstream:
   registry: docker.io
   repos:
@@ -454,7 +512,7 @@ style, e.g. ttl.sh/foo/harbor-core) is NOT double-prefixed by the source map.
 {{- if $img.digest -}}
 {{- printf "%s@%s" $ref $img.digest -}}
 {{- else -}}
-{{- $tag := $img.tag | default $root.Chart.AppVersion -}}
+{{- $tag := $img.tag | default (ternary (index ($cfg.tags | default dict) .component) "" (not $img.repository)) | default $root.Chart.AppVersion -}}
 {{- printf "%s:%s" $ref $tag -}}
 {{- end -}}
 {{- end }}
@@ -464,6 +522,72 @@ Return image pull policy
 */}}
 {{- define "harbor.imagePullPolicy" -}}
 {{- .Values.image.pullPolicy | default "IfNotPresent" -}}
+{{- end }}
+
+{{/*
+True for a goharbor component image: image.source=upstream, a repository
+under goharbor/, or registry-photon (mirrors keep these names).
+Usage: include "harbor.image.goharbor" (dict "root" $ "imageRoot" .Values.core.image)
+*/}}
+{{- define "harbor.image.goharbor" -}}
+{{- $repo := toString (.imageRoot | default dict).repository -}}
+{{- if or (regexMatch "(^|/)goharbor/" $repo) (regexMatch "(^|/)registry-photon$" $repo) (and (not $repo) (eq (.root.Values.image.source | default "8gcr") "upstream")) -}}true{{- end -}}
+{{- end }}
+
+{{/*
+goharbor images start through install_cert.sh, which copies the image CA
+bundle to <dir>/ca-bundle.crt.original once and then rewrites
+/etc/pki/tls/certs/ca-bundle.crt from it, so a read-only root filesystem
+crashes them. Instead of a writable root, the chart puts both paths on an
+emptyDir: an init container running the same image saves the bundle, and the
+container mounts that copy plus a writable, empty certs directory. An emptyDir
+alone does not work, because it would hide the bundle the script copies from.
+
+All helpers take (dict "root" $ "goharbor" <bool> "name" <container>
+"image" <ref> "dir" <install_cert.sh dir> "securityContext" <ctx>
+"resources" <res>) and render nothing unless goharbor is set and the root
+filesystem is read-only.
+*/}}
+{{- define "harbor.goharborCA.enabled" -}}
+{{- if and .goharbor (.securityContext | default dict).readOnlyRootFilesystem -}}true{{- end -}}
+{{- end }}
+
+{{- define "harbor.goharborCA.initContainer" -}}
+{{- if include "harbor.goharborCA.enabled" . -}}
+- name: ca-bundle-{{ .name }}
+  image: {{ .image }}
+  imagePullPolicy: {{ include "harbor.imagePullPolicy" .root }}
+  command:
+    - sh
+    - -c
+    - mkdir -p /goharbor-ca/{{ .name }}/certs && cp /etc/pki/tls/certs/ca-bundle.crt /goharbor-ca/{{ .name }}/ca-bundle.crt.original
+  securityContext:
+    {{- toYaml .securityContext | nindent 4 }}
+  resources:
+    {{- toYaml .resources | nindent 4 }}
+  volumeMounts:
+    - name: goharbor-ca
+      mountPath: /goharbor-ca
+{{- end }}
+{{- end }}
+
+{{- define "harbor.goharborCA.volumeMounts" -}}
+{{- if include "harbor.goharborCA.enabled" . -}}
+- name: goharbor-ca
+  mountPath: /etc/pki/tls/certs
+  subPath: {{ .name }}/certs
+- name: goharbor-ca
+  mountPath: {{ .dir }}/ca-bundle.crt.original
+  subPath: {{ .name }}/ca-bundle.crt.original
+  readOnly: true
+{{- end }}
+{{- end }}
+
+{{- define "harbor.goharborCA.volume" -}}
+{{- if include "harbor.goharborCA.enabled" . -}}
+- name: goharbor-ca
+  emptyDir: {}
+{{- end }}
 {{- end }}
 
 {{/*
@@ -597,6 +721,12 @@ Validate required values
 {{- if and (not (kindIs "invalid" $legacyEgress)) (ne (toString $legacyEgress) "") }}
 {{- fail (printf "network.allowPrivateNetworkAccess (%v) was removed: set network.webhookEgress.policy instead (true: allow_all, false: public_only, unset: block_restricted) and remove network.allowPrivateNetworkAccess." $legacyEgress) }}
 {{- end }}
+{{- if and (include "harbor.registry.goharbor" .) (eq (toString (.Values.registry.controller | default dict).enabled) "false") }}
+{{- fail "registry.controller.enabled=false with a goharbor registry image (image.source=upstream or registry-photon): it has no GC deletion API, so GC would drop database rows and keep the blobs. Remove registry.controller.enabled." }}
+{{- end }}
+{{- if and .Values.core.existingSecret (not .Values.existingSecretSecretKey) }}
+{{- fail (printf "core.existingSecret is set without existingSecretSecretKey, and this chart no longer guesses the encryption key. A release created on this chart used the core secret as the key (/etc/core/key): keep it with existingSecretSecretKey=%s and existingSecretSecretKeyKey=%s. A release migrated from the goharbor chart, or a new release on its database, needs the original 2.x secretKey: put it in a Secret and set existingSecretSecretKey to that Secret. A fresh install: set existingSecretSecretKey to a Secret with a new 16-character key." .Values.core.existingSecret (.Values.core.existingSecretKey | default "secret")) }}
+{{- end }}
 {{- if not .Values.externalURL }}
 {{- fail "externalURL is required. Please set externalURL in your values." }}
 {{- end }}
@@ -610,11 +740,24 @@ Validate required values
 {{- $p := .Values.postgresql.persistence | default dict }}
 {{- $vol := $p.volumeName | default "data" }}
 {{- $sub := $p.subPath | default "" }}
+{{- $inits := list }}
 {{- range .Values.postgresql.initContainers }}
+{{- $inits = append $inits .name }}
 {{- range .volumeMounts }}
 {{- if and (eq .mountPath "/var/lib/postgresql") (or (ne .name $vol) (ne (.subPath | default "") $sub)) }}
 {{- fail "postgresql.initContainers must mount the data volume like the subchart: match postgresql.persistence.volumeName and subPath, or set postgresql.initContainers: []" }}
 {{- end }}
+{{- end }}
+{{- end }}
+{{- $vols := list }}
+{{- range .Values.postgresql.extraVolumes }}{{ $vols = append $vols .name }}{{ end }}
+{{- if has "pgdata-upgrade" $inits }}
+{{- /* The init container renames 18's pg_control, so PostgreSQL 18 would then crash-loop on it. */}}
+{{- if ne (regexFind "^[0-9]+" (toString .Values.postgresql.image.tag)) "19" }}
+{{- fail (printf "postgresql.image.tag %q is not PostgreSQL 19, but the pgdata-upgrade init container upgrades the data to 19: use the chart's tag, or replace postgresql.initContainers to stay on 18 (see docs/postgresql.md)" (toString .Values.postgresql.image.tag)) }}
+{{- end }}
+{{- if not (has "pg-upgrade" $vols) }}
+{{- fail "postgresql.extraVolumes must keep the pg-upgrade volume that the pgdata-upgrade init container runs its script from" }}
 {{- end }}
 {{- end }}
 {{- end }}
@@ -645,6 +788,20 @@ Validate required values
 {{- end }}
 {{- if and .Values.metrics.serviceMonitor.enabled (not .Values.metrics.enabled) }}
 {{- fail "metrics.serviceMonitor.enabled requires metrics.enabled=true. Without metrics enabled, Harbor pods do not expose the /metrics endpoint the ServiceMonitor would scrape." }}
+{{- end }}
+{{- /* --reuse-values from an older chart has no harbor-scanner-trivy.enabled; Helm then deploys the subchart next to built-in Trivy. */}}
+{{- if not (hasKey (index .Values "harbor-scanner-trivy" | default dict) "enabled") }}
+{{- fail "Upgrading with --reuse-values from a chart without harbor-scanner-trivy is not supported: it drops the new chart defaults. Pass your values file (helm upgrade -f values.yaml) or use --reset-then-reuse-values." }}
+{{- end }}
+{{- $sub := index .Values "harbor-scanner-trivy" }}
+{{- if and $sub.enabled (eq (($sub.redis).url | default "") "redis://valkey:6379/5") (not ($sub.redis).existingSecret) (or (not .Values.valkey.enabled) (.Values.valkey.auth).enabled (ne (include "harbor.redis.host" .) "valkey")) }}
+{{- fail "harbor-scanner-trivy cannot inherit this chart's Redis settings: set harbor-scanner-trivy.redis.url (or redis.existingSecret) unless the bundled passwordless Valkey named valkey is used." }}
+{{- end }}
+{{- if and $sub.enabled (or .Values.trivy.config .Values.trivy.secret) }}
+{{- fail "trivy.config and trivy.secret only apply to built-in Trivy and are ignored while harbor-scanner-trivy.enabled=true: move them under harbor-scanner-trivy.*" }}
+{{- end }}
+{{- if and $sub.enabled (($sub.api).tls).enabled }}
+{{- fail "harbor-scanner-trivy.api.tls is not supported yet: Harbor core and jobservice cannot trust the adapter's CA or present a client certificate, so every scan would fail the TLS handshake." }}
 {{- end }}
 {{- /* HPA min/max sanity — fail fast at template time rather than letting K8s reject. */}}
 {{- range $name, $cfg := dict "core" .Values.core "registry" .Values.registry "jobservice" .Values.jobservice "portal" .Values.portal "trivy" .Values.trivy }}

@@ -78,28 +78,101 @@ Container port
 {{- end }}
 
 {{/*
-Return the Registry controller internal URL
+The registryctl sidecar exists for registry images without the GC deletion
+API: vanilla goharbor (image.source=upstream, or a registry-photon repository)
+and Harbor Next releases before 2.17.0. Their jobservice deletes GC blobs through registryctl, and on 404 it
+drops the DB rows and keeps the blobs, so pointing it at such a registry
+would leak storage silently. Harbor Next 2.17.0+ registries serve the
+deletion API themselves. registry.controller.enabled overrides the guess for
+images the tag can't classify (digests, custom tags).
 */}}
-{{- define "harbor.registryctl.url" -}}
-http://{{ include "harbor.fullname" . }}-registry:{{ include "harbor.registryctl.port" . }}
+{{- define "harbor.registryctl.enabled" -}}
+{{- $set := (.Values.registry.controller | default dict).enabled -}}
+{{- if kindIs "bool" $set -}}
+{{- if $set -}}true{{- end -}}
+{{- else if or (include "harbor.registry.goharbor" .) (include "harbor.registry.preGCAPI" .) -}}true
+{{- end -}}
 {{- end }}
 
 {{/*
-Registryctl container port
+True for goharbor registry images: image.source=upstream, or a registry-photon
+repository (the goharbor name) set with the default source. Mirrors keep the
+name, so the repository suffix is the signal.
 */}}
+{{- define "harbor.registry.goharbor" -}}
+{{- $repo := toString (.Values.registry.image | default dict).repository -}}
+{{- if or (regexMatch "(^|/)registry-photon$" $repo) (and (not $repo) (eq (.Values.image.source | default "8gcr") "upstream")) -}}true{{- end -}}
+{{- end }}
+
+{{/*
+True when the 8gcr registry image is a release older than 2.17.0, the first
+with the GC deletion API (pinned tags, or the 2.16 appVersion on main before
+the 2.17 release). Digests and non-release tags are taken as current builds.
+Only major.minor.patch is compared: prereleases of 2.17.0 count as new, and
+sprig can't parse every prerelease a tag may carry (rc.01).
+*/}}
+{{- define "harbor.registry.preGCAPI" -}}
+{{- $img := .Values.registry.image | default dict -}}
+{{- if and (not (include "harbor.registry.goharbor" .)) (not $img.digest) -}}
+{{- $tag := $img.tag | default .Chart.AppVersion | toString -}}
+{{- if regexMatch "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$" $tag -}}
+{{- if semverCompare "<2.17.0" (regexReplaceAll "^v?([0-9]+\\.[0-9]+\\.[0-9]+).*$" $tag "${1}") -}}true{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+registryctl image. Harbor Next sidecars follow the registry tag so a pinned
+registry.image.tag keeps a matching registryctl.
+*/}}
+{{- define "harbor.registryctl.image" -}}
+{{- $img := deepCopy (.Values.registry.controller.image | default dict) -}}
+{{- $reg := .Values.registry.image | default dict -}}
+{{- $upstream := eq (.Values.image.source | default "8gcr") "upstream" -}}
+{{- if and (not $upstream) (include "harbor.registry.goharbor" .) (not $img.repository) -}}
+{{- $_ := set $img "repository" (regexReplaceAll "registry-photon$" $reg.repository "harbor-registryctl") -}}
+{{- if and (not $img.registry) $reg.registry -}}{{- $_ := set $img "registry" $reg.registry -}}{{- end -}}
+{{- end -}}
+{{- if and (not $upstream) (not $img.tag) (not $img.digest) -}}
+{{- $_ := set $img "tag" ($reg.tag | default .Chart.AppVersion) -}}
+{{- end -}}
+{{- include "harbor.image" (dict "imageRoot" $img "component" "registryctl" "root" .) -}}
+{{- end }}
+
 {{- define "harbor.registryctl.port" -}}
 8080
+{{- end }}
+
+{{/* The harbor-scanner-trivy subchart wins when both modes are enabled. TODO(2.17): drop built-in mode. */}}
+{{- define "harbor.trivy.builtin" -}}
+{{ and .Values.trivy.enabled (not (index .Values "harbor-scanner-trivy").enabled) }}
+{{- end }}
+
+{{/*
+REGISTRY_CONTROLLER_URL for core and jobservice
+*/}}
+{{- define "harbor.registryController.url" -}}
+{{- if include "harbor.registryctl.enabled" . -}}
+http://{{ include "harbor.fullname" . }}-registry:{{ include "harbor.registryctl.port" . }}
+{{- else -}}
+{{ include "harbor.registry.url" . }}
+{{- end -}}
 {{- end }}
 
 {{/*
 Return the Trivy adapter URL (if enabled)
 */}}
 {{- define "harbor.trivy.url" -}}
-http://{{ include "harbor.fullname" . }}-trivy:8080
+{{- $sub := index .Values "harbor-scanner-trivy" -}}
+{{- if $sub.enabled -}}
+http://{{ include "harbor.trivy" . }}:{{ ($sub.service).port | default 8080 }}
+{{- else -}}
+http://{{ include "harbor.trivy" . }}:8080
+{{- end -}}
 {{- end }}
 
 {{- define "harbor.trivy.enabled" -}}
-{{ .Values.trivy.enabled }}
+{{ or .Values.trivy.enabled (index .Values "harbor-scanner-trivy").enabled }}
 {{- end }}
 
 {{/*
@@ -124,16 +197,21 @@ Component name helpers (used by noProxy and other cross-component references)
   {{- printf "%s-registry" (include "harbor.fullname" .) -}}
 {{- end -}}
 
-{{- define "harbor.registryCtl" -}}
-  {{- printf "%s-registryctl" (include "harbor.fullname" .) -}}
-{{- end -}}
-
 {{- define "harbor.database" -}}
   {{- printf "%s-database" (include "harbor.fullname" .) -}}
 {{- end -}}
 
+{{/* Subchart mode mirrors harbor-scanner-trivy's fullname helper. */}}
 {{- define "harbor.trivy" -}}
-  {{- printf "%s-trivy" (include "harbor.fullname" .) -}}
+  {{- $sub := index .Values "harbor-scanner-trivy" -}}
+  {{- $name := default "harbor-scanner-trivy" $sub.nameOverride -}}
+  {{- if not $sub.enabled -}}
+    {{- printf "%s-trivy" (include "harbor.fullname" .) -}}
+  {{- else if $sub.fullnameOverride -}}
+    {{- $sub.fullnameOverride | trunc 63 | trimSuffix "-" -}}
+  {{- else -}}
+    {{- ternary .Release.Name (printf "%s-%s" .Release.Name $name) (contains $name .Release.Name) | trunc 63 | trimSuffix "-" -}}
+  {{- end -}}
 {{- end -}}
 
 {{- define "harbor.nginx" -}}

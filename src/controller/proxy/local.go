@@ -36,6 +36,11 @@ import (
 // TrimmedManifestlist - key prefix for trimmed manifest
 const TrimmedManifestlist = "trimmedmanifestlist:"
 
+// trimmedManifestKey is per repository: the trimmed list depends on which children that repository holds.
+func trimmedManifestKey(repo, dig string) string {
+	return TrimmedManifestlist + repo + "@" + dig
+}
+
 // localInterface defines operations related to local repo under proxy mode
 type localInterface interface {
 	// BlobExist check if the blob exist in local repo

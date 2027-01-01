@@ -132,7 +132,9 @@
         "NEW_PWD": "Nouveau mot de passe",
         "CONFIRM_PWD": "Confirmer le mot de passe",
         "SAVE_SUCCESS": "Mot de passe utilisateur modifié avec succès.",
-        "PASS_TIPS": "8-128 caractères avec au moins 1 majuscule, 1 minuscule et 1 chiffre"
+        "PASS_TIPS": "8-128 caractères avec au moins 1 majuscule, 1 minuscule et 1 chiffre",
+        "FORCED_TITLE": "Set a New Admin Password",
+        "FORCED_TIPS": "The admin account still uses the default password. Set a new password to continue."
     },
     "CHANGE_PREF": {
         "TITLE": "Préférences",
@@ -149,7 +151,8 @@
         "LOGOUT": "Se déconnecter"
     },
     "GLOBAL_SEARCH": {
-        "PLACEHOLDER": "Recherche {{param}}..."
+        "PLACEHOLDER": "Recherche {{param}}...",
+        "SHORTCUT": "Press Ctrl+K (Cmd+K on Mac) to search from any page"
     },
     "TOP_NAV": {
         "DATETIME_RENDERING_DEFAULT": "Défaut"
@@ -186,10 +189,14 @@
         "LEGACY_LOGS": "Logs d'audit (ancienne version)",
         "TASKS": "Tâches",
         "HARBOR_API_MANAGEMENT": "Harbor API V2.0",
+        "WHATS_NEW": "What's new",
+        "DOCUMENTATION": "Documentation",
+        "FEEDBACK": "Feedback",
         "DISTRIBUTIONS": {
             "NAME": "Distributions",
             "INSTANCES": "Instances"
-        }
+        },
+        "DOCUMENTATION": "Documentation"
     },
     "USER": {
         "ADD_ACTION": "Nouvel utilisateur",
@@ -264,6 +271,12 @@
         "CONNECTION_LIMIT": "Connexion maximale au registre en amont",
         "PROXY_CACHE_MAX_UPSTREAM_CONN_TIP": "La connexion maximale au registre en amont pour ce projet de cache proxy, si -1, alors il n'y a pas de limite",
         "PROXY_CACHE_MAX_UPSTREAM_CONN_INPUT_TIP": "Veuillez entrer -1 ou un entier supérieur à 0.",
+        "PROXY_CACHE_REFRESH_DURATION": "Cache refresh duration (minutes)",
+        "PROXY_CACHE_REFRESH_DURATION_TOOLTIP": "A cached tag is served without asking the upstream registry for this many minutes (at most 525600, one year). After that Harbor checks the tag upstream and pulls it again only if its digest changed. If the upstream registry is unreachable, the cached copy is served. -1 never re-checks.",
+        "PROXY_CACHE_REFRESH_DURATION_TIP": "Please enter -1 or an integer from 1 to 525600 (one year).",
+        "PROXY_CACHE_MISS_DURATION": "Cache miss duration (minutes)",
+        "PROXY_CACHE_MISS_DURATION_TOOLTIP": "When the upstream registry answers that an image does not exist, Harbor remembers it for this many minutes and does not ask again. During that time the pull gets a 404, or the cached copy when \"Serve stale content locally\" is enabled. -1 keeps the answer for 7 days.",
+        "PROXY_CACHE_MISS_DURATION_TIP": "Please enter -1 or an integer from 5 to 30.",
         "PROXY_CACHE_MAX_UPSTREAM_CONN_PLACEHOLDER": "Veuillez entrer -1 ou un entier supérieur à 0.",
         "PROXY_CACHE_LOCAL_ON_NOT_FOUND": "Servir le contenu obsolète localement",
         "PROXY_CACHE_LOCAL_ON_NOT_FOUND_TOOLTIP": "Activez cette option pour permettre à ce projet de continuer à servir le contenu mis en cache même si l'artefact n'est pas trouvé dans le registre amont. Cela peut entraîner la diffusion de contenu obsolète.",
@@ -348,7 +361,9 @@
         "GROUP_NAME_REQUIRED": "Le nom du groupe est requis",
         "NON_EXISTENT_GROUP": "Ce groupe n'existe pas",
         "GROUP_ALREADY_ADDED": "Ce groupe a déjà été ajouté au projet",
-        "BUILT_IN": "Intégré"
+        "BUILT_IN": "Intégré",
+        "BUILT_IN_ROLES": "Rôles intégrés",
+        "CUSTOM_ROLES": "Rôles personnalisés"
     },
     "ROBOT_ACCOUNT": {
         "NAME": "Nom",
@@ -390,6 +405,7 @@
         "REGISTRY": "Registre",
         "SCAN_ALL": "Scanner tout",
         "SYSTEM_VOLUMES": "Volumes système",
+        "SYSTEM_QUOTA": "Global Storage Quota",
         "GARBAGE_COLLECTION": "Purge",
         "PURGE_AUDIT": "Purger l'audit",
         "JOBSERVICE_MONITOR": "Supervision de Job Service",
@@ -541,6 +557,7 @@
         "MEMBERS": "Membres du projet",
         "ROBOTS": "Robots",
         "ARTIFACTS": "Artefacts",
+        "TAGS": "Tags",
         "PROJECTS": "Projets",
         "CONFIGURATION": "Configuration",
         "REPOSITORIES": "Dépôts",
@@ -849,7 +866,8 @@
         "ADDITIONAL_INFO": "Ajouter des informations additionnelles",
         "REPO_NAME": "Dépôt",
         "MARKDOWN": "La syntaxe Markdown est supportée",
-        "LAST_MODIFIED": "Dernière modification"
+        "LAST_MODIFIED": "Dernière modification",
+        "MORE_PULL_COMMANDS": "More pull commands"
     },
     "SUMMARY": {
         "QUOTAS": "Quotas",
@@ -922,6 +940,7 @@
         "NO_CHANGE": "Enregistrement abandonné, rien n'a changé",
         "FEATURES": "Features",
         "OPTIONAL_FEATURES": "Optional Features",
+        "COMMERCIAL_FEATURES": "Commercial",
         "FEATURE_BETA": "Beta",
         "FEATURE_BETA_WARNING": "Beta feature: behavior and stored data formats may still change between releases.",
         "FEATURE_LOCKED_BY": "Set by {{source}}",
@@ -1110,6 +1129,8 @@
             "OTHER_STATUS": "Non analysé",
             "QUEUED": "En fil d'attente",
             "ERROR": "Voir le log",
+            "SCAN_FAILED": "The scan failed. No result is available.",
+            "SCAN_STOPPED": "The scan was stopped. No result is available.",
             "SCANNING": "En cours d'analyse",
             "STOPPED": "Analyse arrêtée"
         },
@@ -1155,7 +1176,8 @@
         "REPORTED_BY": "Rapporté par {{scanner}}",
         "NO_SCANNER": "Aucun scanneur",
         "TRIGGER_STOP_SUCCESS": "Déclenchement avec succès de l'arrêt d'analyse",
-        "STOP_NOW": "Arrêter le scan de vulnérabilités"
+        "STOP_NOW": "Arrêter le scan de vulnérabilités",
+        "NOT_SCANNED_HELP": "No scan report exists for this artifact yet. Not scanned does not mean it has no vulnerabilities: scan it to find out."
     },
     "PUSH_IMAGE": {
         "TITLE": "Commande de push",
@@ -1203,6 +1225,9 @@
         "NO_FILES": "Aucun fichier fourni pour ce modèle.",
         "MODEL_NO_README": "Aucun fichier README n'est fourni pour ce modèle.",
         "FILE_TOO_LARGE": "Le fichier est trop volumineux pour être traité.",
+        "DOCKERFILE": "Dockerfile",
+        "NO_DOCKERFILE_EXPLANATION": "Aucun Dockerfile trouvé dans l'image. Le contenu du Dockerfile provenant des étiquettes de l'image n'est pas disponible.",
+        "NO_DOCKERFILE_SUGGESTION": "Voir le",
         "ITEMS": "entrées",
         "SHOW_KV": "Paires Clé/Valeur",
         "SHOW_YAML": "Fichier YAML"
@@ -1277,7 +1302,19 @@
         "INVALID_INPUT": "Saisie non valide",
         "PLACEHOLDER": "Nous n'avons trouvé aucun quota de projet !",
         "FILTER_PLACEHOLDER": "Chercher par nom (correspondance exacte)",
-        "QUOTA_USED": "Quota utilisé"
+        "QUOTA_USED": "Quota utilisé",
+        "SYSTEM_QUOTA": "Global storage quota",
+        "SYSTEM_QUOTA_NOT_SET": "not set",
+        "EDIT_SYSTEM_QUOTA": "Edit Global Storage Quota",
+        "SET_SYSTEM_QUOTA": "Set the storage quota for the whole instance. Enter -1 to remove it.",
+        "SYSTEM_QUOTA_LIMIT": "Global quota limit",
+        "SYSTEM_QUOTA_ENFORCE": "Enforce on registry writes",
+        "SYSTEM_QUOTA_ENFORCE_TIP": "When enabled, pushes are denied once usage reaches the limit. Deletions and garbage collection stay allowed.",
+        "SYSTEM_QUOTA_ENFORCED": "enforced",
+        "SYSTEM_QUOTA_ALLOCATED": "Allocated to projects",
+        "SYSTEM_QUOTA_UNLIMITED_PROJECTS": "{{count}} projects without limit",
+        "SYSTEM_QUOTA_MEASURED": "measured on the storage volume",
+        "SYSTEM_QUOTA_ACCOUNTED": "accounted from Harbor's blob table"
     },
     "WEEKLY": {
         "MONDAY": "Lundi",
@@ -1363,7 +1400,6 @@
         "MSG_SCHEDULE_RESET": "La planification de la purge a été réinitialisée",
         "PARAMETERS": "Paramètres",
         "DELETE_UNTAGGED": "Supprimer les artefacts non tagués",
-        "DELETE_TAG": "Autoriser la purge à supprimer les fichiers de tags du stockage backend",
         "EXPLAIN": "Purger est une opération gourmande en puissance de calcul qui peut impacter les performances  du registre",
         "EXPLAIN_TIME_WINDOW": "Les artefacts téléversés dans les dernières 2 heures (fenêtre de temps par défaut) sont exclues de la purge",
         "DRY_RUN_SUCCESS": "Exécution à blanc déclenchée avec succès",
@@ -1442,6 +1478,11 @@
         "MATCHES_TAGS": "Correspondant aux tags",
         "MATCHES_EXCEPT_TAGS": "Correspondant sauf aux tags",
         "TAG_SEPARATOR": "Entrez de multiples tags, tag*, or **, séparés par des virgules. Optionnellement, inclusion de tous les artefacts non tagués en actionnant le sélecteur 'inclure' ou 'exclure' en cochant la case ci-dessus.",
+        "PATTERN_ENGINE": "Pattern engine",
+        "ENGINE_DOUBLESTAR": "Doublestar",
+        "ENGINE_REGEX": "RegEx",
+        "REGEX_REP_SEPARATOR": "Enter a regular expression that matches the full repository name, for example library/.*",
+        "REGEX_TAG_SEPARATOR": "Enter a regular expression that matches the full tag, for example v\\d+\\.\\d+\\.\\d+. Optionally include all untagged artifacts by checking the box above.",
         "LABELS": "Labels",
         "MATCHES_LABELS": "Labels correspondants",
         "MATCHES_EXCEPT_LABELS": "Labels correspondants sauf",
@@ -1508,6 +1549,8 @@
         "REP_SEPARATOR": "Entrez de multiples repos,repo*,or **, séparés par des virgules",
         "TAGS": "Tags",
         "TAG_SEPARATOR": "Entrez de multiples tags, tag*, or **.",
+        "REGEX_REP_SEPARATOR": "Enter a regular expression that matches the full repository name, for example library/.*",
+        "REGEX_TAG_SEPARATOR": "Enter a regular expression that matches the full tag, for example v\\d+\\.\\d+\\.\\d+",
         "EDIT_TITLE": "Éditer la règle d'immutabilité de tags",
         "EXC": " excluant ",
         "MAT": " correspondant à ",
@@ -1602,8 +1645,7 @@
         "SCANNED_BY": "Scanné par :",
         "IMAGE_SCANNERS": "Scanneurs d'images",
         "ALL_SCANNERS": "Tous les scanneurs",
-        "HELP_INFO_1": "Le scanneur par défaut a été installé. Pour installer d'autres scanneurs,",
-        "HELP_INFO_2": "référez-vous à la documentation.",
+        "DEFAULT_SCANNER_INSTALLED": "Le scanneur par défaut a été installé.",
         "NO_DEFAULT_SCANNER": "Pas de scanneur par défaut"
     },
     "DISTRIBUTION": {
@@ -2150,5 +2192,10 @@
         "PUSH_PERMISSION_TOOLTIP": "La permission push nécessite également la permission pull.",
         "NOT_FOUND": "Nous n'avons trouvé aucun rôle!",
         "SEARCH_BY_NAME": "Chercher par nom"
+    },
+    "WHATS_NEW": {
+        "TITLE": "What's new in Harbor",
+        "EMPTY": "No summary for this version yet.",
+        "FULL_NOTES": "Full release notes on GitHub"
     }
 }

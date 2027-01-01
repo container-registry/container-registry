@@ -1,20 +1,12 @@
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: "{{ template "harbor.jobservice" . }}-env"
-  labels:
-    {{- include "harbor.componentLabels" (dict "root" . "component" "jobservice") | nindent 4 }}
-  {{- with (include "harbor.annotations" (dict "root" . "local" nil)) }}
-  annotations:
-    {{- . | nindent 4 }}
-  {{- end }}
-data:
+{{- /* Chart defaults for jobservice env, indented as the trace helpers emit
+      them. Keys set in global.env or jobservice.env override them. */}}
+{{- define "harbor.jobservice.chartEnv" }}
   # Jobservice configuration
   CORE_URL: {{ include "harbor.core.url" . | quote }}
   TOKEN_SERVICE_URL: {{ include "harbor.token.service.url" . | quote }}
   REGISTRY_CREDENTIAL_USERNAME: "{{ .Values.registry.credentials.username }}"
   REGISTRY_URL: {{ include "harbor.registry.url" . | quote }}
-  REGISTRY_CONTROLLER_URL: {{ include "harbor.registryctl.url" . | quote }}
+  REGISTRY_CONTROLLER_URL: {{ include "harbor.registryController.url" . | quote }}
 
   # Redis configuration. The _REDIS_URL_* values live as explicit env on
   # the Deployment, NOT here: they embed $(REDIS_PASSWORD) when Redis
@@ -38,7 +30,17 @@ data:
   METRIC_SUBSYSTEM: jobservice
   {{- end }}
   {{- template "harbor.trace.envs.jobservice" . }}
-  # Supplementary env vars via toEnvVars
-  {{- if .Values.jobservice.env }}
-  {{- include "harbor.toEnvVars" (dict "values" .Values.jobservice.env "prefix" "" "isSecret" false) | nindent 2 }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: "{{ template "harbor.jobservice" . }}-env"
+  labels:
+    {{- include "harbor.componentLabels" (dict "root" . "component" "jobservice") | nindent 4 }}
+  {{- with (include "harbor.annotations" (dict "root" . "local" nil)) }}
+  annotations:
+    {{- . | nindent 4 }}
   {{- end }}
+data:
+  {{- $jobserviceEnv := include "harbor.toEnvVars" (dict "values" (.Values.jobservice.env | default dict) "prefix" "" "isSecret" false) }}
+  {{- include "harbor.mergedEnv" (list (include "harbor.jobservice.chartEnv" .) (include "harbor.globalEnv" .) $jobserviceEnv) | trim | nindent 2 }}

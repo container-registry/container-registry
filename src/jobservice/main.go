@@ -38,6 +38,7 @@ import (
 	_ "github.com/goharbor/harbor/src/pkg/accessory/model/cosign"
 	_ "github.com/goharbor/harbor/src/pkg/accessory/model/notation"
 	_ "github.com/goharbor/harbor/src/pkg/accessory/model/nydus"
+	_ "github.com/goharbor/harbor/src/pkg/accessory/model/sbom"
 	_ "github.com/goharbor/harbor/src/pkg/accessory/model/subject"
 	_ "github.com/goharbor/harbor/src/pkg/config/inmemory"
 	_ "github.com/goharbor/harbor/src/pkg/config/rest"
@@ -46,12 +47,17 @@ import (
 )
 
 func main() {
+	lib.SetMemoryLimitFromCgroup()
 	// Start pprof server
 	lib.StartPprof()
 
 	cfgLib.DefaultCfgManager = common.RestCfgManager
+	mgr := cfgLib.DefaultMgr()
+	if mgr == nil {
+		panic("failed to initialize config manager - check CORE_URL and JOBSERVICE_SECRET env vars")
+	}
 	if err := retry.Retry(func() error {
-		return cfgLib.DefaultMgr().Load(context.Background())
+		return mgr.Load(context.Background())
 	},
 		retry.InitialInterval(500*time.Millisecond),
 		retry.MaxInterval(10*time.Second),
