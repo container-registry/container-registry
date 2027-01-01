@@ -60,6 +60,12 @@ func (tg *TelegramHandler) IsStateful() bool {
 }
 
 func (tg *TelegramHandler) process(ctx context.Context, event *model.HookEvent) error {
+	if event.Payload == nil {
+		return fmt.Errorf("invalid telegram event: nil payload")
+	}
+	if event.Target == nil {
+		return fmt.Errorf("invalid telegram event: nil target")
+	}
 	j := &models.JobData{
 		Metadata: &models.JobMetadata{
 			JobKind: job.KindGeneric,
