@@ -58,7 +58,9 @@
       "package-name": "harbor",
       "component": "chart",
       "include-component-in-tag": true,
-      "changelog-path": "CHANGELOG.md"
+      "changelog-path": "CHANGELOG.md",
+      "release-as": "2.3.0"
     }
-  }
+  },
+  "last-release-sha": "2862ead965368458e1192268828f524262cf8122"
 }
