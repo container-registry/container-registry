@@ -866,6 +866,8 @@
         "REPO_NAME": "Dépôt",
         "MARKDOWN": "La syntaxe Markdown est supportée",
         "LAST_MODIFIED": "Dernière modification",
+        "LATEST": "Latest",
+        "PUSHED": "Pushed",
         "OVERVIEW_VERSION": "Version",
         "OVERVIEW_LICENSES": "Licenses",
         "OVERVIEW_VENDOR": "Vendor",
@@ -1168,7 +1170,8 @@
             "HIGH": "Haut",
             "MEDIUM": "Moyen",
             "LOW": "Bas",
-            "NONE": "Aucune"
+            "NONE": "Aucune",
+            "UNKNOWN": "Unknown"
         },
         "SINGULAR": "vulnérabilité",
         "OVERALL_SEVERITY": "Sévérité de la vulnérabilité :",
