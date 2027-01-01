@@ -166,6 +166,17 @@ func (s *ControllerTestSuite) TestAccountedIsCachedAndSingleFlight() {
 	s.blobCtl.AssertNumberOfCalls(s.T(), "CalculateTotalSize", 1)
 }
 
+func (s *ControllerTestSuite) TestQuotaNotFoundIsCached() {
+	s.withMemoryCache()
+	s.mgr.On("Get", mock.Anything).Return(nil, liberrors.NotFoundError(nil)).Once()
+
+	_, err := s.ctl.quota(s.ctx)
+	s.Require().True(liberrors.IsNotFoundErr(err))
+	_, err = s.ctl.quota(s.ctx)
+	s.Require().True(liberrors.IsNotFoundErr(err))
+	s.mgr.AssertNumberOfCalls(s.T(), "Get", 1)
+}
+
 func (s *ControllerTestSuite) TestUpdateValidation() {
 	s.Error(s.ctl.Update(s.ctx, -1, false))
 	s.Error(s.ctl.Update(s.ctx, 0, false))

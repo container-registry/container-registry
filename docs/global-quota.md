@@ -60,14 +60,14 @@ Response:
 
 With `enforce: true`, Harbor denies registry writes once usage plus the request body would exceed the limit:
 
-- Denied: manifest push, starting a blob upload, uploading blob chunks, completing a blob upload, and copying artifacts through the API. The response is `403` with the message `global storage quota exceeded: used X of Y`.
+- Denied: manifest push, starting a blob upload, uploading blob chunks, completing a blob upload, and copying artifacts through the API. The response is `403` with the message `global storage quota exceeded`.
 - Never denied: deleting manifests, artifacts, repositories or projects, garbage collection, and every administration API. Users can always free space.
 
 The check is a read of cached state, so it adds no database lock to the push path. It is best-effort by design:
 
 - Usage is cached for five minutes (`accounted`) or for the measurement interval (`measured`). Concurrent pushes inside that window can overshoot the limit by their combined size.
 - If the usage query fails, the write is allowed and a warning is logged.
-- Blob upload requests (PATCH and PUT on `/blobs/uploads/`) add their `Content-Length` to the check; starting an upload, pushing a manifest and copying an artifact are checked against usage alone.
+- Blob upload requests (PATCH and PUT on `/blobs/uploads/`, and a monolithic POST with a digest) add their `Content-Length` to the check; pushing a manifest and copying an artifact are checked against usage alone.
 - A chunked blob upload without `Content-Length`, and the chunks of one upload taken together, are only checked against usage alone. One upload can therefore finish past the limit; the next write is denied once the usage cache has caught up.
 
 Enforcement is off by default.

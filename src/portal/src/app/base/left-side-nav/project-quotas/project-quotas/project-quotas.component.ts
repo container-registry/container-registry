@@ -297,6 +297,7 @@ export class ProjectQuotasComponent implements OnChanges {
             res => {
                 this.editQuotaDialog.openEditQuota = false;
                 this.getQuotaList(this.currentState);
+                this.getSystemQuota();
                 this.errorHandler.info('QUOTA.SAVE_SUCCESS');
             },
             error => {
@@ -395,6 +396,7 @@ export class ProjectQuotasComponent implements OnChanges {
         this.currentPage = 1;
         this.selectedRow = [];
         this.getQuotaList(this.currentState);
+        this.getSystemQuota();
     }
     doSearch(name: string) {
         if (name) {

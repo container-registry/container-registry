@@ -234,8 +234,8 @@ func (c *controller) CheckCapacity(ctx context.Context, extra int64) error {
 	// Once usage reaches the limit every write is denied; the subtraction form
 	// cannot overflow for a large declared body size.
 	if u.used >= quota.Hard || extra > quota.Hard-u.used {
-		return errors.DeniedError(nil).WithMessagef("global storage quota exceeded: used %s of %s",
-			types.ResourceStorage.FormatValue(u.used), types.ResourceStorage.FormatValue(quota.Hard))
+		log.G(ctx).Warningf("global storage quota exceeded: used %d of %d", u.used, quota.Hard)
+		return errors.DeniedError(nil).WithMessage("global storage quota exceeded")
 	}
 	return nil
 }
@@ -250,6 +250,9 @@ func (c *controller) quota(ctx context.Context) (*model.SystemQuota, error) {
 	quota := &model.SystemQuota{}
 	err := cache.FetchOrSave(ctx, ca, quotaCacheKey, quota, func() (any, error) {
 		q, err := c.mgr.Get(ctx)
+		if errors.IsNotFoundErr(err) {
+			return &model.SystemQuota{}, nil
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -257,6 +260,9 @@ func (c *controller) quota(ctx context.Context) (*model.SystemQuota, error) {
 	}, quotaCacheTTL)
 	if err != nil {
 		return nil, err
+	}
+	if quota.ID == 0 {
+		return nil, errors.NotFoundError(nil).WithMessage("global storage quota is not set")
 	}
 	return quota, nil
 }

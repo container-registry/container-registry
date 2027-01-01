@@ -32,11 +32,11 @@ var ctl = func() systemquota.Controller { return systemquota.Ctl }
 
 // Gate denies the request when the global storage quota is enforced and the
 // current usage plus the request body would exceed the limit. Only blob upload
-// bodies (PATCH/PUT on /blobs/uploads/) count as new storage; a manifest body
-// is metadata and is checked against usage alone. A chunked upload without
-// Content-Length is checked against usage alone as well: the overshoot is
-// bounded by the usage cache interval, which is the accepted best-effort
-// semantics of #839.
+// bodies (PATCH/PUT on /blobs/uploads/, and a monolithic POST with a digest)
+// count as new storage; a manifest body is metadata and is checked against
+// usage alone. A chunked upload without Content-Length is checked against usage
+// alone as well: the overshoot is bounded by the usage cache interval, which is
+// the accepted best-effort semantics of #839.
 func Gate(skippers ...middleware.Skipper) func(http.Handler) http.Handler {
 	return middleware.New(func(w http.ResponseWriter, r *http.Request, next http.Handler) {
 		var extra int64
@@ -52,8 +52,13 @@ func Gate(skippers ...middleware.Skipper) func(http.Handler) http.Handler {
 }
 
 func isBlobUpload(r *http.Request) bool {
-	if r.Method != http.MethodPatch && r.Method != http.MethodPut {
-		return false
+	path := strings.TrimSuffix(r.URL.Path, "/")
+	switch r.Method {
+	case http.MethodPatch, http.MethodPut:
+		idx := strings.LastIndex(path, "/blobs/uploads/")
+		return idx >= 0 && !strings.Contains(path[idx+len("/blobs/uploads/"):], "/")
+	case http.MethodPost:
+		return strings.HasSuffix(path, "/blobs/uploads") && r.URL.Query().Get("digest") != ""
 	}
-	return strings.Contains(r.URL.Path, "/blobs/uploads/")
+	return false
 }
