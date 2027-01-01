@@ -1,5 +1,20 @@
 # Changelog
 
+## [2.1.4](https://github.com/container-registry/container-registry/compare/chart-v2.1.3...chart-v2.1.4) (2027-01-01)
+
+
+### Bug Fixes
+
+* **chart:** Keep The Registry htpasswd Line On Helm Upgrade (backport [#1913](https://github.com/container-registry/container-registry/issues/1913)) ([#1928](https://github.com/container-registry/container-registry/issues/1928)) ([e71cd81](https://github.com/container-registry/container-registry/commit/e71cd8107d2c6825b6a4a7ac5a336358073d076d))
+
+
+### Harbor Releases
+
+* **chart:** Restore Comment Spacing In Chart.yaml ([#1814](https://github.com/container-registry/container-registry/issues/1814)) ([08df32e](https://github.com/container-registry/container-registry/commit/08df32ed29af4f4b4ff3dd5b7128483596b2dfa0))
+* release 2.15.17 ([#1760](https://github.com/container-registry/container-registry/issues/1760)) ([0a2ce76](https://github.com/container-registry/container-registry/commit/0a2ce76591625e8e749c854a1e0b552e373044a5))
+* release harbor chart 2.1.4 ([#1922](https://github.com/container-registry/container-registry/issues/1922)) ([42fa89f](https://github.com/container-registry/container-registry/commit/42fa89fb666e0944170ae54316171136a948f6df))
+* Reset Release Metadata After Deleted 2.15.17 Release ([90f29dc](https://github.com/container-registry/container-registry/commit/90f29dc6109358451d217eb3fa499c02b5fb24d8))
+
 ## [2.1.3](https://github.com/container-registry/container-registry/compare/chart-v2.1.2...chart-v2.1.3) (2026-12-04)
 
 
