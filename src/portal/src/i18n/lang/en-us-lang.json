@@ -132,7 +132,9 @@
         "NEW_PWD": "New Password",
         "CONFIRM_PWD": "Confirm Password",
         "SAVE_SUCCESS": "User password changed successfully.",
-        "PASS_TIPS": "8-128 characters long with at least 1 uppercase, 1 lowercase and 1 number"
+        "PASS_TIPS": "8-128 characters long with at least 1 uppercase, 1 lowercase and 1 number",
+        "FORCED_TITLE": "Set a New Admin Password",
+        "FORCED_TIPS": "The admin account still uses the default password. Set a new password to continue."
     },
     "CHANGE_PREF": {
         "TITLE": "Preferences",
@@ -186,6 +188,9 @@
         "LEGACY_LOGS": "Audit Logs (Legacy)",
         "TASKS": "Tasks",
         "HARBOR_API_MANAGEMENT": "Harbor API V2.0",
+        "WHATS_NEW": "What's new",
+        "DOCUMENTATION": "Documentation",
+        "FEEDBACK": "Feedback",
         "DISTRIBUTIONS": {
             "NAME": "Distributions",
             "INSTANCES": "Instances"
@@ -263,6 +268,12 @@
         "CONNECTION_LIMIT": "Max connection to upstream registry",
         "PROXY_CACHE_MAX_UPSTREAM_CONN_TIP": "The max connection to the upstream registry for this proxy cache project, if -1, then there is no limit",
         "PROXY_CACHE_MAX_UPSTREAM_CONN_INPUT_TIP": "Please enter -1 or an integer greater than 0. ",
+        "PROXY_CACHE_REFRESH_DURATION": "Cache refresh duration (minutes)",
+        "PROXY_CACHE_REFRESH_DURATION_TOOLTIP": "A cached tag is served without asking the upstream registry for this many minutes (at most 525600, one year). After that Harbor checks the tag upstream and pulls it again only if its digest changed. If the upstream registry is unreachable, the cached copy is served. -1 never re-checks.",
+        "PROXY_CACHE_REFRESH_DURATION_TIP": "Please enter -1 or an integer from 1 to 525600 (one year).",
+        "PROXY_CACHE_MISS_DURATION": "Cache miss duration (minutes)",
+        "PROXY_CACHE_MISS_DURATION_TOOLTIP": "When the upstream registry answers that an image does not exist, Harbor remembers it for this many minutes and does not ask again. During that time the pull gets a 404, or the cached copy when \"Serve stale content locally\" is enabled. -1 keeps the answer for 7 days.",
+        "PROXY_CACHE_MISS_DURATION_TIP": "Please enter -1 or an integer from 5 to 30.",
         "PROXY_CACHE_MAX_UPSTREAM_CONN_PLACEHOLDER": "Please enter -1 or an integer greater than 0.",
         "PROXY_CACHE_LOCAL_ON_NOT_FOUND": "Serve stale content locally",
         "PROXY_CACHE_LOCAL_ON_NOT_FOUND_TOOLTIP": "Enable this to allow this project to keep serving cached content even if the artifact is not found in the upstream registry. This can lead to stale content being served.",
@@ -539,6 +550,7 @@
         "MEMBERS": "Project Members",
         "ROBOTS": "Robots",
         "ARTIFACTS": "Artifacts",
+        "TAGS": "Tags",
         "PROJECTS": "Projects",
         "CONFIGURATION": "Configuration",
         "REPOSITORIES": "Repositories",
@@ -920,6 +932,7 @@
         "NO_CHANGE": "Save aborted because nothing changed",
         "FEATURES": "Features",
         "OPTIONAL_FEATURES": "Optional Features",
+        "COMMERCIAL_FEATURES": "Commercial",
         "FEATURE_BETA": "Beta",
         "FEATURE_BETA_WARNING": "Beta feature: behavior and stored data formats may still change between releases.",
         "FEATURE_LOCKED_BY": "Set by {{source}}",
@@ -1108,6 +1121,8 @@
             "OTHER_STATUS": "Not Scanned",
             "QUEUED": "Queued",
             "ERROR": "View Log",
+            "SCAN_FAILED": "The scan failed. No result is available.",
+            "SCAN_STOPPED": "The scan was stopped. No result is available.",
             "SCANNING": "Scanning",
             "STOPPED": "Scan stopped"
         },
@@ -2148,5 +2163,10 @@
         "PUSH_PERMISSION_TOOLTIP": "The push permission also requires the pull permission.",
         "NOT_FOUND": "We couldn't find any roles!",
         "SEARCH_BY_NAME": "Search by name"
+    },
+    "WHATS_NEW": {
+        "TITLE": "What's new in Harbor",
+        "EMPTY": "No summary for this version yet.",
+        "FULL_NOTES": "Full release notes on GitHub"
     }
 }

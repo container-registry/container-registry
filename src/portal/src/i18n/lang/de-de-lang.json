@@ -132,7 +132,9 @@
         "NEW_PWD": "Neues Password",
         "CONFIRM_PWD": "Passwort bestätigen",
         "SAVE_SUCCESS": "Nutzerpasswort erfolgreich geändert.",
-        "PASS_TIPS": "8-128 Zeichen mit einem Groß-, einem Kleinbuchstaben und einer Ziffer"
+        "PASS_TIPS": "8-128 Zeichen mit einem Groß-, einem Kleinbuchstaben und einer Ziffer",
+        "FORCED_TITLE": "Set a New Admin Password",
+        "FORCED_TIPS": "The admin account still uses the default password. Set a new password to continue."
     },
     "CHANGE_PREF": {
         "TITLE": "Preferences",
@@ -186,6 +188,9 @@
         "LEGACY_LOGS": "Audit Logs (Legacy)",
         "TASKS": "Aufgaben",
         "HARBOR_API_MANAGEMENT": "Harbor API V2.0",
+        "WHATS_NEW": "What's new",
+        "DOCUMENTATION": "Documentation",
+        "FEEDBACK": "Feedback",
         "DISTRIBUTIONS": {
             "NAME": "P2P-Verteilung",
             "INSTANCES": "Instanzen"
@@ -263,6 +268,12 @@
         "CONNECTION_LIMIT": "Max. Verbindungen zur Upstream-Registry",
         "PROXY_CACHE_MAX_UPSTREAM_CONN_TIP": "Die maximale Anzahl der Verbindungen zur Upstream-Registry für dieses Proxy-Cache-Projekt. -1 bedeutet keine Begrenzung",
         "PROXY_CACHE_MAX_UPSTREAM_CONN_INPUT_TIP": "Bitte geben Sie -1 oder eine Ganzzahl größer als 0 ein.",
+        "PROXY_CACHE_REFRESH_DURATION": "Cache-Aktualisierungsdauer (Minuten)",
+        "PROXY_CACHE_REFRESH_DURATION_TOOLTIP": "Ein zwischengespeichertes Tag wird für diese Anzahl von Minuten (höchstens 525600, ein Jahr) bereitgestellt, ohne die Upstream-Registry abzufragen. Danach prüft Harbor das Tag in der Upstream-Registry und ruft es nur erneut ab, wenn sich sein Digest geändert hat. Wenn die Upstream-Registry nicht erreichbar ist, wird die zwischengespeicherte Kopie bereitgestellt. -1 bedeutet, dass nie erneut geprüft wird.",
+        "PROXY_CACHE_REFRESH_DURATION_TIP": "Bitte geben Sie -1 oder eine Ganzzahl von 1 bis 525600 (ein Jahr) ein.",
+        "PROXY_CACHE_MISS_DURATION": "Cache-Dauer für nicht gefundene Inhalte (Minuten)",
+        "PROXY_CACHE_MISS_DURATION_TOOLTIP": "Wenn die Upstream-Registry antwortet, dass ein Image nicht existiert, merkt sich Harbor dies für diese Anzahl von Minuten und fragt nicht erneut ab. In dieser Zeit erhält der Pull eine 404, oder die zwischengespeicherte Kopie, wenn \"Veraltete Inhalte lokal bereitstellen\" aktiviert ist. -1 behält die Antwort 7 Tage lang.",
+        "PROXY_CACHE_MISS_DURATION_TIP": "Bitte geben Sie -1 oder eine Ganzzahl von 5 bis 30 ein.",
         "PROXY_CACHE_MAX_UPSTREAM_CONN_PLACEHOLDER": "Bitte geben Sie -1 oder eine Ganzzahl größer als 0 ein.",
         "PROXY_CACHE_LOCAL_ON_NOT_FOUND": "Veraltete Inhalte lokal bereitstellen",
         "PROXY_CACHE_LOCAL_ON_NOT_FOUND_TOOLTIP": "Aktivieren Sie diese Option, damit dieses Projekt weiterhin zwischengespeicherte Inhalte bereitstellt, auch wenn das Artefakt im Upstream-Registry nicht gefunden wird. Dies kann dazu führen, dass veraltete Inhalte bereitgestellt werden.",
@@ -539,6 +550,7 @@
         "MEMBERS": "Projektmitglieder",
         "ROBOTS": "Roboter",
         "ARTIFACTS": "Artifacts",
+        "TAGS": "Tags",
         "PROJECTS": "Projekte",
         "CONFIGURATION": "Configuration",
         "REPOSITORIES": "Repositories",
@@ -920,6 +932,7 @@
         "NO_CHANGE": "Speichern abgebrochen, da nichts verändert wurde",
         "FEATURES": "Features",
         "OPTIONAL_FEATURES": "Optional Features",
+        "COMMERCIAL_FEATURES": "Commercial",
         "FEATURE_BETA": "Beta",
         "FEATURE_BETA_WARNING": "Beta feature: behavior and stored data formats may still change between releases.",
         "FEATURE_LOCKED_BY": "Set by {{source}}",
@@ -1108,6 +1121,8 @@
             "OTHER_STATUS": "Nicht gescannt",
             "QUEUED": "In Warteschlange",
             "ERROR": "Log anzeigen",
+            "SCAN_FAILED": "The scan failed. No result is available.",
+            "SCAN_STOPPED": "The scan was stopped. No result is available.",
             "SCANNING": "Scan wird ausgeführt",
             "STOPPED": "Scan angehalten"
         },
@@ -2148,5 +2163,10 @@
         "PUSH_PERMISSION_TOOLTIP": "Die Push-Berechtigung setzt die Pull-Berechtigung voraus.",
         "NOT_FOUND": "Es konnten keine Rollen gefunden werden!",
         "SEARCH_BY_NAME": "Rolle mittels Namen suchen"
+    },
+    "WHATS_NEW": {
+        "TITLE": "What's new in Harbor",
+        "EMPTY": "No summary for this version yet.",
+        "FULL_NOTES": "Full release notes on GitHub"
     }
 }

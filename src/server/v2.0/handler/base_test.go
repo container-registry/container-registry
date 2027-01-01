@@ -122,6 +122,18 @@ func (b *baseHandlerTestSuite) TestLinks() {
 	b.Equal("http://localhost/api/library%252Fhello-world/artifacts?page=3&page_size=1&q=a=~b", links[1].URL)
 }
 
+func (b *baseHandlerTestSuite) TestLinksKeepAPlusInTheQuery() {
+	u, err := url.Parse("http://localhost/api/artifacts?page=2&page_size=1&q=tags%3D~1.0.0%2Bbuild")
+	b.Require().Nil(err)
+	links := b.base.Links(nil, u, 3, 2, 1)
+	b.Require().Len(links, 2)
+	for _, link := range links {
+		followed, err := url.Parse(link.URL)
+		b.Require().Nil(err)
+		b.Equal("tags=~1.0.0+build", followed.Query().Get("q"), link.Rel)
+	}
+}
+
 func TestBaseHandler(t *testing.T) {
 	suite.Run(t, &baseHandlerTestSuite{})
 }

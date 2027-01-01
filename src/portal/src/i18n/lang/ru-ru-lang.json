@@ -132,7 +132,9 @@
     "NEW_PWD": "Новый пароль",
     "CONFIRM_PWD": "Подтвердите пароль",
     "SAVE_SUCCESS": "Пароль пользователя успешно изменен.",
-    "PASS_TIPS": "Длина от 8 до 128 символов с 1 заглавной, 1 строчной буквы и 1 цифрой"
+    "PASS_TIPS": "Длина от 8 до 128 символов с 1 заглавной, 1 строчной буквы и 1 цифрой",
+        "FORCED_TITLE": "Set a New Admin Password",
+        "FORCED_TIPS": "The admin account still uses the default password. Set a new password to continue."
   },
   "CHANGE_PREF": {
     "TITLE": "Настройки",
@@ -666,6 +668,7 @@
         "MEMBERS": "Участники проекта",
         "ROBOTS": "Роботы",
         "ARTIFACTS": "Артефакты",
+        "TAGS": "Tags",
         "PROJECTS": "Проекты",
         "CONFIGURATION": "Конфигурация",
         "REPOSITORIES": "Репозитории",
@@ -1440,6 +1443,9 @@
     "LEGACY_LOGS": "Журнал аудита (Старый)",
     "TASKS": "Задачи",
     "HARBOR_API_MANAGEMENT": "Harbor API V2.0",
+    "WHATS_NEW": "What's new",
+    "DOCUMENTATION": "Documentation",
+    "FEEDBACK": "Feedback",
     "DISTRIBUTIONS": {
       "NAME": "Распределения",
       "INSTANCES": "Экземпляры"
@@ -1524,6 +1530,12 @@
     "PROXY_REFERRER_API_TIP": "Установите этот флаг, чтобы включить прокси для запроса OCI 1.1 ссылающиеся API к первичному реестру.",
     "PROXY_REFERRER_API_LABEL": "Включить прокси для ссылающиеся API",
     "REPOSITORY_FILTER": "Фильтр репозитория",
+    "PROXY_CACHE_REFRESH_DURATION": "Cache refresh duration (minutes)",
+    "PROXY_CACHE_REFRESH_DURATION_TOOLTIP": "A cached tag is served without asking the upstream registry for this many minutes (at most 525600, one year). After that Harbor checks the tag upstream and pulls it again only if its digest changed. If the upstream registry is unreachable, the cached copy is served. -1 never re-checks.",
+    "PROXY_CACHE_REFRESH_DURATION_TIP": "Please enter -1 or an integer from 1 to 525600 (one year).",
+    "PROXY_CACHE_MISS_DURATION": "Cache miss duration (minutes)",
+    "PROXY_CACHE_MISS_DURATION_TOOLTIP": "When the upstream registry answers that an image does not exist, Harbor remembers it for this many minutes and does not ask again. During that time the pull gets a 404, or the cached copy when \"Serve stale content locally\" is enabled. -1 keeps the answer for 7 days.",
+    "PROXY_CACHE_MISS_DURATION_TIP": "Please enter -1 or an integer from 5 to 30.",
     "REPOSITORY_FILTER_TOOLTIP": "Необязательный фильтр для ограничения кэшируемых репозиториев из вышестоящего реестра. 'Doublestar' (по умолчанию) использует glob-шаблоны с поддержкой ** (напр. library/**). 'Regex' использует регулярные выражения, шаблон должен соответствовать полному пути к репозиторию (напр. ^library/.*). Применяется только к текущим проектам прокси-кэша.",
     "REPOSITORY_FILTER_PLACEHOLDER": "напр. library/**",
     "FILTER_KIND_REGEX": "Regex",
@@ -1792,6 +1804,7 @@
     "MEMBERS": "Участники проекта",
     "ROBOTS": "Роботы",
     "ARTIFACTS": "Артефакты",
+    "TAGS": "Tags",
     "PROJECTS": "Проекты",
     "CONFIGURATION": "Конфигурация",
     "REPOSITORIES": "Репозитории"
@@ -2167,6 +2180,7 @@
     "NO_CHANGE": "Сохранение отменено, так как нет изменений",
     "FEATURES": "Features",
     "OPTIONAL_FEATURES": "Optional Features",
+    "COMMERCIAL_FEATURES": "Commercial",
     "FEATURE_BETA": "Beta",
     "FEATURE_BETA_WARNING": "Beta feature: behavior and stored data formats may still change between releases.",
     "FEATURE_LOCKED_BY": "Set by {{source}}",
@@ -2351,6 +2365,8 @@
       "OTHER_STATUS": "Не сканировано",
       "QUEUED": "В очереди",
       "ERROR": "Посмотреть журнал",
+      "SCAN_FAILED": "The scan failed. No result is available.",
+      "SCAN_STOPPED": "The scan was stopped. No result is available.",
       "SCANNING": "Сканируется",
       "STOPPED": "Сканирование остановлено"
     },
@@ -3391,5 +3407,10 @@
     "ADD_FAILED": "Не удалось сохранить закладку.",
     "LIMIT_REACHED": "У вас 100 закладок. Удалите одну, чтобы добавить новую.",
     "LABEL_MISSING": "Метка из этого фильтра больше не существует."
+  },
+  "WHATS_NEW": {
+    "TITLE": "What's new in Harbor",
+    "EMPTY": "No summary for this version yet.",
+    "FULL_NOTES": "Full release notes on GitHub"
   }
 }

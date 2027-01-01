@@ -27,6 +27,7 @@ import (
 	"github.com/goharbor/harbor/src/controller/event/model"
 	"github.com/goharbor/harbor/src/lib/config"
 	ext "github.com/goharbor/harbor/src/pkg/auditext/event"
+	"github.com/goharbor/harbor/src/pkg/auditext/fact"
 	"github.com/goharbor/harbor/src/pkg/notifier/event"
 )
 
@@ -49,20 +50,21 @@ func (r *resolver) Resolve(ce *commonevent.Metadata, evt *event.Event) error {
 	var body struct {
 		Enabled *bool `json:"enabled"`
 	}
-	desc := fmt.Sprintf("update feature %s", m[1])
+	desc := fact.Text{}.Lit("update feature ").Fact("feature.name", m[1])
 	if json.Unmarshal([]byte(ce.RequestPayload), &body) == nil && body.Enabled != nil {
-		desc = fmt.Sprintf("%s, enabled: %t", desc, *body.Enabled)
+		desc = desc.Lit(", enabled: ").Fact("feature.enabled", *body.Enabled)
 	}
+	e := &model.CommonEvent{
+		Operator:     ce.Username,
+		ResourceType: resourceType,
+		ResourceName: m[1],
+		Operation:    "update",
+		IsSuccessful: ce.ResponseCode == http.StatusOK,
+		OccurAt:      time.Now(),
+	}
+	e.Describe(desc)
 	evt.Topic = ctlevent.TopicCommonEvent
-	evt.Data = &model.CommonEvent{
-		Operator:             ce.Username,
-		ResourceType:         resourceType,
-		ResourceName:         m[1],
-		Operation:            "update",
-		OperationDescription: desc,
-		IsSuccessful:         ce.ResponseCode == http.StatusOK,
-		OccurAt:              time.Now(),
-	}
+	evt.Data = e
 	return nil
 }
 

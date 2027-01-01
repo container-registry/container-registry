@@ -120,6 +120,11 @@ proxy:
   httpProxy:
   httpsProxy:
   noProxy: 127.0.0.1,localhost,.local,.internal
+  # -- Components that get HTTP_PROXY/HTTPS_PROXY/NO_PROXY. Valid entries:
+  # `core`, `jobservice`, `trivy`, `registry`. `registry` applies to the
+  # registryctl sidecar only (see `registry.controller` for when it runs),
+  # never to the registry container, which reaches storage directly.
+  # @default -- `[core, jobservice, trivy]`
   components:
     - core
     - jobservice
@@ -312,7 +317,7 @@ ipFamily:
 #   K8s settings: image, replicas, resources, etc.
 # ============================================================================
 
-# --- Core ---
+# === Core ===
 core:
   # -- Harbor Core application config (converted to env vars in ConfigMap)
   # Any Harbor Core config can be set here without chart changes
@@ -369,8 +374,10 @@ core:
   # change paths, ports, timings, or swap httpGet for exec/grpc freely).
   # `startup` gates liveness/readiness: its 2s period makes the pod Ready
   # as soon as the endpoint responds instead of after a fixed initialDelay,
-  # while the failureThreshold gives slow first boots (DB migrations) a
-  # 180s budget. Disable a probe by setting it to null.
+  # while the failureThreshold gives database migrations a 5m budget
+  # (150 x 2s). A restart in the middle of a migration leaves the schema
+  # marked dirty and core does not start again until that is cleared by hand.
+  # Disable a probe by setting it to null.
   # @default -- See [values.yaml](values.yaml)
   probes:
     startup:
@@ -378,7 +385,7 @@ core:
         path: /api/v2.0/ping
         port: core-http
       periodSeconds: 2
-      failureThreshold: 90
+      failureThreshold: 150
       timeoutSeconds: 2
     readiness:
       httpGet:
@@ -471,7 +478,9 @@ core:
     # metrics: []   # raw HPAv2 metric specs (external / object / pods)
     # behavior: {}  # scaleUp / scaleDown stabilization windows
 
-  # -- Core resource requests and limits
+  # -- Core resource requests and limits. Core sets its Go soft memory limit
+  # (GOMEMLIMIT) to 90% of limits.memory at startup; set GOMEMLIMIT in
+  # core.extraEnv to override it.
   resources:
     requests:
       cpu: 100m
@@ -537,10 +546,11 @@ core:
   podSecurityContext:
     fsGroup: 10000
 
-# --- Registry ---
+# === Registry ===
 registry:
-  # -- Use an externally-managed ConfigMap containing `config.yml` and
-  # `ctl-config.yml` instead of generating one from `config:` below. When
+  # -- Use an externally-managed ConfigMap containing `config.yml` (plus
+  # `ctl-config.yml` when the registryctl sidecar runs) instead of generating
+  # one from `config:` below. When
   # set, the chart skips ConfigMap generation and the Deployment mounts
   # the named ConfigMap at /etc/registry. Chart-managed runtime values
   # (redis URL with auth, HTTP secret, storage credentials from
@@ -641,8 +651,8 @@ registry:
     #     bucket: <bucket>
 
   # -- BYO Secret references for storage credentials. The chart injects
-  # the credential as an env var on both `registry` and `registryctl`
-  # containers; distribution honors `REGISTRY_STORAGE_<BACKEND>_<KEY>`
+  # the credential as an env var on the `registry` container (and the
+  # `registryctl` sidecar when it runs); distribution honors `REGISTRY_STORAGE_<BACKEND>_<KEY>`
   # env overrides for any backend. Set the entry matching the backend you
   # configured in `config.storage`. Other entries stay empty.
   #
@@ -694,9 +704,10 @@ registry:
   #      mounted into the registry). Nothing is generated. Deterministic.
   #   2. `htpasswdString` + `password` — fixed htpasswd line in the
   #      generated Secret. Deterministic.
-  #   3. `password` only — the chart runs `htpasswd` at render time;
-  #      bcrypt re-salts on every render (fails when
-  #      `autoGenSecrets: false`).
+  #   3. `password` only — the chart runs `htpasswd` at render time and
+  #      `helm upgrade` keeps the line while username and password stay the
+  #      same. Without cluster access (`helm template`, Argo CD) bcrypt
+  #      re-salts on every render (fails when `autoGenSecrets: false`).
   # Generate the htpasswd line with:
   #   docker run --rm --entrypoint htpasswd httpd:2 -nbB <username> <password>
   credentials:
@@ -706,9 +717,9 @@ registry:
     htpasswdString: ""
 
   # -- Sensitive config for Registry. Each key is b64-encoded into the
-  # generated registry Secret and injected on both `registry` and
-  # `registryctl` containers via `envFrom`. Use for inline credentials,
-  # e.g.:
+  # generated registry Secret and injected on the `registry` container
+  # (and the `registryctl` sidecar when it runs) via
+  # `envFrom`. Use for inline credentials, e.g.:
   #
   #     secret:
   #       REGISTRY_STORAGE_S3_ACCESSKEY: <plaintext>
@@ -788,14 +799,30 @@ registry:
       failureThreshold: 3
       timeoutSeconds: 3
 
-  # -- Registryctl image settings
+  # -- Registryctl sidecar. Runs only for registry images without the GC
+  # deletion API: `image.source: upstream`, a goharbor `registry-photon`
+  # repository, or a Harbor Next registry tag before v2.17.0
+  # (`registry.image.tag`, else the chart `appVersion`).
+  # Their jobservice runs GC deletes through it. Harbor Next 2.17.0+
+  # registries serve the deletion API themselves and render no sidecar,
+  # so this block is ignored there.
+  # @default -- See [values.yaml](values.yaml)
   controller:
+    # -- (bool) Force the sidecar on (`true`) or off (`false`). Unset decides from
+    # `image.source` and the registry tag. Set `true` for a pre-2.17 Harbor
+    # Next registry pinned by digest or by a tag that is not a release
+    # version, together with `image.tag` or `image.digest` below. `false`
+    # with a goharbor registry image fails the render.
+    # @default -- unset (decided from the registry image)
+    enabled: null
     image:
       # -- Registry host override; empty uses `image.source` (`global.imageRegistry` wins over both)
       registry: ""
-      # -- Repository override (path WITHOUT registry host); empty uses `image.source`
+      # -- Repository override (path WITHOUT registry host); empty uses `image.source`,
+      # or `harbor-registryctl` next to a goharbor `registry-photon` repository
       repository: ""
-      # -- Registryctl image tag (defaults to appVersion)
+      # -- Registryctl image tag. Empty uses `registry.image.tag`, else the
+      # chart `appVersion`; with `image.source: upstream`, the `appVersion`.
       tag: ""
       # -- Pin by digest (sha256:...); used instead of tag when set
       digest: ""
@@ -926,7 +953,7 @@ registry:
     fsGroup: 10000
     fsGroupChangePolicy: OnRootMismatch
 
-# --- Portal ---
+# === Portal ===
 portal:
   # -- Deploy the portal (Harbor UI). Set `false` for API-only installs — core
   # serves the API, and the Ingress / Gateway route `/` to core instead of the
@@ -1096,7 +1123,7 @@ portal:
   podSecurityContext:
     fsGroup: 10000
 
-# --- Jobservice ---
+# === Jobservice ===
 jobservice:
   # -- Use an externally-managed ConfigMap containing `config.yml` instead
   # of generating one from `config:` below. Semantics match
@@ -1254,7 +1281,9 @@ jobservice:
     # metrics: []
     # behavior: {}
 
-  # -- Jobservice resource requests and limits
+  # -- Jobservice resource requests and limits. Jobservice sets its Go soft
+  # memory limit (GOMEMLIMIT) to 90% of limits.memory at startup; set
+  # GOMEMLIMIT in jobservice.extraEnv to override it.
   resources:
     requests:
       cpu: 100m
@@ -1336,7 +1365,7 @@ jobservice:
     # -- Annotations for PVC
     annotations: {}
 
-# --- Exporter ---
+# === Exporter ===
 exporter:
   # -- Enable Harbor exporter for Prometheus metrics
   enabled: true
@@ -1507,7 +1536,7 @@ exporter:
 # 4. DEPENDENCIES
 # ============================================================================
 
-# --- Database (EXTERNAL ONLY) ---
+# === Database (EXTERNAL ONLY) ===
 database:
   # -- Database host (required)
   host: ""
@@ -1575,7 +1604,7 @@ database:
   # authentication. libpq fails if `sslcert` is set but the file is missing.
   clientCertEnabled: false
 
-# --- PostgreSQL subchart (cloudpirates/postgres, official postgres image) ---
+# === PostgreSQL subchart (cloudpirates/postgres, official postgres image) ===
 postgresql:
   # -- Deploy PostgreSQL in-cluster and point Harbor at it (`database.*` is
   # then ignored). Any cloudpirates/postgres value can be set here. See
@@ -1588,23 +1617,15 @@ postgresql:
   image:
     # -- PostgreSQL image tag. The data lives in `<major>/docker` on the volume.
     tag: "19.0@sha256:bb6e70add742cd868fb62cb3b2f67d1dd2bdd2b65a521e778420748753687c60"
-  # -- Refuses to start when the volume holds data of an older major, which
-  # PostgreSQL 19 would otherwise skip and start empty. pgautoupgrade has no
-  # 19 image yet, so the upgrade is manual. See docs/postgresql.md.
-  # @default -- data guard, see values.yaml
+  # -- Upgrades PostgreSQL 18 data in `18/docker` to 19 with pg_upgrade in link mode
+  # before PostgreSQL starts, and refuses older majors and layouts, which
+  # PostgreSQL 19 would otherwise skip and start empty. See docs/postgresql.md.
+  # @default -- pg_upgrade from 18, see values.yaml
   initContainers:
-    - name: pgdata-guard
-      image: docker.io/library/postgres:19.0@sha256:bb6e70add742cd868fb62cb3b2f67d1dd2bdd2b65a521e778420748753687c60
+    - name: pgdata-upgrade
+      image: docker.io/tianon/postgres-upgrade:18-to-19@sha256:39bd101fb28dd337c5760558b643089a82d508dc947836775662e2edf54461c3
       workingDir: /var/lib/postgresql
-      command: ["sh", "-c"]
-      args:
-        - |
-          [ -s 19/docker/PG_VERSION ] && exit 0
-          for d in [0-9]*/docker pgdata pgdata/pg[0-9]*; do
-            [ -s "$d/PG_VERSION" ] || continue
-            echo "found PostgreSQL $(cat "$d/PG_VERSION") data in $d; upgrade it to 19 first, see the chart's docs/postgresql.md" >&2
-            exit 1
-          done
+      command: ["sh", "/scripts/pg-upgrade.sh"]
       securityContext:
         allowPrivilegeEscalation: false
         runAsNonRoot: true
@@ -1615,8 +1636,18 @@ postgresql:
       volumeMounts:
         - name: data
           mountPath: /var/lib/postgresql
+        - name: pg-upgrade
+          mountPath: /scripts
+  # -- Volumes added to the PostgreSQL pod. `pg-upgrade` holds the
+  # `pgdata-upgrade` script from the chart's files/pg-upgrade.sh; keep it when
+  # you add your own.
+  # @default -- the pg-upgrade script, see values.yaml
+  extraVolumes:
+    - name: pg-upgrade
+      configMap:
+        name: postgresql-upgrade
 
-# --- Valkey (Redis-compatible) ---
+# === Valkey (Redis-compatible) ===
 valkey:
   # -- Enable Valkey subchart
   enabled: true
@@ -1627,9 +1658,19 @@ valkey:
     enabled: false
     password: ""
   fullnameOverride: "valkey"
-  # -- Valkey persistence configuration
-  dataStorage:
+  # -- Valkey persistence configuration. Redis data is disposable, so it
+  # lives on an emptyDir by default.
+  persistence:
     enabled: false
+  # -- Valkey Deployment update strategy. RollingUpdate starts the new pod
+  # before the old one stops, as earlier chart versions did. With
+  # `persistence.enabled`, the new pod then misses everything written since the
+  # last automatic save (up to about an hour), and on a ReadWriteOnce volume (the
+  # default) the upgrade hangs if it lands on another node. Set `Recreate` there;
+  # it keeps the data and costs a short Redis outage on each upgrade (see
+  # "Keep the Valkey data" and Troubleshooting in the README before switching an
+  # existing release).
+  deploymentStrategy: RollingUpdate
 
   podSecurityContext:
     fsGroup: 1000
@@ -1662,7 +1703,7 @@ valkey:
     limits:
       memory: 64Mi
 
-# --- External Redis (when valkey.enabled=false) ---
+# === External Redis (when valkey.enabled=false) ===
 externalRedis:
   # -- External Redis host
   host: ""
@@ -1682,7 +1723,7 @@ externalRedis:
   # CA (self-hosted Redis, some on-prem managed offerings, custom certs
   # via cert-manager), set `existingCaSecret` to a Secret holding the
   # CA bundle. The chart mounts it on every Harbor component at
-  # `/etc/harbor/extra-ca` and sets `SSL_CERT_DIR` so Go's TLS adds it
+  # `/etc/harbor/ca` and sets `SSL_CERT_DIR` so Go's TLS adds it
   # to the system trust pool — so the same Secret also covers private
   # CAs used for S3 endpoints, OIDC, etc. Tracks upstream
   # goharbor/harbor-helm#549.
@@ -1696,7 +1737,7 @@ externalRedis:
     # bundle. Default `ca.crt` is the convention cert-manager uses.
     existingCaSecretKey: "ca.crt"
 
-# --- Trivy Scanner ---
+# === Trivy Scanner ===
 trivy:
   # -- Enable Trivy scanner
   enabled: false
@@ -1746,7 +1787,7 @@ trivy:
     registry: ""
     # -- Repository override (path WITHOUT registry host); empty uses `image.source`
     repository: ""
-    # -- Trivy adapter image tag (defaults to appVersion)
+    # -- Trivy adapter image tag (defaults to the `image.source` pin, else appVersion)
     tag: ""
     # -- Pin by digest (sha256:...); used instead of tag when set
     digest: ""
@@ -1885,6 +1926,90 @@ trivy:
     # -- Annotations for PVC
     annotations: {}
 
+# Opt-in harbor-scanner-trivy subchart, passed through verbatim; wins over `trivy.enabled`.
+harbor-scanner-trivy:
+  # -- Deploy the Trivy adapter via the harbor-scanner-trivy subchart instead of the built-in `trivy.*` templates
+  enabled: false
+  # -- Kept apart from the built-in `<fullname>-trivy` so switching modes replaces the StatefulSet instead of patching its immutable selector
+  nameOverride: scanner-trivy
+  # -- Cannot inherit `externalRedis` or Valkey auth; set it for those setups
+  redis:
+    url: redis://valkey:6379/5
+  persistence:
+    enabled: false
+  trivy:
+    dbRepository: mirror.gcr.io/aquasec/trivy-db,ghcr.io/aquasecurity/trivy-db
+    javaDBRepository: mirror.gcr.io/aquasec/trivy-java-db,ghcr.io/aquasecurity/trivy-java-db
+
+# Registers scanner adapters that run outside this chart with Harbor, in a post-install and post-upgrade Job.
+# Renders nothing while `extra` is empty.
+scannerRegistration:
+  # -- Render the registration Job. It also needs at least one entry in `extra`.
+  enabled: true
+  # -- Harbor user that registers the scanners. Needs the system admin role.
+  username: admin
+  # -- Secret with the password of `username`. Empty uses the admin password of this release
+  # (`existingSecretAdminPassword`, or the generated core Secret).
+  existingSecret: ""
+  # -- Key of the password in `existingSecret`
+  existingSecretPasswordKey: password
+  # -- Scanners to register. Each entry needs `name` and `url`; optional keys are `description`,
+  # `default` (make it the default scanner), `useInternalAddr`, `skipCertVerify` and
+  # `apiKeySecret` (`name` and `key` of a Secret that holds the adapter API key).
+  # @default -- `[]`
+  extra: []
+  #  - name: my-scanner
+  #    url: http://my-scanner.scanners.svc:8080
+  #    description: Scanner in the scanners namespace
+  #    default: false
+  #    apiKeySecret:
+  #      name: my-scanner-api-key
+  #      key: api-key
+  # -- Job image. Needs `curl`, `sh` and the usual tools such as `sed`, `grep`, `tr` and `date`.
+  image:
+    # -- Registry host override (`global.imageRegistry` wins)
+    registry: docker.io
+    # -- Repository path
+    repository: curlimages/curl
+    # -- Image tag
+    tag: 8.23.0
+    # -- Pin by digest (sha256:...); used instead of tag when set
+    digest: ""
+  # -- Seconds the script waits for Harbor and the adapters to answer, counted from its start.
+  # After that it stops and the Job fails.
+  waitSeconds: 600
+  # -- Seconds the Job may run in total. Must be larger than `waitSeconds`.
+  activeDeadlineSeconds: 720
+  # -- Retries of the Job pod before the Job fails. The script does its own retries, so this stays 0.
+  backoffLimit: 0
+  # -- Annotations for the Job pod
+  podAnnotations: {}
+  # -- Node selector for the Job pod
+  nodeSelector: {}
+  # -- Tolerations for the Job pod
+  tolerations: []
+  # -- Affinity for the Job pod
+  affinity: {}
+  # -- Pod security context. Set `runAsUser` to null on OpenShift.
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 65534
+    seccompProfile:
+      type: RuntimeDefault
+  # -- Container security context
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: [ALL]
+  # -- Resources of the Job container
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 64Mi
+
 # ============================================================================
 # 5. TLS CONFIGURATION
 # ============================================================================
@@ -1946,6 +2071,12 @@ metrics:
       grafana_dashboard: "1"
     # -- Annotations, e.g. grafana_folder for the sidecar folder annotation
     annotations: {}
+    # -- Also ship the Harbor Security Hub dashboard (dashboards/harbor-security-hub.json)
+    # in a second ConfigMap with the same namespace, labels and annotations. It needs the
+    # Infinity datasource plugin and a robot account with Security Hub read access, not Prometheus.
+    securityHub:
+      # -- Create the Security Hub dashboard ConfigMap
+      enabled: false
 
 # ============================================================================
 # 7. ESCAPE HATCHES

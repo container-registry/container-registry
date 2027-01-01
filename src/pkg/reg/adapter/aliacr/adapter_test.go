@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -209,4 +210,46 @@ func Test_aliyunAuthCredential_isCacheTokenValid(t *testing.T) {
 		})
 	}
 
+}
+
+// slowFirstAPI answers the first token request only after release is closed
+type slowFirstAPI struct {
+	openapi
+	calls   atomic.Int32
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (s *slowFirstAPI) GetAuthorizationToken() (*authToken, error) {
+	if s.calls.Add(1) == 1 {
+		close(s.entered)
+		<-s.release
+	}
+	return &authToken{user: "user", password: "password", expiresAt: time.Now().Add(time.Hour)}, nil
+}
+
+func TestModifyDoesNotWaitForAnotherTokenRequest(t *testing.T) {
+	api := &slowFirstAPI{entered: make(chan struct{}), release: make(chan struct{})}
+	cred := NewAuth(api)
+	modify := func() <-chan error {
+		done := make(chan error, 1)
+		go func() {
+			done <- cred.Modify(httptest.NewRequest(http.MethodGet, "http://registry.test/v2/", nil))
+		}()
+		return done
+	}
+	first := modify()
+	<-api.entered
+
+	select {
+	case err := <-modify():
+		assert.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Error("the second request waits for the token request of the first one")
+	}
+	close(api.release)
+	assert.NoError(t, <-first)
+
+	assert.NoError(t, <-modify())
+	assert.EqualValues(t, 2, api.calls.Load(), "the third request must use the cached token")
 }

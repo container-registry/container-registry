@@ -132,7 +132,9 @@
         "NEW_PWD": "新密碼",
         "CONFIRM_PWD": "確認新密碼",
         "SAVE_SUCCESS": "使用者密碼變更成功。",
-        "PASS_TIPS": "密碼長度應為 8-128 個字元，且至少包含 1 個大寫字母、1 個小寫字母和 1 個數字。"
+        "PASS_TIPS": "密碼長度應為 8-128 個字元，且至少包含 1 個大寫字母、1 個小寫字母和 1 個數字。",
+        "FORCED_TITLE": "Set a New Admin Password",
+        "FORCED_TIPS": "The admin account still uses the default password. Set a new password to continue."
     },
     "CHANGE_PREF": {
         "TITLE": "偏好設定",
@@ -186,6 +188,9 @@
         "LEGACY_LOGS": "稽核日誌（舊版）",
         "TASKS": "任務",
         "HARBOR_API_MANAGEMENT": "Harbor API V2.0",
+        "WHATS_NEW": "What's new",
+        "DOCUMENTATION": "Documentation",
+        "FEEDBACK": "Feedback",
         "DISTRIBUTIONS": {
             "NAME": "發佈",
             "INSTANCES": "執行個體"
@@ -263,6 +268,12 @@
         "CONNECTION_LIMIT": "上游 Registry 最大連線數",
         "PROXY_CACHE_MAX_UPSTREAM_CONN_TIP": "此代理快取專案到上游 Registry 的最大連線數，若為 -1 則不限制",
         "PROXY_CACHE_MAX_UPSTREAM_CONN_INPUT_TIP": "請輸入 -1 或大於 0 的整數。",
+        "PROXY_CACHE_REFRESH_DURATION": "Cache refresh duration (minutes)",
+        "PROXY_CACHE_REFRESH_DURATION_TOOLTIP": "A cached tag is served without asking the upstream registry for this many minutes (at most 525600, one year). After that Harbor checks the tag upstream and pulls it again only if its digest changed. If the upstream registry is unreachable, the cached copy is served. -1 never re-checks.",
+        "PROXY_CACHE_REFRESH_DURATION_TIP": "Please enter -1 or an integer from 1 to 525600 (one year).",
+        "PROXY_CACHE_MISS_DURATION": "Cache miss duration (minutes)",
+        "PROXY_CACHE_MISS_DURATION_TOOLTIP": "When the upstream registry answers that an image does not exist, Harbor remembers it for this many minutes and does not ask again. During that time the pull gets a 404, or the cached copy when \"Serve stale content locally\" is enabled. -1 keeps the answer for 7 days.",
+        "PROXY_CACHE_MISS_DURATION_TIP": "Please enter -1 or an integer from 5 to 30.",
         "PROXY_CACHE_MAX_UPSTREAM_CONN_PLACEHOLDER": "請輸入 -1 或大於 0 的整數。",
         "PROXY_CACHE_LOCAL_ON_NOT_FOUND": "在本地提供過期內容",
         "PROXY_CACHE_LOCAL_ON_NOT_FOUND_TOOLTIP": "啟用此選項後，當上游 Registry 找不到 Artifact 時，此專案仍可繼續提供快取內容。這可能會導致提供過期內容。",
@@ -539,6 +550,7 @@
         "MEMBERS": "專案成員",
         "ROBOTS": "機器人",
         "ARTIFACTS": "Artifact",
+        "TAGS": "Tags",
         "PROJECTS": "專案",
         "CONFIGURATION": "組態設定",
         "REPOSITORIES": "儲存庫",
@@ -922,6 +934,7 @@
         "NO_CHANGE": "沒有任何變更，因此已中止儲存。",
         "FEATURES": "Features",
         "OPTIONAL_FEATURES": "Optional Features",
+        "COMMERCIAL_FEATURES": "Commercial",
         "FEATURE_BETA": "Beta",
         "FEATURE_BETA_WARNING": "Beta feature: behavior and stored data formats may still change between releases.",
         "FEATURE_LOCKED_BY": "Set by {{source}}",
@@ -1110,6 +1123,8 @@
             "OTHER_STATUS": "未掃描",
             "QUEUED": "已排入佇列",
             "ERROR": "檢視日誌",
+            "SCAN_FAILED": "The scan failed. No result is available.",
+            "SCAN_STOPPED": "The scan was stopped. No result is available.",
             "SCANNING": "掃描中",
             "STOPPED": "掃描已停止"
         },
@@ -2167,5 +2182,10 @@
         "PUSH_PERMISSION_TOOLTIP": "推送權限同時需要拉取權限。",
         "NOT_FOUND": "找不到任何角色！",
         "SEARCH_BY_NAME": "依名稱搜尋"
+    },
+    "WHATS_NEW": {
+        "TITLE": "What's new in Harbor",
+        "EMPTY": "No summary for this version yet.",
+        "FULL_NOTES": "Full release notes on GitHub"
     }
 }
