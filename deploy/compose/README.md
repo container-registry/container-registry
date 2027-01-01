@@ -17,6 +17,7 @@ cp .env.example .env
 # Edit .env — set EXT_ENDPOINT, TLS_CERT, TLS_KEY, and all secrets
 
 # 2. Generate token signing key (must be PKCS#1 / "RSA PRIVATE KEY" format)
+mkdir -p config
 openssl genpkey -algorithm RSA -outform PEM -pkeyopt rsa_keygen_bits:4096 \
   | openssl rsa -traditional -out config/token_service_key.pem
 chmod 644 config/token_service_key.pem   # container UID 10000 ≠ host UID → needs world-readable
@@ -119,9 +120,90 @@ docker compose exec -T postgresql \
 docker compose up -d
 ```
 
+## Move from Upstream Harbor
+
+These steps move a Harbor installed with the upstream installer (bundled
+database, registry data on local disk) to this compose file on the same host.
+They were tested from upstream 2.14.6, 2.15.5 and 2.16.0. External databases and
+object storage are not covered. `/data` stands for the `data_volume` in
+`harbor.yml`. The steps only read from it, so the old install can be started
+again if something fails.
+
+```bash
+# 1. In the upstream installer directory: stop Harbor and dump the database
+docker compose down
+docker compose up -d postgresql
+until docker compose exec -T postgresql pg_isready -U postgres; do sleep 2; done
+docker compose exec -T postgresql pg_dump -U postgres -d registry > harbor.sql &&
+grep -q -- '-- PostgreSQL database dump complete' harbor.sql && echo "dump OK" &&
+docker compose down
+
+# 2. After "dump OK", in deploy/compose: move harbor.sql here, create .env as in
+#    the Quick Start, and take over both keys instead of generating new ones
+mkdir -p config
+sudo cat /data/secret/keys/secretkey > config/secret_key
+sudo cat /data/secret/core/private_key.pem > config/token_service_key.pem
+chmod 644 config/secret_key config/token_service_key.pem
+
+# 3. Restore the database, copy the registry data and start Harbor. Each command
+#    runs only if the one before it worked. Core migrates the database on its
+#    first start
+project=$(docker compose config | sed -n 's/^name: //p')
+grep -q -- '-- PostgreSQL database dump complete' harbor.sql &&
+docker compose up -d --wait postgresql &&
+docker compose exec -T postgresql \
+  sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -q -v ON_ERROR_STOP=1' < harbor.sql &&
+docker compose create registry &&
+docker run --rm -v /data/registry:/from:ro -v "${project}_registry-data:/to" \
+  docker.io/library/postgres:19-alpine cp -a /from/. /to/ &&
+docker compose up -d
+```
+
+Users keep their passwords, including `admin`: `HARBOR_ADMIN_PASSWORD` in `.env`
+is ignored once the database has one. Other `harbor.yml` settings, such as the
+certificate and proxy, have to be set again in `.env`. Webhooks to private
+addresses are blocked by default here. If you use them, set
+`HARBOR_WEBHOOK_EGRESS_POLICY=block_restricted` in `.env` before step 3.
+
+## Core Stops with `Dirty database version`
+
+Do not stop core during the first start after an upgrade. It migrates the
+database then. On a large database `docker compose up -d` can report core as
+unhealthy while the migration is still running. Leave it running, and run
+`docker compose up -d` again when `docker compose ps` shows core as healthy.
+
+If core was stopped during the migration to 2.16, it exits on every later start
+with `Dirty database version 190. Fix and force version.` That migration runs in
+one transaction and is safe to run again, so go back to version 181 and let core
+repeat it:
+
+```bash
+cd deploy/compose
+
+# 1. Stop core, jobservice and the portal. Check that the interrupted migration
+#    has left the database: repeat the query until it returns no rows
+docker compose stop core jobservice portal
+docker compose exec -T postgresql sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+SELECT pid, state, left(query, 60) FROM pg_stat_activity
+WHERE datname = current_database() AND query ~ 'artifact_accessory ADD COLUMN' AND pid <> pg_backend_pid();
+SQL
+
+# 2. Back up the database, reset the version and start Harbor. Each command runs
+#    only if the one before it worked. Core runs the migration again
+docker compose exec -T postgresql \
+  sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > before-repair.sql &&
+grep -q -- '-- PostgreSQL database dump complete' before-repair.sql && echo "dump OK" &&
+docker compose exec -T postgresql sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+  -c "UPDATE schema_migrations SET version = 181, dirty = false WHERE version = 190 AND dirty"' &&
+docker compose up -d
+```
+
+For any other version, look in the core log for the statement that failed before
+you change the version.
+
 ## TLS Certificates
 
-TLS is enabled by default. Set `TLS_CERT` and `TLS_KEY` in `.env` to absolute paths on the host:
+TLS is enabled by default. Set `TLS_CERT` and `TLS_KEY` in `.env` to the certificate and key files on the host:
 
 ```bash
 TLS_CERT=/etc/letsencrypt/live/registry.example.com/fullchain.pem
@@ -137,10 +219,34 @@ certbot certonly --standalone -d registry.example.com
 **Or generate a self-signed certificate for testing:**
 
 ```bash
+mkdir -p config/certs
 openssl req -x509 -nodes -days 365 -newkey rsa:4096 \
   -keyout config/certs/tls.key -out config/certs/tls.crt \
   -subj "/CN=registry.example.com"
 ```
+
+Then point `.env` at the generated files, replacing the Let's Encrypt paths:
+
+```bash
+TLS_CERT=./config/certs/tls.crt
+TLS_KEY=./config/certs/tls.key
+```
+
+**Key permissions.** nginx in the portal container runs as UID and GID 65532
+and must be able to read the key. Certbot and the `openssl` command above create
+it with mode `0600`, so on Linux the portal exits with `cannot load certificate
+key ... Permission denied`. Give group 65532 read access:
+
+```bash
+KEY=/etc/letsencrypt/live/registry.example.com/privkey.pem   # or ./config/certs/tls.key
+sudo chgrp 65532 "$KEY" && sudo chmod 640 "$KEY"
+```
+
+For the Let's Encrypt path, `chgrp` follows the link to the current key, and
+certbot keeps the group and its read bit on the keys it writes at renewal.
+nginx reads the key only at start, so restart the portal after a renewal
+(`docker compose restart portal`). Docker Desktop does not apply host
+ownership inside containers, so the key is readable there without this step.
 
 When using self-signed certs, Docker clients require `--insecure-registry` or the CA must be trusted on each host.
 
@@ -159,7 +265,7 @@ TLS_CONF=./config/tls.conf
 
 ## Private CA Certificates
 
-The core, jobservice, registryctl, registry and exporter images trust the public CA bundle plus every PEM file in `/etc/harbor/ca` and `/harbor_cust_cert`. To reach an OIDC provider, LDAP server, S3 endpoint or replication target signed by a private CA, put the CA certificate in `config/ca/` and mount it with a `docker-compose.override.yaml` next to `docker-compose.yaml`, which `docker compose` loads automatically:
+The core, jobservice, registry and exporter images trust the public CA bundle plus every PEM file in `/etc/harbor/ca` and `/harbor_cust_cert`. To reach an OIDC provider, LDAP server, S3 endpoint or replication target signed by a private CA, put the CA certificate in `config/ca/` and mount it with a `docker-compose.override.yaml` next to `docker-compose.yaml`, which `docker compose` loads automatically:
 
 ```yaml
 x-ca: &ca
@@ -168,7 +274,6 @@ x-ca: &ca
 services:
   core: *ca
   jobservice: *ca
-  registryctl: *ca
   registry: *ca
   exporter: *ca
   trivy-adapter:
@@ -265,6 +370,7 @@ Portal (nginx) serves the Angular UI and reverse-proxies `/v2/`, `/api/`, `/pkg/
 - **JobService** (`:8888`) — asynchronous jobs (scan, replication, GC, retention).
 - **Registry** (`:5000`) — `distribution/distribution` with the patches in `patches/distribution`; blob/manifest storage, plus the GC delete API (`/api/registry/*`) that JobService calls.
 - **registry-data** — Docker volume mounted at `/var/lib/registry`.
+- **core-spool** — Docker volume mounted at `/spool` in Core for the temporary files of large uploads and proxy fetches. Its disk needs room for all of them running at once. A file left by a killed Core is deleted only by a `docker compose up` more than a day later, not by a restart of Core alone.
 - **Trivy Adapter** — vulnerability scanner. **Exporter** — Prometheus `/metrics`.
 - **Infrastructure** — PostgreSQL (`:5432`) and Redis/Valkey (`:6379`) are shared by Core, JobService, Trivy, and Exporter; the Registry uses Redis db 1 for its blob descriptor cache.
 

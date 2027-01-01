@@ -132,7 +132,9 @@
         "NEW_PWD": "Nueva contraseña",
         "CONFIRM_PWD": "Confirmar contraseña",
         "SAVE_SUCCESS": "Contraseña de usuario guardada satisfactoriamente.",
-        "PASS_TIPS": "8-128 caracteres con 1 letra mayúscula, 1 minúscula y 1 número"
+        "PASS_TIPS": "8-128 caracteres con 1 letra mayúscula, 1 minúscula y 1 número",
+        "FORCED_TITLE": "Set a New Admin Password",
+        "FORCED_TIPS": "The admin account still uses the default password. Set a new password to continue."
     },
     "CHANGE_PREF": {
         "TITLE": "Preferences",
@@ -149,7 +151,8 @@
         "LOGOUT": "Cerrar sesión"
     },
     "GLOBAL_SEARCH": {
-        "PLACEHOLDER": "Buscar en {{param}}..."
+        "PLACEHOLDER": "Buscar en {{param}}...",
+        "SHORTCUT": "Press Ctrl+K (Cmd+K on Mac) to search from any page"
     },
     "TOP_NAV": {
         "DATETIME_RENDERING_DEFAULT": "Default"
@@ -186,6 +189,9 @@
         "LEGACY_LOGS": "Audit Logs (Legacy)",
         "TASKS": "Tasks",
         "HARBOR_API_MANAGEMENT": "Harbor API V2.0",
+        "WHATS_NEW": "What's new",
+        "DOCUMENTATION": "Documentation",
+        "FEEDBACK": "Feedback",
         "DISTRIBUTIONS": {
             "NAME": "Distribuciones",
             "INSTANCES": "Instancias"
@@ -354,7 +360,9 @@
         "GROUP_NAME_REQUIRED": "Nombre de Grupo es requerido",
         "NON_EXISTENT_GROUP": "Nombre de Grupo no existe",
         "GROUP_ALREADY_ADDED": "Nombre de Grupo ya ha sido agregado a este proyecto",
-        "BUILT_IN": "Integrado"
+        "BUILT_IN": "Integrado",
+        "BUILT_IN_ROLES": "Roles integrados",
+        "CUSTOM_ROLES": "Roles personalizados"
     },
     "ROBOT_ACCOUNT": {
         "NAME": "Nombre",
@@ -396,6 +404,7 @@
         "REGISTRY": "Registro",
         "SCAN_ALL": "Escanear Todos",
         "SYSTEM_VOLUMES": "Volúmenes de Sistema",
+        "SYSTEM_QUOTA": "Global Storage Quota",
         "GARBAGE_COLLECTION": "Garbage Collection",
         "PURGE_AUDIT": "Purgar Auditoria",
         "JOBSERVICE_MONITOR": "Job Service Monitor",
@@ -857,7 +866,8 @@
         "ADDITIONAL_INFO": "Agregar Info Adicional",
         "REPO_NAME": "Repositorio",
         "MARKDOWN": "Se admite el estilo con Markdown",
-        "LAST_MODIFIED": "Última Modificación"
+        "LAST_MODIFIED": "Última Modificación",
+        "MORE_PULL_COMMANDS": "More pull commands"
     },
     "SUMMARY": {
         "QUOTAS": "cuotas",
@@ -1119,6 +1129,8 @@
             "OTHER_STATUS": "No Escaneado",
             "QUEUED": "En cola",
             "ERROR": "Ver log",
+            "SCAN_FAILED": "The scan failed. No result is available.",
+            "SCAN_STOPPED": "The scan was stopped. No result is available.",
             "SCANNING": "Escaneando",
             "STOPPED": "Escaneado Detenido"
         },
@@ -1168,7 +1180,8 @@
         "SCANNED_AT": "Scanned {{time}} by {{scanner}}",
         "FIX_SUMMARY": "{{fixable}} of {{total}} have a fix",
         "ONLY_FIXABLE": "Has fix",
-        "NO_FILTER_MATCH": "No vulnerabilities match the selected filters."
+        "NO_FILTER_MATCH": "No vulnerabilities match the selected filters.",
+        "NOT_SCANNED_HELP": "No scan report exists for this artifact yet. Not scanned does not mean it has no vulnerabilities: scan it to find out."
     },
     "PUSH_IMAGE": {
         "TITLE": "Comando Push",
@@ -1216,6 +1229,9 @@
         "NO_FILES": "No se proporcionan archivos para este modelo.",
         "MODEL_NO_README": "Sin archivo readme para este modelo.",
         "FILE_TOO_LARGE": "El archivo es demasiado grande para procesarlo.",
+        "DOCKERFILE": "Dockerfile",
+        "NO_DOCKERFILE_EXPLANATION": "No se encontró un Dockerfile en la imagen. El contenido del Dockerfile de las etiquetas de la imagen no está disponible.",
+        "NO_DOCKERFILE_SUGGESTION": "Ver el",
         "ITEMS": "items",
         "SHOW_KV": "Pares Key Value",
         "SHOW_YAML": "Archivo YAML"
@@ -1290,7 +1306,19 @@
         "INVALID_INPUT": "entrada no válida",
         "PLACEHOLDER": "No pudimos encontrar ninguna cuota de proyecto",
         "FILTER_PLACEHOLDER": "Buscar por nombre (coincidencia exacta)",
-        "QUOTA_USED": "Cuota usada"
+        "QUOTA_USED": "Cuota usada",
+        "SYSTEM_QUOTA": "Global storage quota",
+        "SYSTEM_QUOTA_NOT_SET": "not set",
+        "EDIT_SYSTEM_QUOTA": "Edit Global Storage Quota",
+        "SET_SYSTEM_QUOTA": "Set the storage quota for the whole instance. Enter -1 to remove it.",
+        "SYSTEM_QUOTA_LIMIT": "Global quota limit",
+        "SYSTEM_QUOTA_ENFORCE": "Enforce on registry writes",
+        "SYSTEM_QUOTA_ENFORCE_TIP": "When enabled, pushes are denied once usage reaches the limit. Deletions and garbage collection stay allowed.",
+        "SYSTEM_QUOTA_ENFORCED": "enforced",
+        "SYSTEM_QUOTA_ALLOCATED": "Allocated to projects",
+        "SYSTEM_QUOTA_UNLIMITED_PROJECTS": "{{count}} projects without limit",
+        "SYSTEM_QUOTA_MEASURED": "measured on the storage volume",
+        "SYSTEM_QUOTA_ACCOUNTED": "accounted from Harbor's blob table"
     },
     "WEEKLY": {
         "MONDAY": "Lunes",
@@ -1376,7 +1404,6 @@
         "MSG_SCHEDULE_RESET": "Programación de Garbage Collection ha sido reiniciada",
         "PARAMETERS": "Parametros",
         "DELETE_UNTAGGED": "Permitir garbage collection en artefactos no tageados",
-        "DELETE_TAG": "Allow garbage collection to remove tag files from backend storage",
         "EXPLAIN": "GC es una operación que requiere un uso intensivo de recursos informáticos y que puede afectar el rendimiento del registro",
         "EXPLAIN_TIME_WINDOW": "Los artefactos cargados en las últimas 2 horas (la ventana predeterminada) se excluyen de la recolección de basura",
         "DRY_RUN_SUCCESS": "Activación de dry run satisfactorio",
@@ -1455,6 +1482,11 @@
         "MATCHES_TAGS": "Coincide tags",
         "MATCHES_EXCEPT_TAGS": "Coincide excepto tags",
         "TAG_SEPARATOR": "Enter multiple comma separated tags, tag*, or **. Optionally include all untagged artifacts when applying the ‘including’ or ‘excluding’ selector by checking the box above.",
+        "PATTERN_ENGINE": "Pattern engine",
+        "ENGINE_DOUBLESTAR": "Doublestar",
+        "ENGINE_REGEX": "RegEx",
+        "REGEX_REP_SEPARATOR": "Enter a regular expression that matches the full repository name, for example library/.*",
+        "REGEX_TAG_SEPARATOR": "Enter a regular expression that matches the full tag, for example v\\d+\\.\\d+\\.\\d+. Optionally include all untagged artifacts by checking the box above.",
         "LABELS": "Etiquetas",
         "MATCHES_LABELS": "Coincide Etiquetas",
         "MATCHES_EXCEPT_LABELS": "Coincide excepto Etiquetas",
@@ -1521,6 +1553,8 @@
         "REP_SEPARATOR": "Ingresa múltiples comma para separar repos,repo*,or **",
         "TAGS": "Tags",
         "TAG_SEPARATOR": "Ingresa múltiples comma para separar tags,tag*,or **",
+        "REGEX_REP_SEPARATOR": "Enter a regular expression that matches the full repository name, for example library/.*",
+        "REGEX_TAG_SEPARATOR": "Enter a regular expression that matches the full tag, for example v\\d+\\.\\d+\\.\\d+",
         "EDIT_TITLE": "Editar Regla de Inmutabilidad de Tag",
         "EXC": " excluyendo ",
         "MAT": " coincidiendo ",
@@ -1615,8 +1649,7 @@
         "SCANNED_BY": "Escaneado por:",
         "IMAGE_SCANNERS": "Imágenes Escaners",
         "ALL_SCANNERS": "Todos los escaners",
-        "HELP_INFO_1": "El default escaner ha sido instalado. Para instalar otros escaners refierase a la ",
-        "HELP_INFO_2": "documentación.",
+        "DEFAULT_SCANNER_INSTALLED": "El default escaner ha sido instalado.",
         "NO_DEFAULT_SCANNER": "No default escaner"
     },
     "DISTRIBUTION": {
@@ -2166,5 +2199,10 @@
         "PUSH_PERMISSION_TOOLTIP": "El permiso de push también requiere el permiso de pull.",
         "NOT_FOUND": "No pudimos encontrar ningún rol!",
         "SEARCH_BY_NAME": "Buscar por nombre"
+    },
+    "WHATS_NEW": {
+        "TITLE": "What's new in Harbor",
+        "EMPTY": "No summary for this version yet.",
+        "FULL_NOTES": "Full release notes on GitHub"
     }
 }

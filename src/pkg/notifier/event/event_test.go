@@ -85,3 +85,37 @@ func TestEvent_Publish(t *testing.T) {
 		})
 	}
 }
+
+type ctxKey struct{}
+
+type plainMetadata struct{ resolved bool }
+
+func (m *plainMetadata) Resolve(*Event) error {
+	m.resolved = true
+	return nil
+}
+
+type ctxMetadata struct {
+	resolved bool
+	got      any
+}
+
+func (m *ctxMetadata) Resolve(*Event) error {
+	m.resolved = true
+	return nil
+}
+
+func (m *ctxMetadata) ResolveContext(ctx context.Context, _ *Event) error {
+	m.got = ctx.Value(ctxKey{})
+	return nil
+}
+
+func TestEvent_BuildContextMetadata(t *testing.T) {
+	ctx := context.WithValue(context.Background(), ctxKey{}, "v")
+	cm := &ctxMetadata{}
+	pm := &plainMetadata{}
+	require.NoError(t, (&Event{}).Build(ctx, cm, pm))
+	assert.Equal(t, "v", cm.got)
+	assert.False(t, cm.resolved)
+	assert.True(t, pm.resolved)
+}

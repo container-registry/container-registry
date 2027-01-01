@@ -138,7 +138,9 @@
         "NEW_PWD": "Yeni Şifre",
         "CONFIRM_PWD": "Şifreyi Onayla",
         "SAVE_SUCCESS": "Kullanıcı şifresi başarıyla değiştirildi.",
-        "PASS_TIPS": "1 büyük harf, 1 küçük harf ve 1 sayı ile 8-128 karakter"
+        "PASS_TIPS": "1 büyük harf, 1 küçük harf ve 1 sayı ile 8-128 karakter",
+        "FORCED_TITLE": "Set a New Admin Password",
+        "FORCED_TIPS": "The admin account still uses the default password. Set a new password to continue."
     },
     "ACCOUNT_SETTINGS": {
         "PROFILE": "Kullanıcı Profili",
@@ -149,7 +151,8 @@
         "LOGOUT": "Çıkış"
     },
     "GLOBAL_SEARCH": {
-        "PLACEHOLDER": "Ara {{param}}..."
+        "PLACEHOLDER": "Ara {{param}}...",
+        "SHORTCUT": "Press Ctrl+K (Cmd+K on Mac) to search from any page"
     },
     "TOP_NAV": {
         "DATETIME_RENDERING_DEFAULT": "Default"
@@ -186,6 +189,9 @@
         "LEGACY_LOGS": "Audit Logs (Legacy)",
         "TASKS": "Görevler",
         "HARBOR_API_MANAGEMENT": "Harbor API V2.0",
+        "WHATS_NEW": "What's new",
+        "DOCUMENTATION": "Documentation",
+        "FEEDBACK": "Feedback",
         "DISTRIBUTIONS": {
             "NAME": "Distributions",
             "INSTANCES": "Instances"
@@ -353,7 +359,9 @@
         "GROUP_NAME_REQUIRED": "Group name is required",
         "NON_EXISTENT_GROUP": "Group name does not exists",
         "GROUP_ALREADY_ADDED": "Group name has been already added to this project",
-        "BUILT_IN": "Yerleşik"
+        "BUILT_IN": "Yerleşik",
+        "BUILT_IN_ROLES": "Yerleşik roller",
+        "CUSTOM_ROLES": "Özel roller"
     },
     "ROBOT_ACCOUNT": {
         "NAME": "İsim",
@@ -395,6 +403,7 @@
         "REGISTRY": "Registry",
         "SCAN_ALL": "Scan All",
         "SYSTEM_VOLUMES": "System Volumes",
+        "SYSTEM_QUOTA": "Global Storage Quota",
         "GARBAGE_COLLECTION": "Garbage Collection",
         "PURGE_AUDIT": "Purge Audit",
         "JOBSERVICE_MONITOR": "Job Service Monitor",
@@ -854,7 +863,8 @@
         "ADDITIONAL_INFO": "Ek Bilgi Ekle",
         "REPO_NAME": "Depo",
         "MARKDOWN": "Markdown ile stil desteklenir",
-        "LAST_MODIFIED": "Last Modified Time"
+        "LAST_MODIFIED": "Last Modified Time",
+        "MORE_PULL_COMMANDS": "More pull commands"
     },
     "SUMMARY": {
         "QUOTAS": "kotalar",
@@ -1116,6 +1126,8 @@
             "OTHER_STATUS": "Taranmadı",
             "QUEUED": "Sıraya alındı",
             "ERROR": "Günlüğü Görüntüle",
+            "SCAN_FAILED": "The scan failed. No result is available.",
+            "SCAN_STOPPED": "The scan was stopped. No result is available.",
             "SCANNING": "Taranıyor",
             "STOPPED": "Scan stopped"
         },
@@ -1165,7 +1177,8 @@
         "SCANNED_AT": "Scanned {{time}} by {{scanner}}",
         "FIX_SUMMARY": "{{fixable}} of {{total}} have a fix",
         "ONLY_FIXABLE": "Has fix",
-        "NO_FILTER_MATCH": "No vulnerabilities match the selected filters."
+        "NO_FILTER_MATCH": "No vulnerabilities match the selected filters.",
+        "NOT_SCANNED_HELP": "No scan report exists for this artifact yet. Not scanned does not mean it has no vulnerabilities: scan it to find out."
     },
     "PUSH_IMAGE": {
         "TITLE": "Push Command",
@@ -1212,6 +1225,9 @@
         "NO_LICENSE": "Bu tablo bir lisans dosyası sağlamamaktadır.",
         "NO_FILES": "Bu Model için dosya sağlanmadı.",
         "FILE_TOO_LARGE": "Dosya işlenemeyecek kadar büyük.",
+        "DOCKERFILE": "Dockerfile",
+        "NO_DOCKERFILE_EXPLANATION": "Görüntüde Dockerfile bulunamadı. Görüntü etiketlerinden Dockerfile içeriği mevcut değil.",
+        "NO_DOCKERFILE_SUGGESTION": "Görüntüle",
         "MODEL_NO_README": "Bu Model için dosya sağlanmadı.",
         "ITEMS": "öğeler",
         "SHOW_KV": "Anahtar Değer Çiftleri",
@@ -1287,7 +1303,19 @@
         "INVALID_INPUT": "geçersiz giriş",
         "PLACEHOLDER": "We couldn't find any project quotas",
         "FILTER_PLACEHOLDER": "Search by name(exact match)",
-        "QUOTA_USED": "Quota used"
+        "QUOTA_USED": "Quota used",
+        "SYSTEM_QUOTA": "Global storage quota",
+        "SYSTEM_QUOTA_NOT_SET": "not set",
+        "EDIT_SYSTEM_QUOTA": "Edit Global Storage Quota",
+        "SET_SYSTEM_QUOTA": "Set the storage quota for the whole instance. Enter -1 to remove it.",
+        "SYSTEM_QUOTA_LIMIT": "Global quota limit",
+        "SYSTEM_QUOTA_ENFORCE": "Enforce on registry writes",
+        "SYSTEM_QUOTA_ENFORCE_TIP": "When enabled, pushes are denied once usage reaches the limit. Deletions and garbage collection stay allowed.",
+        "SYSTEM_QUOTA_ENFORCED": "enforced",
+        "SYSTEM_QUOTA_ALLOCATED": "Allocated to projects",
+        "SYSTEM_QUOTA_UNLIMITED_PROJECTS": "{{count}} projects without limit",
+        "SYSTEM_QUOTA_MEASURED": "measured on the storage volume",
+        "SYSTEM_QUOTA_ACCOUNTED": "accounted from Harbor's blob table"
     },
     "WEEKLY": {
         "MONDAY": "Pazartesi",
@@ -1373,7 +1401,6 @@
         "MSG_SCHEDULE_RESET": "Çöp Toplama programı sıfırlandı",
         "PARAMETERS": "Parameters",
         "DELETE_UNTAGGED": "Allow garbage collection on untagged artifacts",
-        "DELETE_TAG": "Allow garbage collection to remove tag files from backend storage",
         "EXPLAIN": "GC is a compute intensive operation that may impact registry performance",
         "EXPLAIN_TIME_WINDOW": "Artifacts uploaded in the past 2 hours(the default window) are excluded from garbage collection",
         "DRY_RUN_SUCCESS": "Triggered dry run successfully",
@@ -1452,6 +1479,11 @@
         "MATCHES_TAGS": "Etiketleri eşleşir",
         "MATCHES_EXCEPT_TAGS": "Etiketler hariç eşleşir",
         "TAG_SEPARATOR": "Enter multiple comma separated tags, tag*, or **. Optionally include all untagged artifacts when applying the ‘including’ or ‘excluding’ selector by checking the box above.",
+        "PATTERN_ENGINE": "Pattern engine",
+        "ENGINE_DOUBLESTAR": "Doublestar",
+        "ENGINE_REGEX": "RegEx",
+        "REGEX_REP_SEPARATOR": "Enter a regular expression that matches the full repository name, for example library/.*",
+        "REGEX_TAG_SEPARATOR": "Enter a regular expression that matches the full tag, for example v\\d+\\.\\d+\\.\\d+. Optionally include all untagged artifacts by checking the box above.",
         "LABELS": "Etiketler",
         "MATCHES_LABELS": "Eşleşen Etiketler",
         "MATCHES_EXCEPT_LABELS": "Etiketler hariç eşleşmeler",
@@ -1518,6 +1550,8 @@
         "REP_SEPARATOR": "Birden fazla depo girin, virgülle ayırarak: repo, repo*, veya **",
         "TAGS": "Etiketler",
         "TAG_SEPARATOR": "Birden fazla etiket girin, virgülle ayırarak: etiket, etiket*, veya **",
+        "REGEX_REP_SEPARATOR": "Enter a regular expression that matches the full repository name, for example library/.*",
+        "REGEX_TAG_SEPARATOR": "Enter a regular expression that matches the full tag, for example v\\d+\\.\\d+\\.\\d+",
         "EDIT_TITLE": "Etiket Değişmezlik Kuralını Düzenle",
         "EXC": " hariç ",
         "MAT": " eşleşen ",
@@ -1612,8 +1646,7 @@
         "SCANNED_BY": "Scanned by:",
         "IMAGE_SCANNERS": "Image Scanners",
         "ALL_SCANNERS": "All scanners",
-        "HELP_INFO_1": "The default scanner has been installed. To install other scanners refer to the ",
-        "HELP_INFO_2": "documentation.",
+        "DEFAULT_SCANNER_INSTALLED": "The default scanner has been installed.",
         "NO_DEFAULT_SCANNER": "No default scanner"
     },
     "DISTRIBUTION": {
@@ -2160,5 +2193,10 @@
         "PUSH_PERMISSION_TOOLTIP": "Push izni aynı zamanda pull iznini de gerektirir.",
         "NOT_FOUND": "Hiçbir rol bulunamadı!",
         "SEARCH_BY_NAME": "İsme göre ara"
+    },
+    "WHATS_NEW": {
+        "TITLE": "What's new in Harbor",
+        "EMPTY": "No summary for this version yet.",
+        "FULL_NOTES": "Full release notes on GitHub"
     }
 }

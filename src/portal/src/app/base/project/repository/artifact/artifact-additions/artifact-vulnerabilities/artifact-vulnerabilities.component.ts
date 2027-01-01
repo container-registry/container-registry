@@ -315,6 +315,19 @@ export class ArtifactVulnerabilitiesComponent implements OnInit, OnDestroy {
         );
     }
 
+    getEmptyTableText(): string {
+        if (this.hasViewInitWithDelay && this.resultBarChartComponent?.error) {
+            return 'VULNERABILITY.STATE.SCAN_FAILED';
+        }
+        if (
+            this.hasViewInitWithDelay &&
+            this.resultBarChartComponent?.stopped
+        ) {
+            return 'VULNERABILITY.STATE.SCAN_STOPPED';
+        }
+        return 'VULNERABILITY.CHART.TOOLTIPS_TITLE_ZERO';
+    }
+
     handleScanOverview(scanOverview: any): any {
         if (scanOverview) {
             return Object.values(scanOverview)[0];

@@ -17,7 +17,8 @@ import { SessionService } from '../../shared/services/session.service';
 import { MessageHandlerService } from '../../shared/services/message-handler.service';
 import { PasswordSettingComponent } from './password-setting.component';
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
-import { of } from 'rxjs';
+import { Router } from '@angular/router';
+import { of, throwError } from 'rxjs';
 import { InlineAlertComponent } from '../../shared/components/inline-alert/inline-alert.component';
 import { SharedTestingModule } from '../../shared/shared.module';
 
@@ -29,6 +30,7 @@ describe('PasswordSettingComponent', () => {
     };
     let fakeSessionService = {
         getCurrentUser: () => true,
+        clear: () => {},
     };
     let fakeMessageHandlerService = {
         showSuccess: () => {},
@@ -149,5 +151,22 @@ describe('PasswordSettingComponent', () => {
         const newPasswordInput1: HTMLInputElement =
             fixture.nativeElement.querySelector('#newPassword');
         expect(newPasswordInput1).toBeNull();
+    });
+
+    it('should go to sign-in when the session expired in forced mode', () => {
+        const clear = spyOn(fakeSessionService, 'clear');
+        const navigate = spyOn(TestBed.inject(Router), 'navigate');
+        spyOn(fakePasswordSettingService, 'changePassword').and.returnValue(
+            throwError(() => ({ status: 401 }))
+        );
+        spyOnProperty(component, 'isValid').and.returnValue(true);
+        component.openForced();
+        component.close();
+        expect(component.opened).toBeTrue();
+        component.doOk();
+        expect(component.opened).toBeFalse();
+        expect(component.forced).toBeFalse();
+        expect(clear).toHaveBeenCalled();
+        expect(navigate).toHaveBeenCalledWith(['/account/sign-in']);
     });
 });

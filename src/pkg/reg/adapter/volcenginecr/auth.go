@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/volcengine/volcengine-go-sdk/service/cr"
@@ -30,6 +31,7 @@ import (
 type Credential modifier.Modifier
 
 type volcCredential struct {
+	mu        sync.Mutex // guards the cached credential, not held during the API call
 	client    *cr.CR
 	registry  string
 	authCache *authCache
@@ -56,7 +58,10 @@ func (c *volcCredential) Modify(r *http.Request) (err error) {
 	if c.client == nil {
 		return errNilVolcCrClient
 	}
-	if !c.isCacheAuthValid() {
+	c.mu.Lock()
+	cached, valid := c.authCache, c.isCacheAuthValid()
+	c.mu.Unlock()
+	if !valid {
 		log.Debugf("update token %s\n", r.Host)
 		authResp, err := c.client.GetAuthorizationToken(&cr.GetAuthorizationTokenInput{
 			Registry: &c.registry,
@@ -67,18 +72,19 @@ func (c *volcCredential) Modify(r *http.Request) (err error) {
 		if authResp == nil || authResp.Username == nil || authResp.Token == nil || authResp.ExpireTime == nil {
 			return errors.New("[VolcengineCR] GetAuthorizationToken output nil")
 		}
-		c.authCache.username = *authResp.Username
-		c.authCache.password = *authResp.Token
 		expireTime, err := time.Parse(time.RFC3339, *authResp.ExpireTime)
 		if err != nil {
 			log.Errorf("fail to parse expire time returned: %v", err)
 			return fmt.Errorf("[VolcengineCR] fail to parse expire time returned: %v", err)
 		}
-		c.authCache.expireAt = &expireTime
+		cached = &authCache{username: *authResp.Username, password: *authResp.Token, expireAt: &expireTime}
+		c.mu.Lock()
+		c.authCache = cached
+		c.mu.Unlock()
 	} else {
 		log.Debug("token cached")
 	}
-	r.SetBasicAuth(c.authCache.username, c.authCache.password)
+	r.SetBasicAuth(cached.username, cached.password)
 	return nil
 }
 
