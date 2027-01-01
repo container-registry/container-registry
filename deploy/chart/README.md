@@ -182,6 +182,10 @@ image:
   source: upstream   # 8gcr (default) | upstream
 ```
 
+`image.source: upstream` is deprecated and will be removed in the chart for
+Harbor 2.18. Until then it stays the rollback path to goharbor 2.15 and 2.16;
+the install notes and `task helm:values-lint` warn when it is set.
+
 Override an individual image with `<component>.image.{registry,repository,tag,digest}`
 — `repository` is the path without the registry host, and `digest` pins by
 sha256 instead of the tag. For an air-gapped mirror, set `global.imageRegistry`
@@ -1026,7 +1030,7 @@ Kubernetes: `>=1.28.0-0`
 | core.autoscaling | object | See [values.yaml](values.yaml) | HorizontalPodAutoscaler configuration. When enabled the chart OMITS the static `replicas:` field on the Deployment so HPA owns the replica count. `maxReplicas` is REQUIRED. Tracks upstream goharbor/harbor-helm#1068. |
 | core.config | object | {} | Harbor Core application config (converted to env vars in ConfigMap) Any Harbor Core config can be set here without chart changes |
 | core.configureUserSettings | string | `""` | Initial user settings JSON applied on first boot |
-| core.defaultProjectName | string | `nil` | Project that receives pushes and pulls without a project in the path (DEFAULT_PROJECT_NAME). Applied on every start and locked in the UI; a missing project is created as private. "" turns the fallback off; null leaves it to the UI. |
+| core.defaultProjectName | string | `nil` | DEPRECATED: use `core.config.DEFAULT_PROJECT_NAME`. DEFAULT_PROJECT_NAME in `global.env`, `core.config`, `core.secret` or `core.extraEnv` wins over this value. Project that receives pushes and pulls without a project in the path (DEFAULT_PROJECT_NAME). Applied on every start and locked in the UI; a missing project is created as private. "" turns the fallback off; null leaves it to the UI. |
 | core.deploymentStrategy | object | {} | Deployment strategy. Unset renders RollingUpdate with maxSurge/maxUnavailable 25%; unset rollingUpdate keys default to 25%. `type: Recreate` must not set `rollingUpdate`. Releases from older charts: see Troubleshooting before switching to Recreate. |
 | core.existingSecret | string | `""` | Use existing secret for Core secret. Requires `existingSecretSecretKey`: the chart never uses the core secret as the encryption key. |
 | core.existingSecretKey | string | `"secret"` | Key in existing secret containing the Core secret |
@@ -1173,7 +1177,8 @@ Kubernetes: `>=1.28.0-0`
 | gateway.parentRefs | list | `[]` | Gateway parent references |
 | gateway.routeOverrides | object | `{}` | Per-group overrides keyed by route group: `core` (the /api/, /v2/, ... API + data paths) and `default` (the portal / catch-all). Each group accepts `timeouts` (merged over gateway.timeouts, group wins) and `filters` (replaces gateway.filters for that group). |
 | gateway.timeouts | object | `{}` | Timeouts applied to every generated rule. Gateway API durations (e.g. "0s", "3600s"). Keys: `request`, `backendRequest`. The registry data path (`/v2/`) often needs a long `backendRequest` for large layer pushes — set it here for all rules, or per-group under `routeOverrides`. |
-| global | object | `{"imageRegistry":"","priorityClassName":"","revisionHistoryLimit":3}` | Global defaults inherited by all components |
+| global | object | `{"env":{},"imageRegistry":"","priorityClassName":"","revisionHistoryLimit":3}` | Global defaults inherited by all components |
+| global.env | object | {} | Env vars for core and jobservice, for Harbor settings both read. Flattened like `core.config`; overrides chart defaults, and `core.config` / `jobservice.env` override it. A key the chart renders from a typed value (`network.webhookEgress.policy` -> `HARBOR_WEBHOOK_EGRESS_POLICY`) is overridden too, but skips that value's schema validation: prefer the typed value. |
 | global.imageRegistry | string | `""` | Override the registry host for ALL component images at once (air-gap / mirror). When set it wins over per-component `image.registry` and `image.source`. Repository paths are preserved, so a flat mirror works (`global.imageRegistry=mirror.io` -> `mirror.io/8gcr/harbor-core`). Propagated to subcharts; the valkey subchart image must be mirrored/overridden separately (it may not honor this). |
 | global.priorityClassName | string | `""` | Priority class name for all component pods |
 | global.revisionHistoryLimit | int | `3` | Number of old ReplicaSets to retain (K8s default is 10) |
@@ -1186,7 +1191,7 @@ Kubernetes: `>=1.28.0-0`
 | harborAdminPassword | string | `""` | Harbor admin password (initial setup). **REQUIRED** unless `existingSecretAdminPassword` is set. Do not use the legacy default `Harbor12345` — it is publicly known. For production reference a pre-created Secret via `existingSecretAdminPassword` rather than passing the value here. Rotate from the Harbor UI after first login. |
 | image | object | `{"pullPolicy":"IfNotPresent","source":"8gcr"}` | Global image settings |
 | image.pullPolicy | string | `"IfNotPresent"` | Image pull policy for all Harbor components |
-| image.source | string | `"8gcr"` | Image source preset: `8gcr` (8gcr builds, default) or `upstream` (docker.io/goharbor/*). Selects the registry + per-component repository for every component. Per-component `image.registry`/`image.repository` override it; `global.imageRegistry` overrides the registry on top. See the `harbor.image.sourceMap` helper for the exact map (upstream renames the registry image to `registry-photon` and trivy to `trivy-adapter-photon`). |
+| image.source | string | `"8gcr"` | Image source preset: `8gcr` (8gcr builds, default) or `upstream` (docker.io/goharbor/*). Selects the registry + per-component repository for every component. Per-component `image.registry`/`image.repository` override it; `global.imageRegistry` overrides the registry on top. See the `harbor.image.sourceMap` helper for the exact map (upstream renames the registry image to `registry-photon` and trivy to `trivy-adapter-photon`). `upstream` is DEPRECATED and will be removed in the chart for Harbor 2.18. Until then it stays the rollback path to goharbor 2.15 and 2.16. |
 | imageCredentials | object | `{}` | Credentials to pull images imageCredentials:   registry: xyz.com   username: xxx   password: yyy   email: zzz@xyz.com |
 | imagePullSecrets | list | [] | List of image pull secrets |
 | ingress | object | `{"annotations":{"nginx.ingress.kubernetes.io/proxy-body-size":"0"},"autoGenCert":true,"className":"","core":"","enabled":true,"hosts":[],"labels":{},"tls":[]}` | Ingress configuration |

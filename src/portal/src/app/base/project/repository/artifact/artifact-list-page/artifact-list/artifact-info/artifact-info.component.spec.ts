@@ -13,7 +13,11 @@
 // limitations under the License.
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { of } from 'rxjs';
-import { ArtifactInfoComponent } from './artifact-info.component';
+import {
+    ArtifactInfoComponent,
+    overviewFromArtifact,
+} from './artifact-info.component';
+import { ArtifactService } from 'ng-swagger-gen/services/artifact.service';
 import { SharedTestingModule } from 'src/app/shared/shared.module';
 import { RepositoryService } from 'ng-swagger-gen/services/repository.service';
 import { UserPermissionService } from '../../../../../../../shared/services';
@@ -28,6 +32,30 @@ describe('ArtifactInfoComponent', () => {
     };
     let signedInUser: any = { username: 'admin' };
     const fakeSession = { getCurrentUser: () => signedInUser };
+    const index = {
+        digest: 'sha256:index',
+        annotations: { 'org.opencontainers.image.title': 'nginx-index' },
+        tags: [{ name: '1.0' }],
+        references: [{ child_digest: 'sha256:child' }],
+    };
+    const child = {
+        digest: 'sha256:child',
+        extra_attrs: {
+            config: {
+                Labels: {
+                    'org.opencontainers.image.title': 'nginx',
+                    'org.opencontainers.image.description': 'Web server',
+                    'org.opencontainers.image.source':
+                        'https://github.com/nginx/nginx',
+                    'org.opencontainers.image.url': 'javascript:alert(1)',
+                },
+            },
+        },
+    };
+    const fakedArtifactService = {
+        listArtifacts: () => of([index]),
+        getArtifact: () => of(child),
+    };
     const fakedUserPermissionService = {
         getPermission() {
             return of(true);
@@ -42,6 +70,10 @@ describe('ArtifactInfoComponent', () => {
                 {
                     provide: RepositoryService,
                     useValue: FakedRepositoryService,
+                },
+                {
+                    provide: ArtifactService,
+                    useValue: fakedArtifactService,
                 },
                 {
                     provide: UserPermissionService,
@@ -67,7 +99,9 @@ describe('ArtifactInfoComponent', () => {
 
     it('should hide Edit and the add hint from anonymous visitors', async () => {
         await fixture.whenStable();
+        spyOn(fakedArtifactService, 'listArtifacts').and.returnValue(of([]));
         signedInUser = null;
+        compRepo.refresh();
         fixture.detectChanges();
         expect(
             fixture.nativeElement.querySelector('#info-edit-button')
@@ -76,5 +110,28 @@ describe('ArtifactInfoComponent', () => {
             'REPOSITORY.NO_INFO_READONLY'
         );
         signedInUser = { username: 'admin' };
+    });
+
+    it('should build an overview from the image annotations when there is no description', async () => {
+        await fixture.whenStable();
+        fixture.detectChanges();
+        expect(compRepo.overview.title).toEqual('nginx-index');
+        expect(compRepo.overview.from).toEqual('1.0');
+        expect(compRepo.overview.links).toEqual([
+            { key: 'source', url: 'https://github.com/nginx/nginx' },
+        ]);
+        const el: HTMLElement =
+            fixture.nativeElement.querySelector('.overview');
+        expect(el.textContent).toContain('Web server');
+        expect(fixture.nativeElement.querySelector('.no-info-div')).toBeNull();
+    });
+
+    it('should not build an overview without useful annotations', () => {
+        expect(overviewFromArtifact({ annotations: { a: 'b' } })).toBeNull();
+        expect(
+            overviewFromArtifact({
+                annotations: { 'org.opencontainers.image.version': '1.2' },
+            }).version
+        ).toEqual('1.2');
     });
 });
