@@ -108,7 +108,6 @@ func Test_login_PreCheck(t *testing.T) {
 	}
 }
 
-<<<<<<< HEAD
 func TestLoginResolveQuotesControlCharacters(t *testing.T) {
 	for payload, want := range map[string]string{
 		"principal=alice%40example.com&password=x":     "alice@example.com",
@@ -126,7 +125,9 @@ func TestLoginResolveQuotesControlCharacters(t *testing.T) {
 		if e.Operator != want || e.ResourceName != want {
 			t.Errorf("%s: got operator %q resource %q, want %q", payload, e.Operator, e.ResourceName, want)
 		}
-=======
+	}
+}
+
 // The portal posts the login form with the principal and the password percent-encoded,
 // the audit event has to record the principal the user typed.
 func Test_login_Resolve_principal(t *testing.T) {
@@ -160,6 +161,5 @@ func Test_login_Resolve_principal(t *testing.T) {
 				t.Errorf("resolver.Resolve() operator = %q, resource name = %q, want %q", got.Operator, got.ResourceName, tt.wantLogin)
 			}
 		})
->>>>>>> ee7abe7f9 (fix(audit): record the decoded principal of login events (#24448))
 	}
 }
