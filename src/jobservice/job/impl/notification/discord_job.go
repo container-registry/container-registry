@@ -149,16 +149,22 @@ func (dj *DiscordJob) execute(params map[string]any) error {
 		retryAfter := resp.Header.Get("Retry-After")
 		if retryAfter != "" {
 			if seconds, err := strconv.Atoi(retryAfter); err == nil && seconds > 0 {
+				if seconds > 60 {
+					seconds = 60
+				}
 				dj.logger.Infof("rate limited by Discord, waiting %d seconds", seconds)
 				time.Sleep(time.Duration(seconds) * time.Second)
 				return errors.New("rate limited by Discord, job should be retried")
 			}
 		}
 		var respData map[string]any
-		jsonBody, _ := io.ReadAll(resp.Body)
+		jsonBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		_ = json.Unmarshal(jsonBody, &respData) // best-effort parse; empty respData falls through below
 		if retryAfterVal, ok := respData["retry_after"]; ok {
 			if seconds, ok := retryAfterVal.(float64); ok && seconds > 0 {
+				if seconds > 60 {
+					seconds = 60
+				}
 				dj.logger.Infof("rate limited by Discord, waiting %.0f seconds", seconds)
 				time.Sleep(time.Duration(seconds) * time.Second)
 				return errors.New("rate limited by Discord, job should be retried")
@@ -170,7 +176,7 @@ func (dj *DiscordJob) execute(params map[string]any) error {
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		body, err := io.ReadAll(resp.Body)
+		body, err := io.ReadAll(io.LimitReader(resp.Body, 1024))
 		if err != nil {
 			dj.logger.Errorf("error to read response body, error: %s", err)
 		}
