@@ -39,6 +39,7 @@ import { ActivatedRoute, convertToParamMap, ParamMap } from '@angular/router';
 import { Repository as NewRepository } from '../../../../../ng-swagger-gen/models/repository';
 import { SharedTestingModule } from '../../../shared/shared.module';
 import { GridViewComponent } from './gridview/grid-view.component';
+import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 
 import { SessionService } from '../../../shared/services/session.service';
 
@@ -146,6 +147,7 @@ describe('RepositoryComponentGridview (inline template)', () => {
         TestBed.configureTestingModule({
             imports: [SharedTestingModule],
             declarations: [RepositoryGridviewComponent, GridViewComponent],
+            schemas: [CUSTOM_ELEMENTS_SCHEMA],
             providers: [
                 { provide: ActivatedRoute, useValue: fakedActivatedRoute },
                 { provide: ErrorHandler, useValue: fakedErrorHandler },
