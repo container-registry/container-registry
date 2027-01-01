@@ -130,7 +130,7 @@ func (c *controllerTestSuite) TestDelete() {
 	mock.OnAnything(c.artCtl, "List").Return([]*artifact.Artifact{art}, nil)
 	mock.OnAnything(c.artCtl, "Delete").Return(nil)
 	c.repoMgr.On("Delete", mock.Anything, mock.Anything).Return(nil)
-	err := c.ctl.Delete(nil, 1)
+	err := c.ctl.Delete(orm.NewContext(nil, &ormtesting.FakeOrmer{}), 1)
 	c.Require().Nil(err)
 }
 

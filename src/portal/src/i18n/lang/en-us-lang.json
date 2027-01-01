@@ -132,7 +132,9 @@
         "NEW_PWD": "New Password",
         "CONFIRM_PWD": "Confirm Password",
         "SAVE_SUCCESS": "User password changed successfully.",
-        "PASS_TIPS": "8-128 characters long with at least 1 uppercase, 1 lowercase and 1 number"
+        "PASS_TIPS": "8-128 characters long with at least 1 uppercase, 1 lowercase and 1 number",
+        "FORCED_TITLE": "Set a New Admin Password",
+        "FORCED_TIPS": "The admin account still uses the default password. Set a new password to continue."
     },
     "CHANGE_PREF": {
         "TITLE": "Preferences",
@@ -149,7 +151,8 @@
         "LOGOUT": "Log Out"
     },
     "GLOBAL_SEARCH": {
-        "PLACEHOLDER": "Search {{param}}..."
+        "PLACEHOLDER": "Search {{param}}...",
+        "SHORTCUT": "Press Ctrl+K (Cmd+K on Mac) to search from any page"
     },
     "TOP_NAV": {
         "DATETIME_RENDERING_DEFAULT": "Default"
@@ -186,10 +189,14 @@
         "LEGACY_LOGS": "Audit Logs (Legacy)",
         "TASKS": "Tasks",
         "HARBOR_API_MANAGEMENT": "Harbor API V2.0",
+        "WHATS_NEW": "What's new",
+        "DOCUMENTATION": "Documentation",
+        "FEEDBACK": "Feedback",
         "DISTRIBUTIONS": {
             "NAME": "Distributions",
             "INSTANCES": "Instances"
-        }
+        },
+        "DOCUMENTATION": "Documentation"
     },
     "USER": {
         "ADD_ACTION": "New User",
@@ -353,7 +360,9 @@
         "GROUP_NAME_REQUIRED": "Group name is required",
         "NON_EXISTENT_GROUP": "Group name does not exist",
         "GROUP_ALREADY_ADDED": "Group name has been already added to this project",
-        "BUILT_IN": "Built-in"
+        "BUILT_IN": "Built-in",
+        "BUILT_IN_ROLES": "Built-in roles",
+        "CUSTOM_ROLES": "Custom roles"
     },
     "ROBOT_ACCOUNT": {
         "NAME": "Name",
@@ -854,7 +863,8 @@
         "ADDITIONAL_INFO": "Add Additional Info",
         "REPO_NAME": "Repository",
         "MARKDOWN": "Styling with Markdown is supported",
-        "LAST_MODIFIED": "Last Modified Time"
+        "LAST_MODIFIED": "Last Modified Time",
+        "MORE_PULL_COMMANDS": "More pull commands"
     },
     "SUMMARY": {
         "QUOTAS": "quotas",
@@ -1116,6 +1126,8 @@
             "OTHER_STATUS": "Not Scanned",
             "QUEUED": "Queued",
             "ERROR": "View Log",
+            "SCAN_FAILED": "The scan failed. No result is available.",
+            "SCAN_STOPPED": "The scan was stopped. No result is available.",
             "SCANNING": "Scanning",
             "STOPPED": "Scan stopped"
         },
@@ -1161,7 +1173,8 @@
         "REPORTED_BY": "Reported by {{scanner}}",
         "NO_SCANNER": "NO SCANNER",
         "TRIGGER_STOP_SUCCESS": "Triggered stopping scan successfully",
-        "STOP_NOW": "Stop Scan Vulnerability"
+        "STOP_NOW": "Stop Scan Vulnerability",
+        "NOT_SCANNED_HELP": "No scan report exists for this artifact yet. Not scanned does not mean it has no vulnerabilities: scan it to find out."
     },
     "PUSH_IMAGE": {
         "TITLE": "Push Command",
@@ -1369,7 +1382,6 @@
         "MSG_SCHEDULE_RESET": "Garbage Collection schedule has been reset",
         "PARAMETERS": "Parameters",
         "DELETE_UNTAGGED": "Allow garbage collection on untagged artifacts",
-        "DELETE_TAG": "Allow garbage collection to remove tag files from backend storage",
         "EXPLAIN": "GC is a compute intensive operation that may impact registry performance",
         "EXPLAIN_TIME_WINDOW": "Artifacts uploaded in the past 2 hours(the default window) are excluded from garbage collection",
         "DRY_RUN_SUCCESS": "Triggered dry run successfully",
@@ -1608,8 +1620,7 @@
         "SCANNED_BY": "Scanned by:",
         "IMAGE_SCANNERS": "Image Scanners",
         "ALL_SCANNERS": "All scanners",
-        "HELP_INFO_1": "The default scanner has been installed. To install other scanners refer to the ",
-        "HELP_INFO_2": "documentation.",
+        "DEFAULT_SCANNER_INSTALLED": "The default scanner has been installed.",
         "NO_DEFAULT_SCANNER": "No default scanner"
     },
     "DISTRIBUTION": {
@@ -2156,5 +2167,10 @@
         "PUSH_PERMISSION_TOOLTIP": "The push permission also requires the pull permission.",
         "NOT_FOUND": "We couldn't find any roles!",
         "SEARCH_BY_NAME": "Search by name"
+    },
+    "WHATS_NEW": {
+        "TITLE": "What's new in Harbor",
+        "EMPTY": "No summary for this version yet.",
+        "FULL_NOTES": "Full release notes on GitHub"
     }
 }

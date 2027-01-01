@@ -18,9 +18,11 @@ package summary
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/goharbor/harbor/src/pkg/auditext/fact"
 	"github.com/goharbor/harbor/src/pkg/auditext/model"
 )
 
@@ -29,6 +31,13 @@ const MaxLength = 1024
 
 // configurationType entries list their changes after a colon, as written.
 const configurationType = "configuration"
+
+// ScanTypeKey is the fact that tells an SBOM generation from a vulnerability scan.
+const ScanTypeKey = "scan.type"
+
+const generateSBOM = "generate sbom"
+
+var sbomScan = fact.Fact{Key: ScanTypeKey, Value: "sbom"}
 
 type verb struct {
 	base string
@@ -44,6 +53,8 @@ var verbs = map[string]verb{
 	"scan":   {"scan", "scanned"},
 	"login":  {"log in", "logged in"},
 	"logout": {"log out", "logged out"},
+
+	generateSBOM: {"generate the SBOM of", "generated the SBOM of"},
 }
 
 // Describe returns the summary sentence for the entry. The resolver's own
@@ -87,11 +98,14 @@ func Describe(a *model.AuditLogExt) string {
 	return truncate(b.String(), MaxLength)
 }
 
-// operationWord names an artifact create a push, which is what the client did.
+// operationWord names what was done: an artifact create is a push, a scan of type sbom generates an SBOM.
 func operationWord(a *model.AuditLogExt) string {
 	op := strings.ToLower(a.Operation)
 	if op == "create" && a.ResourceType == "artifact" {
 		return "push"
+	}
+	if op == "scan" && slices.Contains(a.OperationFacts.Facts(), sbomScan) {
+		return generateSBOM
 	}
 	return op
 }

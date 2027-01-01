@@ -33,6 +33,10 @@ import (
 const (
 	pgUniqueViolation     = "23505"
 	pgForeignKeyViolation = "23503"
+	pgQueryCanceled       = "57014"
+	// PostgreSQL 18+ reports ON DELETE/UPDATE RESTRICT violations as
+	// restrict_violation instead of foreign_key_violation.
+	pgRestrictViolation = "23001"
 )
 
 var (
@@ -108,9 +112,16 @@ func IsDuplicateKeyError(err error) bool {
 	return false
 }
 
+// IsQueryCanceledError reports whether the database canceled the query, which it does at statement_timeout
+func IsQueryCanceledError(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == pgQueryCanceled
+}
+
 func isViolatingForeignKeyConstraintError(err error) bool {
 	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == pgForeignKeyViolation {
+	if errors.As(err, &pgErr) &&
+		(pgErr.Code == pgForeignKeyViolation || pgErr.Code == pgRestrictViolation) {
 		return true
 	}
 

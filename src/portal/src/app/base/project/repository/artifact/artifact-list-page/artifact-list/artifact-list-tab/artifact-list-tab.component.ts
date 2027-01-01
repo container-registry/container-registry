@@ -1204,10 +1204,10 @@ export class ArtifactListTabComponent implements OnInit, OnDestroy {
         if (from.sbom_overview) {
             to.sbom_overview = from.sbom_overview;
         }
-        if (from.sbom_overview.sbom_digest) {
+        if (from.sbom_overview?.sbom_digest) {
             to.sbomDigest = from.sbom_overview.sbom_digest;
         }
-        if (from.accessories !== undefined && from.accessories.length > 0) {
+        if (from.accessories?.length > 0) {
             to.accessories = from.accessories;
         }
     }
