@@ -45,7 +45,6 @@ func unlinkedIdentity(email, username string) *oidc.UserInfo {
 func TestResolveOIDCUserIgnoresUnverifiedEmail(t *testing.T) {
 	testCtl := withUserCtl(t)
 	notFoundSubIss(testCtl)
-	testCtl.On("GetByName", mock.Anything, "dave").Return(nil, errors.NotFoundError(nil))
 
 	info := unlinkedIdentity("admin@example.com", "dave")
 	info.EmailVerified = false
@@ -53,6 +52,7 @@ func TestResolveOIDCUserIgnoresUnverifiedEmail(t *testing.T) {
 	require.Error(t, err)
 	assert.Nil(t, u)
 	testCtl.AssertNotCalled(t, "GetByEmail", mock.Anything, mock.Anything)
+	testCtl.AssertNotCalled(t, "GetByName", mock.Anything, mock.Anything)
 	testCtl.AssertNotCalled(t, "LinkExistingUserToOIDC", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 }
 
@@ -67,7 +67,6 @@ func TestResolveOIDCUserLinksByEmail(t *testing.T) {
 	notFoundSubIss(testCtl)
 	testCtl.On("GetByEmail", mock.Anything, "alice@example.com").
 		Return(&models.User{UserID: 7, Username: "alice", Email: "alice@example.com"}, nil)
-	testCtl.On("GetByName", mock.Anything, "alice-idp").Return(nil, errors.NotFoundError(nil))
 	testCtl.On("HasOIDCIdentity", mock.Anything, 7).Return(false, nil)
 	testCtl.On("LinkExistingUserToOIDC", mock.Anything, 7, "new-sub", "https://idp.example.com", mock.Anything, mock.Anything).
 		Return(nil)
@@ -80,40 +79,36 @@ func TestResolveOIDCUserLinksByEmail(t *testing.T) {
 	testCtl.AssertCalled(t, "LinkExistingUserToOIDC", mock.Anything, 7, "new-sub", "https://idp.example.com", mock.Anything, mock.Anything)
 }
 
-// An unlinked identity whose login name matches an unlinked local account links to it.
-func TestResolveOIDCUserLinksByLoginName(t *testing.T) {
+func TestResolveOIDCUserDoesNotLinkByLoginName(t *testing.T) {
 	testCtl := withUserCtl(t)
 	notFoundSubIss(testCtl)
 	testCtl.On("GetByEmail", mock.Anything, "bob@idp.example.com").Return(nil, errors.NotFoundError(nil))
-	testCtl.On("GetByName", mock.Anything, "bob").
-		Return(&models.User{UserID: 9, Username: "bob"}, nil)
-	testCtl.On("HasOIDCIdentity", mock.Anything, 9).Return(false, nil)
-	testCtl.On("LinkExistingUserToOIDC", mock.Anything, 9, "new-sub", "https://idp.example.com", mock.Anything, mock.Anything).
-		Return(nil)
-	testCtl.On("Get", mock.Anything, 9, mock.Anything).
-		Return(&models.User{UserID: 9, Username: "bob"}, nil)
 
 	u, err := resolveOIDCUser(context.Background(), unlinkedIdentity("bob@idp.example.com", "bob"), []byte(`{}`))
-	require.NoError(t, err)
-	assert.Equal(t, 9, u.UserID)
-	testCtl.AssertCalled(t, "LinkExistingUserToOIDC", mock.Anything, 9, "new-sub", "https://idp.example.com", mock.Anything, mock.Anything)
+	require.Error(t, err)
+	assert.Nil(t, u)
+	assert.True(t, errors.IsErr(err, errors.ForbiddenCode))
+	testCtl.AssertNotCalled(t, "GetByName", mock.Anything, mock.Anything)
+	testCtl.AssertNotCalled(t, "LinkExistingUserToOIDC", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	testCtl.AssertNotCalled(t, "OnboardOIDCUser", mock.Anything, mock.Anything)
 }
 
-// Email and login name matching two different accounts must not link either of them.
-func TestResolveOIDCUserRefusesAmbiguousMatch(t *testing.T) {
+func TestResolveOIDCUserLinksByVerifiedEmailNotLoginName(t *testing.T) {
 	testCtl := withUserCtl(t)
 	notFoundSubIss(testCtl)
 	testCtl.On("GetByEmail", mock.Anything, "admin@example.com").
 		Return(&models.User{UserID: 1, Username: "admin", Email: "admin@example.com"}, nil)
-	testCtl.On("GetByName", mock.Anything, "carol").
-		Return(&models.User{UserID: 2, Username: "carol"}, nil)
+	testCtl.On("HasOIDCIdentity", mock.Anything, 1).Return(false, nil)
+	testCtl.On("LinkExistingUserToOIDC", mock.Anything, 1, "new-sub", "https://idp.example.com", mock.Anything, mock.Anything).
+		Return(nil)
+	testCtl.On("Get", mock.Anything, 1, mock.Anything).
+		Return(&models.User{UserID: 1, Username: "admin"}, nil)
 
 	u, err := resolveOIDCUser(context.Background(), unlinkedIdentity("admin@example.com", "carol"), []byte(`{}`))
-	require.Error(t, err)
-	assert.Nil(t, u)
-	assert.True(t, errors.IsErr(err, errors.ForbiddenCode))
-	testCtl.AssertNotCalled(t, "LinkExistingUserToOIDC", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
-	testCtl.AssertNotCalled(t, "OnboardOIDCUser", mock.Anything, mock.Anything)
+	require.NoError(t, err)
+	assert.Equal(t, 1, u.UserID)
+	testCtl.AssertNotCalled(t, "GetByName", mock.Anything, mock.Anything)
+	testCtl.AssertCalled(t, "LinkExistingUserToOIDC", mock.Anything, 1, "new-sub", "https://idp.example.com", mock.Anything, mock.Anything)
 }
 
 // A matching account that already has an OIDC identity must not gain a second one.
