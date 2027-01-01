@@ -882,6 +882,22 @@ BEGIN
 END
 $$;
 
+-- Registry endpoints: the further chart repositories of a helm-repository endpoint, as JSON.
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM pg_class
+        WHERE oid = to_regclass('registry') AND relkind IN ('r', 'p')
+    ) AND NOT EXISTS (
+        SELECT 1 FROM pg_attribute
+        WHERE attrelid = to_regclass('registry')
+          AND attname = 'chart_repositories' AND NOT attisdropped
+    ) THEN
+        ALTER TABLE registry ADD COLUMN chart_repositories TEXT;
+    END IF;
+END
+$$;
+
 -- Global storage quota (harbor-next #839, theme A). Singleton row: the
 -- instance-wide hard limit in bytes and whether registry writes are denied
 -- once usage reaches it. Absence of the row means "no global quota".

@@ -16,10 +16,12 @@ package reg
 
 import (
 	"context"
+	"encoding/json"
 
 	commonthttp "github.com/goharbor/harbor/src/common/http"
 	"github.com/goharbor/harbor/src/lib/config"
 	"github.com/goharbor/harbor/src/lib/errors"
+	"github.com/goharbor/harbor/src/lib/log"
 	"github.com/goharbor/harbor/src/lib/q"
 	"github.com/goharbor/harbor/src/pkg/reg/adapter"
 	"github.com/goharbor/harbor/src/pkg/reg/dao"
@@ -57,6 +59,8 @@ import (
 	_ "github.com/goharbor/harbor/src/pkg/reg/adapter/quay"
 	// register the TencentCloud TCR adapter
 	_ "github.com/goharbor/harbor/src/pkg/reg/adapter/tencentcr"
+	// register the Helm chart repository adapter
+	_ "github.com/goharbor/harbor/src/pkg/reg/adapter/helmrepository"
 	// register the VolcEngine CR Registry adapter
 	_ "github.com/goharbor/harbor/src/pkg/reg/adapter/volcenginecr"
 )
@@ -120,7 +124,9 @@ func (m *manager) List(ctx context.Context, query *q.Query) ([]*model.Registry, 
 	for _, registry := range registries {
 		r, err := fromDaoModel(registry)
 		if err != nil {
-			return nil, err
+			// one damaged row must not hide the others
+			log.Errorf("skipping registry %d: %v", registry.ID, err)
+			continue
 		}
 		regs = append(regs, r)
 	}
@@ -183,6 +189,12 @@ func getLocalRegistry() *model.Registry {
 	}
 }
 
+// chartRepositories is the content of registry.chart_repositories.
+type chartRepositories struct {
+	AdditionalURLs      []string `json:"additional_urls,omitempty"`
+	AnyPublicRepository bool     `json:"any_public_repository,omitempty"`
+}
+
 // FromDaoModel converts DAO layer registry model to replication model.
 // Also, if access secret is provided, decrypt it.
 func fromDaoModel(registry *dao.Registry) (*model.Registry, error) {
@@ -199,6 +211,14 @@ func fromDaoModel(registry *dao.Registry) (*model.Registry, error) {
 		Status:        registry.Status,
 		CreationTime:  registry.CreationTime,
 		UpdateTime:    registry.UpdateTime,
+	}
+
+	if registry.ChartRepositories != "" {
+		var more chartRepositories
+		if err := json.Unmarshal([]byte(registry.ChartRepositories), &more); err != nil {
+			return nil, errors.Wrapf(err, "chart repositories of registry %d", registry.ID)
+		}
+		r.AdditionalURLs, r.AnyPublicRepository = more.AdditionalURLs, more.AnyPublicRepository
 	}
 
 	if len(registry.AccessKey) != 0 {
@@ -235,6 +255,14 @@ func toDaoModel(registry *model.Registry) (*dao.Registry, error) {
 		Status:        registry.Status,
 		CreationTime:  registry.CreationTime,
 		UpdateTime:    registry.UpdateTime,
+	}
+
+	if len(registry.AdditionalURLs) > 0 || registry.AnyPublicRepository {
+		raw, err := json.Marshal(chartRepositories{registry.AdditionalURLs, registry.AnyPublicRepository})
+		if err != nil {
+			return nil, err
+		}
+		m.ChartRepositories = string(raw)
 	}
 
 	if registry.Credential != nil && len(registry.Credential.AccessKey) != 0 {

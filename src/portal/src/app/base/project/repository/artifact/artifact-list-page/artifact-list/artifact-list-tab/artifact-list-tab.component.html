@@ -15,6 +15,7 @@
             <clr-dg-action-bar class="action-bar">
                 <div>
                     <button
+                        *ngIf="!isAnonymous"
                         id="scan-btn"
                         [clrLoading]="scanBtnState"
                         type="button"
@@ -34,6 +35,7 @@
                         <span>{{ 'VULNERABILITY.SCAN_NOW' | translate }}</span>
                     </button>
                     <button
+                        *ngIf="!isAnonymous"
                         id="generate-sbom-btn"
                         [clrLoading]="generateSbomBtnState"
                         type="button"
@@ -65,6 +67,7 @@
                             clrPosition="bottom-left"
                             *clrIfOpen>
                             <button
+                                *ngIf="!isAnonymous"
                                 clrDropdownItem
                                 id="stop-scan"
                                 [clrLoading]="stopBtnState"
@@ -79,6 +82,7 @@
                                 }}</span>
                             </button>
                             <button
+                                *ngIf="!isAnonymous"
                                 clrDropdownItem
                                 id="stop-sbom-btn"
                                 [clrLoading]="stopBtnState"
@@ -95,6 +99,7 @@
                                 <span>{{ 'SBOM.STOP' | translate }}</span>
                             </button>
                             <div
+                                *ngIf="!isAnonymous"
                                 class="dropdown-divider"
                                 role="separator"
                                 aria-hidden="true"></div>
@@ -110,10 +115,11 @@
                                 {{ 'REPOSITORY.COPY_DIGEST_ID' | translate }}
                             </div>
                             <div
+                                *ngIf="!isAnonymous"
                                 class="dropdown-divider"
                                 role="separator"
                                 aria-hidden="true"></div>
-                            <clr-dropdown>
+                            <clr-dropdown *ngIf="!isAnonymous">
                                 <button
                                     id="artifact-list-add-labels"
                                     class="action-dropdown-item"
@@ -151,6 +157,7 @@
                                 </clr-dropdown-menu>
                             </clr-dropdown>
                             <div
+                                *ngIf="!isAnonymous"
                                 id="artifact-list-copy"
                                 class="action-dropdown-item"
                                 aria-label="retag"

@@ -8243,6 +8243,16 @@ definitions:
         type: string
         description: Armored OpenPGP public keys that the content of this registry endpoint is signed with.
         x-nullable: true
+      additional_urls:
+        type: array
+        description: Further chart repositories of a 'helm-repository' endpoint in search order, after url. At most 19.
+        items:
+          type: string
+        x-omitempty: true
+      any_public_repository:
+        type: boolean
+        description: Whether a 'helm-repository' endpoint also serves public chart repositories that are not listed, by their host and path only. Off by default. Turning it on needs the permission to edit registries; every user of its projects can then make Harbor fetch from any public host.
+        x-nullable: true
       description:
         type: string
         description: Description of the registry.
@@ -8296,6 +8306,15 @@ definitions:
         type: string
         description: Armored OpenPGP public keys that the content of this registry endpoint is signed with.
         x-nullable: true
+      additional_urls:
+        type: array
+        description: Further chart repositories of a 'helm-repository' endpoint in search order, after url. At most 19. An empty list removes them, null keeps them.
+        items:
+          type: string
+      any_public_repository:
+        type: boolean
+        description: Whether a 'helm-repository' endpoint also serves public chart repositories that are not listed, by their host and path only. Off by default. Turning it on needs the permission to edit registries; every user of its projects can then make Harbor fetch from any public host.
+        x-nullable: true
   RegistryPing:
     type: object
     properties:
@@ -8331,6 +8350,15 @@ definitions:
       ca_certificate:
         type: string
         description: The PEM-encoded CA certificate for this registry endpoint.
+        x-nullable: true
+      additional_urls:
+        type: array
+        description: Further chart repositories of a 'helm-repository' endpoint in search order, after url. At most 19.
+        items:
+          type: string
+      any_public_repository:
+        type: boolean
+        description: Whether a 'helm-repository' endpoint also serves public chart repositories that are not listed, by their host and path only. Off by default. Turning it on needs the permission to edit registries; every user of its projects can then make Harbor fetch from any public host.
         x-nullable: true
   RegistryInfo:
     type: object
@@ -9925,7 +9953,10 @@ definitions:
     enum:
       - http
       - slack
+      - matrix
       - teams
+      - discord
+      - telegram
     example: 'http'
   PayloadFormatType:
     type: string

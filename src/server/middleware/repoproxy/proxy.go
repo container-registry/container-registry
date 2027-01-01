@@ -522,12 +522,13 @@ func handleManifest(w http.ResponseWriter, r *http.Request, next http.Handler) e
 
 // serveLocalManifest falls back to the local registry after an upstream failure, or answers 503 when
 // the manifest is not stored there: a 404 would tell the client that the image does not exist.
+// An adapter that refuses the content of upstream answers 412 with its reason.
 // Harbor's own pushes, such as the SBOM of a cached image, need the 404 to go on.
 func serveLocalManifest(w http.ResponseWriter, r *http.Request, next http.Handler, art lib.ArtifactInfo, upstreamErr error) error {
 	if errors.IsNotFoundErr(upstreamErr) || errors.IsRateLimitError(upstreamErr) {
 		return upstreamErr
 	}
-	if err := upstreamManifestError(upstreamErr); errors.IsErr(err, errors.ServiceUnavailableCode) {
+	if err := upstreamManifestError(upstreamErr); errors.IsErr(err, errors.ServiceUnavailableCode) || errors.IsErr(err, errors.PreconditionCode) {
 		if _, localErr := artifact.Ctl.GetByReference(r.Context(), art.Repository, art.Reference, nil); errors.IsNotFoundErr(localErr) && !isProxySession(r.Context(), art.ProjectName) {
 			httpLib.SendError(w, err)
 			return nil

@@ -21,6 +21,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/goharbor/harbor/src/common/security"
 	robotSc "github.com/goharbor/harbor/src/common/security/robot"
@@ -28,6 +29,7 @@ import (
 	registryCtl "github.com/goharbor/harbor/src/controller/registry"
 	"github.com/goharbor/harbor/src/controller/robot"
 	"github.com/goharbor/harbor/src/lib"
+	"github.com/goharbor/harbor/src/lib/errors"
 	proModels "github.com/goharbor/harbor/src/pkg/project/models"
 	"github.com/goharbor/harbor/src/pkg/reg"
 	"github.com/goharbor/harbor/src/pkg/reg/model"
@@ -63,6 +65,7 @@ func TestManifestUpstreamFailure(t *testing.T) {
 		{"upstream wants a login", missing, proxied, model.Healthy, []int{401}, 404, true, false},
 		{"upstream refuses access", missing, proxied, model.Healthy, []int{403}, 404, true, false},
 		{"upstream limits requests", missing, proxied, model.Healthy, []int{429}, 429, false, false},
+		{"upstream itself answers 412", missing, proxied, model.Healthy, []int{412}, 503, false, false},
 		{"not a proxy project", missing, normal, model.Healthy, []int{500}, 404, true, false},
 		{"SBOM push, upstream answers 500", missing, proxied, model.Healthy, []int{500}, 404, true, true},
 		{"SBOM push, upstream fails after the check", missing, proxied, model.Healthy, []int{200, 500}, 404, true, true},
@@ -123,5 +126,18 @@ func TestManifestUpstreamFailure(t *testing.T) {
 				assert.Equal(t, tc.local, served, "handed to the local registry")
 			})
 		}
+	}
+}
+
+// An adapter that checks content refuses it with its own reason, which must reach the client.
+func TestManifestRefusedByTheAdapter(t *testing.T) {
+	refused := errors.PreconditionFailedError(errors.New("the chart has another sha256"))
+	for tag, want := range map[string]int{"missing": http.StatusPreconditionFailed, storedTag: http.StatusOK} {
+		next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+		art := lib.ArtifactInfo{ProjectName: "proxy", Repository: "proxy/library/app", Reference: tag, Tag: tag}
+		rec := httptest.NewRecorder()
+		require.NoError(t, serveLocalManifest(rec, httptest.NewRequest(http.MethodGet, "/", nil), next, art, refused))
+		assert.Equal(t, want, rec.Code, tag)
+		assert.Equal(t, tag == "missing", strings.Contains(rec.Body.String(), "another sha256"), tag)
 	}
 }
