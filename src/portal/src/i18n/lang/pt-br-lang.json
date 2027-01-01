@@ -867,6 +867,8 @@
         "ADDITIONAL_INFO": "Adicionar informação adicional",
         "MARKDOWN": "Estilização com Markdown suportada",
         "LAST_MODIFIED": "Data da última alteração",
+        "LATEST": "Latest",
+        "PUSHED": "Pushed",
         "OVERVIEW_VERSION": "Version",
         "OVERVIEW_LICENSES": "Licenses",
         "OVERVIEW_VENDOR": "Vendor",
@@ -1170,7 +1172,8 @@
             "HIGH": "Alta",
             "MEDIUM": "Média",
             "LOW": "Baixa",
-            "NONE": "Nenhuma"
+            "NONE": "Nenhuma",
+            "UNKNOWN": "Unknown"
         },
         "SINGULAR": "vulnerabilidade",
         "OVERALL_SEVERITY": "Severidade:",
