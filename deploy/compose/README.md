@@ -273,6 +273,8 @@ docker compose -f docker-compose.yaml -f docker-compose.waf.yaml up -d --build
 ```
 
 See [`waf/README.md`](waf/README.md) for the settings and for a variant with BunkerWeb.
+For only automatic HTTPS and bans for password guessing, without a firewall, see
+[`swag/README.md`](swag/README.md).
 
 ## Private CA Certificates
 

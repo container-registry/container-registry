@@ -70,3 +70,4 @@ jobs:
           docker compose config --quiet
           docker compose -f docker-compose.yaml -f docker-compose.waf.yaml config --quiet
           docker compose -f docker-compose.yaml -f docker-compose.bunkerweb.yaml config --quiet
+          docker compose -f docker-compose.yaml -f docker-compose.swag.yaml config --quiet

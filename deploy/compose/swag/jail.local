@@ -1,0 +1,20 @@
+# fail2ban for Harbor. Takes the place of SWAG's default jails. Of those, nginx-unauthorized
+# bans after 5 answers with 401, which a few docker pulls reach.
+[DEFAULT]
+# Private addresses are never banned. Some Docker setups show every visitor as one of them.
+ignoreip = 127.0.0.0/8 ::1 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
+banaction = iptables-allports
+findtime = 10m
+maxretry = 10
+bantime  = 1h
+
+[harbor-login]
+enabled = true
+port    = http,https
+logpath = /config/log/nginx/access.log
+
+[nginx-badbots]
+enabled  = true
+port     = http,https
+logpath  = /config/log/nginx/access.log
+maxretry = 2

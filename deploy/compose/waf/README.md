@@ -14,7 +14,7 @@ Two variants use the same Harbor tuning, [`harbor-crs.conf`](harbor-crs.conf):
 | Licence | Apache-2.0 | AGPL-3.0, unmodified upstream images |
 | Attacks in upload URLs | blocked | not inspected |
 | Flood of large API requests | others can still work | Harbor can hang for everyone |
-| Limits password guessing | yes | yes |
+| Limits password guessing | sign-in page, `docker login`, API | sign-in page only |
 | Bans attackers, blocks countries, bot challenge | no | yes |
 
 ## Start
@@ -84,8 +84,8 @@ working meanwhile, set `WAF_MODE=DetectionOnly`.
   Free and Pro and 200 MB on Business, so pushing a larger image layer will likely fail, and its
   [terms](https://www.cloudflare.com/service-specific-terms-application-services/) restrict
   serving large files on those plans. Not tested with Harbor.
-- **[SWAG](https://docs.linuxserver.io/images/docker-swag/)**: nginx, automatic certificates and
-  fail2ban in one container, if you do not need a WAF. Not tested with Harbor.
+- **[SWAG](../swag/README.md)**: nginx, automatic certificates and fail2ban in one container, if
+  you do not need a WAF.
 
 ## BunkerWeb
 
