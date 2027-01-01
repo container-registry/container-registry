@@ -26,20 +26,22 @@ func init() {
 
 // Registry is the model for a registry, which wraps the endpoint URL and credential of a remote registry.
 type Registry struct {
-	ID             int64     `orm:"pk;auto;column(id)"`
-	URL            string    `orm:"column(url)"`
-	Name           string    `orm:"column(name)"`
-	CredentialType string    `orm:"column(credential_type);default(basic)"`
-	AccessKey      string    `orm:"column(access_key)" filter:"false"`
-	AccessSecret   string    `orm:"column(access_secret)" filter:"false"`
-	Type           string    `orm:"column(type)"`
-	Insecure       bool      `orm:"column(insecure)"`
-	CACertificate  string    `orm:"column(ca_certificate);null" filter:"false"`
-	SigningKeys    string    `orm:"column(signing_keys);null" filter:"false"`
-	Description    string    `orm:"column(description)"`
-	Status         string    `orm:"column(health)"`
-	CreationTime   time.Time `orm:"column(creation_time);auto_now_add"`
-	UpdateTime     time.Time `orm:"column(update_time);auto_now"`
+	ID             int64  `orm:"pk;auto;column(id)"`
+	URL            string `orm:"column(url)"`
+	Name           string `orm:"column(name)"`
+	CredentialType string `orm:"column(credential_type);default(basic)"`
+	AccessKey      string `orm:"column(access_key)" filter:"false"`
+	AccessSecret   string `orm:"column(access_secret)" filter:"false"`
+	Type           string `orm:"column(type)"`
+	Insecure       bool   `orm:"column(insecure)"`
+	CACertificate  string `orm:"column(ca_certificate);null" filter:"false"`
+	SigningKeys    string `orm:"column(signing_keys);null" filter:"false"`
+	// ChartRepositories is JSON, see chartRepositories of the manager
+	ChartRepositories string    `orm:"column(chart_repositories);null" filter:"false"`
+	Description       string    `orm:"column(description)"`
+	Status            string    `orm:"column(health)"`
+	CreationTime      time.Time `orm:"column(creation_time);auto_now_add"`
+	UpdateTime        time.Time `orm:"column(update_time);auto_now"`
 }
 
 // TableName is required by beego orm to map Registry to table registry

@@ -60,6 +60,17 @@ func (m *managerTestSuite) TestList() {
 	m.dao.AssertExpectations(m.T())
 }
 
+func (m *managerTestSuite) TestListSkipsAnUnreadableRow() {
+	mock.OnAnything(m.dao, "List").Return([]*dao.Registry{
+		{ID: 1, ChartRepositories: "{not json"},
+		{ID: 2},
+	}, nil)
+	registries, err := m.mgr.List(nil, nil)
+	m.Require().Nil(err)
+	m.Require().Equal(1, len(registries))
+	m.Equal(int64(2), registries[0].ID)
+}
+
 func (m *managerTestSuite) TestGet() {
 	mock.OnAnything(m.dao, "Get").Return(&dao.Registry{
 		ID: 1,
@@ -68,6 +79,17 @@ func (m *managerTestSuite) TestGet() {
 	m.Require().Nil(err)
 	m.Equal(int64(1), registry.ID)
 	m.dao.AssertExpectations(m.T())
+}
+
+func (m *managerTestSuite) TestChartRepositoriesRoundTrip() {
+	for _, want := range []*model.Registry{{}, {AdditionalURLs: []string{"https://b", "https://a"}, AnyPublicRepository: true}} {
+		d, err := toDaoModel(want)
+		m.Require().NoError(err)
+		got, err := fromDaoModel(d)
+		m.Require().NoError(err)
+		m.Equal(want.AdditionalURLs, got.AdditionalURLs)
+		m.Equal(want.AnyPublicRepository, got.AnyPublicRepository)
+	}
 }
 
 func (m *managerTestSuite) TestSigningKeysRoundTrip() {

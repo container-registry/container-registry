@@ -807,7 +807,17 @@
         "PLACEHOLDER": "엔드포인트를 찾을 수 없습니다!",
         "CA_CERTIFICATE": "CA 인증서",
         "CA_CERTIFICATE_TOOLTIP": "이 레지스트리에 대한 추가 CA 인증서를 신뢰하기 위해 PEM 인코딩된 CA 인증서를 제공하십시오. 사용자 지정 CA가 시스템 CA 풀에 추가되어 Harbor가 시스템 서명 인증서와 사용자 지정 서명 인증서를 모두 신뢰할 수 있습니다. 시스템 CA 풀만 사용하려면 비워두세요. 이 필드는 '원격 인증서 확인'이 활성화된 경우에만 사용할 수 있습니다.",
-        "CA_CERTIFICATE_HELPER": "선택 사항입니다. 이 엔드포인트에 대한 자체 서명 또는 개인 CA 인증서를 신뢰하려면 여기에 PEM 인코딩된 CA 인증서를 붙여넣으십시오. 인증서가 시스템 CA 풀에 추가되며 이를 바꾸지 않습니다."
+        "CA_CERTIFICATE_HELPER": "선택 사항입니다. 이 엔드포인트에 대한 자체 서명 또는 개인 CA 인증서를 신뢰하려면 여기에 PEM 인코딩된 CA 인증서를 붙여넣으십시오. 인증서가 시스템 CA 풀에 추가되며 이를 바꾸지 않습니다.",
+        "HELM_REPOSITORIES": "More Chart Repositories",
+        "HELM_REPOSITORIES_HELPER": "A short chart name is looked up in the endpoint URL first, then in these repositories from top to bottom. The first one that has the chart is used.",
+        "HELM_REPOSITORY_URL": "Chart repository {{number}}",
+        "HELM_REPOSITORY_ADD": "Add chart repository",
+        "HELM_REPOSITORY_UP": "Move up",
+        "HELM_REPOSITORY_DOWN": "Move down",
+        "HELM_REPOSITORY_REMOVE": "Remove",
+        "HELM_ANY_PUBLIC": "Any Public Repository",
+        "HELM_ANY_PUBLIC_HELPER": "Turning this on needs the permission to edit registries, so use it with care: every user of the project can then make Harbor fetch charts from any public host, by their long name (host/path/chart).",
+        "HELM_NO_LOGIN": "A login is only possible with exactly one chart repository and Any Public Repository off. Saving removes a stored login."
     },
     "REPOSITORY": {
         "COPY_DIGEST_ID": "Digest 복사",
@@ -865,6 +875,16 @@
         "REPO_NAME": "저장소",
         "MARKDOWN": "마크다운 스타일링 지원",
         "LAST_MODIFIED": "마지막 수정 시간",
+        "NO_INFO_READONLY": "No description for this repository.",
+        "LATEST": "Latest",
+        "PUSHED": "Pushed",
+        "OVERVIEW_VERSION": "Version",
+        "OVERVIEW_LICENSES": "Licenses",
+        "OVERVIEW_VENDOR": "Vendor",
+        "OVERVIEW_SOURCE": "Source code",
+        "OVERVIEW_DOCUMENTATION": "Documentation",
+        "OVERVIEW_URL": "Website",
+        "OVERVIEW_FROM": "No description has been written yet. This overview comes from the image annotations of {{artifact}}.",
         "MORE_PULL_COMMANDS": "More pull commands"
     },
     "SUMMARY": {
@@ -1160,7 +1180,8 @@
             "HIGH": "높은",
             "MEDIUM": "중간",
             "LOW": "낮음",
-            "NONE": "없음"
+            "NONE": "없음",
+            "UNKNOWN": "Unknown"
         },
         "SINGULAR": "취약점",
         "OVERALL_SEVERITY": "취약점 심각도:",
@@ -1175,6 +1196,8 @@
         "NO_SCANNER": "스캐너 없음",
         "TRIGGER_STOP_SUCCESS": "트리거 중지 스캔이 성공적으로 수행되었습니다",
         "STOP_NOW": "스캔 중지",
+        "CVSS3_VECTOR": "CVSS v3 vector",
+        "CVSS3_SOURCES": "CVSS v3 score by source",
         "NOT_SCANNED_HELP": "No scan report exists for this artifact yet. Not scanned does not mean it has no vulnerabilities: scan it to find out."
     },
     "PUSH_IMAGE": {

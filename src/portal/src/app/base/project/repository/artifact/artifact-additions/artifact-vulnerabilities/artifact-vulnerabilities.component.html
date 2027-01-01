@@ -148,14 +148,9 @@
                     }}</span>
                 </clr-dg-cell>
                 <clr-dg-cell>
-                    <div
-                        class="clr-row mr-1"
-                        *ngFor="
-                            let item of res?.vendor_attributes?.CVSS | keyvalue
-                        ">
-                        <div class="clr-col">{{ item?.key }}:</div>
-                        <div class="clr-col">{{ item?.value?.V3Score }}</div>
-                    </div>
+                    <span class="cvss-score" [title]="cvssSources(res)">{{
+                        cvssScore(res)
+                    }}</span>
                 </clr-dg-cell>
                 <clr-dg-cell>{{ res.status }}</clr-dg-cell>
                 <clr-dg-cell>{{ res.package }}</clr-dg-cell>
@@ -181,8 +176,29 @@
                     }}
                 </clr-dg-cell>
                 <clr-dg-row-detail *clrIfExpanded>
-                    {{ 'VULNERABILITY.GRID.COLUMN_DESCRIPTION' | translate }}:
-                    {{ res.description }}
+                    <div class="vul-detail">
+                        <div>
+                            {{
+                                'VULNERABILITY.GRID.COLUMN_DESCRIPTION'
+                                    | translate
+                            }}:
+                            {{ res.description }}
+                        </div>
+                        <div class="mt-05" *ngIf="cvssVector(res) as vector">
+                            {{ 'VULNERABILITY.CVSS3_VECTOR' | translate }}:
+                            <code>{{ vector }}</code>
+                            <span class="cvss-words">{{
+                                describeCvss3Vector(vector).join(', ')
+                            }}</span>
+                        </div>
+                        <div class="mt-05" *ngIf="cvssSources(res)">
+                            {{ 'VULNERABILITY.CVSS3_SOURCES' | translate }}:
+                            {{ cvssSources(res) }}
+                        </div>
+                        <div class="mt-05" *ngIf="res.cwe_ids?.length">
+                            CWE: {{ res.cwe_ids.join(', ') }}
+                        </div>
+                    </div>
                 </clr-dg-row-detail>
             </clr-dg-row>
 

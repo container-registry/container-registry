@@ -807,7 +807,17 @@
         "PLACEHOLDER": "Uç noktaları bulamadık!",
         "CA_CERTIFICATE": "CA Sertifikası",
         "CA_CERTIFICATE_TOOLTIP": "Bu kayıt defteri için ek CA sertifikalarına güvenmek üzere PEM kodlu bir CA sertifikası sağlayın. Özel CA, sistem CA havuzuna eklenecek ve Harbor'ın hem sistem tarafından imzalanan hem de özel olarak imzalanan sertifikaları kabul etmesini sağlayacaktır. Yalnızca sistem CA havuzunu kullanmak için boş bırakın. Bu alan yalnızca 'Uzak Sertifikayı Doğrula' etkinleştirildiğinde kullanılabilir.",
-        "CA_CERTIFICATE_HELPER": "İsteğe bağlı. Bu uç nokta için kendi imzalı veya özel CA sertifikalarına güvenmek üzere PEM kodlu CA sertifikasını buraya yapıştırın. Sertifika sistem CA havuzuna eklenecek, onu değiştirmeyecektir."
+        "CA_CERTIFICATE_HELPER": "İsteğe bağlı. Bu uç nokta için kendi imzalı veya özel CA sertifikalarına güvenmek üzere PEM kodlu CA sertifikasını buraya yapıştırın. Sertifika sistem CA havuzuna eklenecek, onu değiştirmeyecektir.",
+        "HELM_REPOSITORIES": "More Chart Repositories",
+        "HELM_REPOSITORIES_HELPER": "A short chart name is looked up in the endpoint URL first, then in these repositories from top to bottom. The first one that has the chart is used.",
+        "HELM_REPOSITORY_URL": "Chart repository {{number}}",
+        "HELM_REPOSITORY_ADD": "Add chart repository",
+        "HELM_REPOSITORY_UP": "Move up",
+        "HELM_REPOSITORY_DOWN": "Move down",
+        "HELM_REPOSITORY_REMOVE": "Remove",
+        "HELM_ANY_PUBLIC": "Any Public Repository",
+        "HELM_ANY_PUBLIC_HELPER": "Turning this on needs the permission to edit registries, so use it with care: every user of the project can then make Harbor fetch charts from any public host, by their long name (host/path/chart).",
+        "HELM_NO_LOGIN": "A login is only possible with exactly one chart repository and Any Public Repository off. Saving removes a stored login."
     },
     "REPOSITORY": {
         "COPY_DIGEST_ID": "Özet Kopyala",
@@ -865,6 +875,16 @@
         "REPO_NAME": "Depo",
         "MARKDOWN": "Markdown ile stil desteklenir",
         "LAST_MODIFIED": "Last Modified Time",
+        "NO_INFO_READONLY": "No description for this repository.",
+        "LATEST": "Latest",
+        "PUSHED": "Pushed",
+        "OVERVIEW_VERSION": "Version",
+        "OVERVIEW_LICENSES": "Licenses",
+        "OVERVIEW_VENDOR": "Vendor",
+        "OVERVIEW_SOURCE": "Source code",
+        "OVERVIEW_DOCUMENTATION": "Documentation",
+        "OVERVIEW_URL": "Website",
+        "OVERVIEW_FROM": "No description has been written yet. This overview comes from the image annotations of {{artifact}}.",
         "MORE_PULL_COMMANDS": "More pull commands"
     },
     "SUMMARY": {
@@ -1160,7 +1180,8 @@
             "HIGH": "Yüksek",
             "MEDIUM": "Orta",
             "LOW": "Düşük",
-            "NONE": "Hiç"
+            "NONE": "Hiç",
+            "UNKNOWN": "Unknown"
         },
         "SINGULAR": "güvenlik açığı",
         "OVERALL_SEVERITY": "Güvenlik açığı ciddiyeti:",
@@ -1175,6 +1196,8 @@
         "NO_SCANNER": "NO SCANNER",
         "TRIGGER_STOP_SUCCESS": "Trigger stopping scan successfully",
         "STOP_NOW": "Stop Scan Vulnerability",
+        "CVSS3_VECTOR": "CVSS v3 vector",
+        "CVSS3_SOURCES": "CVSS v3 score by source",
         "NOT_SCANNED_HELP": "No scan report exists for this artifact yet. Not scanned does not mean it has no vulnerabilities: scan it to find out."
     },
     "PUSH_IMAGE": {

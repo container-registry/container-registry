@@ -26,6 +26,9 @@ func init() {
 	handlersMap := map[string][]notifier.NotificationHandler{
 		model.WebhookTopic:  {&notification.HTTPHandler{}},
 		model.SlackTopic:    {&notification.SlackHandler{}},
+		model.MatrixTopic:   {&notification.MatrixHandler{}},
+		model.TeamsTopic:    {&notification.TeamsHandler{}},
+		model.DiscordTopic:  {&notification.DiscordHandler{}},
 		model.TelegramTopic: {&notification.TelegramHandler{}},
 	}
 

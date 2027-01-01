@@ -68,13 +68,19 @@ func (s *sysInfoAPI) GetVolumes(ctx context.Context, _ systeminfo.GetVolumesPara
 	if err != nil {
 		return s.SendError(ctx, err)
 	}
+	st := &models.Storage{
+		Free:     clampToInt64(c.Free),
+		Total:    clampToInt64(c.Total),
+		Used:     clampToInt64(c.Used),
+		Driver:   c.Driver,
+		Measured: c.Measured,
+	}
+	if c.Measured {
+		at := strfmt.DateTime(c.MeasuredAt)
+		st.MeasuredAt = &at
+	}
 	return systeminfo.NewGetVolumesOK().WithPayload(&models.SystemInfo{
-		Storage: []*models.Storage{
-			{
-				Free:  clampToInt64(c.Free),
-				Total: clampToInt64(c.Total),
-			},
-		},
+		Storage: []*models.Storage{st},
 	})
 }
 
