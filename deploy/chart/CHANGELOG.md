@@ -1,17 +1,5 @@
 # Changelog
 
-## [2.1.4](https://github.com/container-registry/container-registry/compare/chart-v2.1.3...chart-v2.1.4) (2027-01-01)
-
-
-### Bug Fixes
-
-* **chart:** Keep The Registry htpasswd Line On Helm Upgrade (backport [#1913](https://github.com/container-registry/container-registry/issues/1913)) ([#1928](https://github.com/container-registry/container-registry/issues/1928)) ([e71cd81](https://github.com/container-registry/container-registry/commit/e71cd8107d2c6825b6a4a7ac5a336358073d076d))
-
-
-### Harbor Releases
-
-* **chart:** Restore Comment Spacing In Chart.yaml ([#1814](https://github.com/container-registry/container-registry/issues/1814)) ([08df32e](https://github.com/container-registry/container-registry/commit/08df32ed29af4f4b4ff3dd5b7128483596b2dfa0))
-
 ## [2.1.3](https://github.com/container-registry/container-registry/compare/chart-v2.1.2...chart-v2.1.3) (2026-12-04)
 
 

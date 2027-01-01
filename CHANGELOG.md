@@ -6,17 +6,6 @@ This changelog mirrors [GitHub Releases](https://github.com/container-registry/h
 
 ---
 
-## [2.15.17](https://github.com/container-registry/container-registry/compare/v2.15.16...v2.15.17) (2027-01-01)
-
-
-### Bug Fixes
-
-* Bump Distribution To v3.1.5 (backport [#1808](https://github.com/container-registry/container-registry/issues/1808)) ([#1810](https://github.com/container-registry/container-registry/issues/1810)) ([fbbe8cd](https://github.com/container-registry/container-registry/commit/fbbe8cd65f67ca96d634982402b75b6a93fa7be2))
-* **compose:** Keep The Trivy Cache Off The 2 GB tmpfs (backport [#1977](https://github.com/container-registry/container-registry/issues/1977)) ([#1978](https://github.com/container-registry/container-registry/issues/1978)) ([554a578](https://github.com/container-registry/container-registry/commit/554a578158a51c4a92892bd578e6fe4f469c3995))
-* Delete SBOM And Signature Accessories With Their Image In Garbage Collection (backport [#1904](https://github.com/container-registry/container-registry/issues/1904)) ([#1931](https://github.com/container-registry/container-registry/issues/1931)) ([b9e4256](https://github.com/container-registry/container-registry/commit/b9e4256293c2d9ca5091a3f25dd82dffe201783e))
-* **portal:** Show Failed And Stopped Scans In The Empty Vulnerabilities Tab (backport [#1915](https://github.com/container-registry/container-registry/issues/1915)) ([#1936](https://github.com/container-registry/container-registry/issues/1936)) ([c3db16e](https://github.com/container-registry/container-registry/commit/c3db16ec7161399f903725ef00af5b7eb3d9d8f4))
-* Return No Scan Report When Nothing Is Scannable (backport [#1746](https://github.com/container-registry/container-registry/issues/1746)) ([#1748](https://github.com/container-registry/container-registry/issues/1748)) ([aa950d2](https://github.com/container-registry/container-registry/commit/aa950d200cc5dbb935d8beee72689f70dd8da03c))
-
 ## [2.15.16](https://github.com/container-registry/container-registry/compare/v2.15.15...v2.15.16) (2026-12-02)
 
 
