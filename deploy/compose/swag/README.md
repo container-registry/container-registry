@@ -10,7 +10,7 @@ It is opt-in, the default compose file does not change. The portal no longer pub
 
 ## Start
 
-Requirements: Compose v2.24+, a domain that points to this host, and ports 80 and 443 reachable
+Requirements: Compose v2.24.4+, a domain that points to this host, and ports 80 and 443 reachable
 from the internet. There is no self-signed mode: without a valid certificate SWAG does not serve
 anything. Set up `.env` and the two key files as in the [Quick Start](../README.md#quick-start).
 `TLS_CERT` and `TLS_KEY` are not used.

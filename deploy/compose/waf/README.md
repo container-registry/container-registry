@@ -19,7 +19,7 @@ Two variants use the same Harbor tuning, [`harbor-crs.conf`](harbor-crs.conf):
 
 ## Start
 
-Requirements: Compose v2.24+, a domain that points to this host, and ports 80 and 443
+Requirements: Compose v2.24.4+, a domain that points to this host, and ports 80 and 443
 reachable from the internet for the certificate. Set up `.env` and the two key files as in
 the [Quick Start](../README.md#quick-start). `TLS_CERT` and `TLS_KEY` are not used.
 
