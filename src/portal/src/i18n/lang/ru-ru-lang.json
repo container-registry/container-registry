@@ -2367,7 +2367,10 @@
       "COLUMN_LICENSE": "Лицензия",
       "COLUMN_DESCRIPTION": "Описание",
       "FOOT_ITEMS": "Элементов",
-      "FOOT_OF": "из"
+      "FOOT_OF": "из",
+      "COLUMN_TYPE": "Type",
+      "SOURCE": "Source",
+      "SUPPLIER": "Supplier"
     },
     "STATE": {
       "OTHER_STATUS": "Нет SBOM",
