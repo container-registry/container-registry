@@ -67,39 +67,11 @@
                 }}</label>
 
                 <div class="clr-control-container">
-<<<<<<< HEAD
-                    <span
-                        *ngIf="!rolesLoaded"
-                        class="spinner spinner-inline"></span>
-                    <div class="role-radio-list" *ngIf="rolesLoaded">
-                        <clr-radio-wrapper *ngFor="let r of roles">
-                            <input
-                                clrRadio
-                                type="radio"
-                                name="member_role"
-                                id="add-group-role-{{ r.id }}"
-                                [value]="r.id"
-                                [(ngModel)]="roleId" />
-                            <label for="add-group-role-{{ r.id }}">
-                                <strong *ngIf="r.is_builtin">{{
-                                    getRoleDisplayName(r) | translate
-                                }}</strong>
-                                <span *ngIf="!r.is_builtin">{{ r.name }}</span>
-                                <span
-                                    *ngIf="r.is_builtin"
-                                    class="label label-blue role-builtin-badge"
-                                    >{{ 'MEMBER.BUILT_IN' | translate }}</span
-                                >
-                            </label>
-                        </clr-radio-wrapper>
-                    </div>
-=======
                     <hbr-role-picker
                         idPrefix="add-group-role"
                         [roleGroups]="roleGroups"
                         name="member_role"
                         [(ngModel)]="roleId"></hbr-role-picker>
->>>>>>> ece8c7804 (Group built-in and custom roles in the New Member dialog (#24484))
                 </div>
             </div>
         </form>
