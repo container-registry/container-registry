@@ -32,7 +32,7 @@ Most:
 - Portal XSS from artifact metadata, labels, repository descriptions and scan results.
 
 Least / out of scope:
-- `tests/`, `make/` (packaging, installer and photon images), `tools/`, `taskfile/`, `.github/`, the Helm chart.
+- `make/` (packaging, installer and photon images), `tools/`, `taskfile/`, `.github/`, the Helm chart.
 - The embedded upstream registry (distribution/distribution) itself, unless Harbor's integration with it or the patches in `patches/distribution/` are at fault.
 - Trivy and other scanner adapters (separate repositories).
 - Generated code in `src/server/v2.0/models` and `src/server/v2.0/restapi` (report the swagger spec or template instead).

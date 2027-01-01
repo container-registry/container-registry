@@ -2,6 +2,11 @@ package token
 
 import (
 	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/pem"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -16,15 +21,38 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	if err := os.Setenv("TOKEN_PRIVATE_KEY_PATH", filepath.Clean("../../../tests/private_key.pem")); err != nil {
-		os.Exit(1)
+	os.Exit(runTokenTests(m))
+}
+
+func runTokenTests(m *testing.M) int {
+	keyDir, err := os.MkdirTemp("", "harbor-token-test-")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "create token test key dir: %v\n", err)
+		return 1
+	}
+	defer os.RemoveAll(keyDir)
+
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "generate token test RSA key: %v\n", err)
+		return 1
+	}
+	keyPath := filepath.Join(keyDir, "private_key.pem")
+	pemBytes := pem.EncodeToMemory(&pem.Block{
+		Type:  "RSA PRIVATE KEY",
+		Bytes: x509.MarshalPKCS1PrivateKey(key),
+	})
+	if err := os.WriteFile(keyPath, pemBytes, 0o600); err != nil {
+		fmt.Fprintf(os.Stderr, "write token test RSA key: %v\n", err)
+		return 1
+	}
+	if err := os.Setenv("TOKEN_PRIVATE_KEY_PATH", keyPath); err != nil {
+		fmt.Fprintf(os.Stderr, "set TOKEN_PRIVATE_KEY_PATH: %v\n", err)
+		return 1
 	}
 	config.Init()
 
-	result := m.Run()
-	if result != 0 {
-		os.Exit(result)
-	}
+	return m.Run()
 }
 
 func TestNew(t *testing.T) {

@@ -229,7 +229,6 @@ Release-please only counts commits that touch files outside of these excluded pa
 
 - `.github/`
 - `docs/`
-- `tests/`
 
 A `feat:` PR that only changes `.github/` files (e.g. a CI workflow improvement) will NOT trigger a version bump. Use `ci:` for such changes.
 

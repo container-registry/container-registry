@@ -68,5 +68,4 @@ leaves nothing run-specific.
 ## Applying it to a new implementation
 
 Run the suite unchanged against the new code. Any golden diff is drift; a deliberate behavior
-change is re-recorded with `-update` and its diff reviewed in the same PR. The API-level replay
-of the same scenarios against a running Harbor is in `tests/scan-drift`.
+change is re-recorded with `-update` and its diff reviewed in the same PR.

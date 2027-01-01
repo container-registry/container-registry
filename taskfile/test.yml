@@ -217,8 +217,12 @@ tasks:
             echo "no db-tagged test packages matched"
             exit 1
           fi
+          # Ephemeral token signing key for the DB test lane.
+          key_dir=$(mktemp -d)
+          trap 'rm -rf "${key_dir}"' EXIT
+          openssl genrsa -out "${key_dir}/private_key.pem" 2048 >/dev/null 2>&1
           # shellcheck disable=SC2086
-          TOKEN_PRIVATE_KEY_PATH="{{.ROOT_DIR}}/tests/private_key.pem" UTTEST=true go test {{.RACE_FLAGS | default ""}} -timeout=15m -tags db -p 1 -parallel 1 {{.COVER_FLAGS}} {{.TEST_FLAGS}} $pkgs
+          TOKEN_PRIVATE_KEY_PATH="${key_dir}/private_key.pem" UTTEST=true go test {{.RACE_FLAGS | default ""}} -timeout=15m -tags db -p 1 -parallel 1 {{.COVER_FLAGS}} {{.TEST_FLAGS}} $pkgs
 
   unit:
     desc: "Alias for pure unit tests"

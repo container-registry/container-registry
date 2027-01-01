@@ -221,6 +221,9 @@ jobs:
             sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc libc6-dev
           fi
 
+      - name: Ensure openssl for the test token key
+        run: command -v openssl >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y --no-install-recommends openssl)
+
       - name: Run DB unit tests
         run: task test:unit:db RACE_FLAGS="${RACE_FLAGS}" TEST_FLAGS=-count=1 SHARD_INDEX=${{ matrix.shard_index }} SHARD_TOTAL=${{ matrix.shard_total }}
 

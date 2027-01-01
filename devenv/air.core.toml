@@ -39,7 +39,6 @@ tmp_dir = "tmp"
     "dockerfile",
     "make",
     "taskfile",
-    "tests",
   ]
   exclude_file = []
   exclude_regex = ["_test\\.go$", "mock_.*\\.go$"]

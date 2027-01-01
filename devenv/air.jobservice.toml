@@ -45,7 +45,6 @@ tmp_dir = "tmp"
     "dockerfile",
     "make",
     "taskfile",
-    "tests",
   ]
 
   # Exclude specific files
