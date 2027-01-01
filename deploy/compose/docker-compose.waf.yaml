@@ -1,0 +1,53 @@
+# Opt-in WAF: Caddy with Coraza and the OWASP Core Rule Set in front of the portal.
+# docker compose -f docker-compose.yaml -f docker-compose.waf.yaml up -d
+# See waf/README.md.
+services:
+  portal:
+    # Reachable only through the WAF, which also terminates TLS
+    ports: !reset []
+    volumes: !override
+      - ../../config/nginx/proxy.conf:/etc/nginx/proxy.d/proxy.conf:ro
+
+  waf:
+    build: ./waf
+    image: ${WAF_IMAGE:-harbor-waf:local}
+    environment:
+      EXT_ENDPOINT: ${EXT_ENDPOINT}
+      # Empty: automatic. Or an e-mail address, "internal", or "<certificate> <key>"
+      WAF_TLS_LINE: ${WAF_TLS:+tls }${WAF_TLS:-}
+      WAF_MODE: ${WAF_MODE:-On}
+      WAF_LOGIN_RATE: ${WAF_LOGIN_RATE:-10}
+      WAF_AUTH_RATE: ${WAF_AUTH_RATE:-600}
+      WAF_RATE: ${WAF_RATE:-6000}
+      WAF_LARGE_RATE: ${WAF_LARGE_RATE:-30}
+      WAF_BODY_LIMIT: ${WAF_BODY_LIMIT:-131072}
+    volumes:
+      - ./waf/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./waf/harbor-crs.conf:/etc/caddy/harbor-crs.conf:ro
+      - ./config/certs:/certs:ro
+      # Certificates and the ACME account. Keep it: Let's Encrypt limits new certificates.
+      - waf-data:/data
+    ports:
+      - "${PORT_HTTP:-80}:80"
+      # Caddy listens on the port in EXT_ENDPOINT, so both sides use PORT_HTTPS
+      - "${PORT_HTTPS:-443}:${PORT_HTTPS:-443}"
+      - "${PORT_HTTPS:-443}:${PORT_HTTPS:-443}/udp"
+    read_only: true
+    tmpfs:
+      - /config
+      - /tmp:size=256M,mode=1777
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      portal:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+volumes:
+  waf-data:

@@ -68,3 +68,5 @@ jobs:
           cd deploy/compose
           cp .env.example .env
           docker compose config --quiet
+          docker compose -f docker-compose.yaml -f docker-compose.waf.yaml config --quiet
+          docker compose -f docker-compose.yaml -f docker-compose.bunkerweb.yaml config --quiet
