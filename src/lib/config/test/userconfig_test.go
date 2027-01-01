@@ -178,7 +178,12 @@ func TestConfig(t *testing.T) {
 	assert.Equal("http://myui:8888/service/token", InternalTokenServiceEndpoint())
 
 	localCoreURL := LocalCoreURL()
-	assert.Equal("http://127.0.0.1:8080", localCoreURL)
+	wantCoreURL := "http://127.0.0.1:8080"
+	// The config manager reads the environment once, at package init.
+	if v, ok := os.LookupEnv("CORE_LOCAL_URL"); ok {
+		wantCoreURL = v
+	}
+	assert.Equal(wantCoreURL, localCoreURL)
 
 	assert.True(NotificationEnable(ctx))
 	assert.Equal(int64(0), GetGCTimeWindow())

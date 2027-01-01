@@ -138,7 +138,9 @@
         "NEW_PWD": "새 비밀번호",
         "CONFIRM_PWD": "비밀번호 확인",
         "SAVE_SUCCESS": "사용자 비밀번호를 성공적으로 변경했습니다.",
-        "PASS_TIPS": "최소 1개의 대문자, 1개의 소문자, 1개의 숫자가 포함된 8~128자 길이"
+        "PASS_TIPS": "최소 1개의 대문자, 1개의 소문자, 1개의 숫자가 포함된 8~128자 길이",
+        "FORCED_TITLE": "Set a New Admin Password",
+        "FORCED_TIPS": "The admin account still uses the default password. Set a new password to continue."
     },
     "ACCOUNT_SETTINGS": {
         "PROFILE": "사용자 프로필",
@@ -149,7 +151,8 @@
         "LOGOUT": "로그아웃"
     },
     "GLOBAL_SEARCH": {
-        "PLACEHOLDER": "검색 {{param}}..."
+        "PLACEHOLDER": "검색 {{param}}...",
+        "SHORTCUT": "Press Ctrl+K (Cmd+K on Mac) to search from any page"
     },
     "TOP_NAV": {
         "DATETIME_RENDERING_DEFAULT": "디폴트"
@@ -186,6 +189,9 @@
         "LEGACY_LOGS": "감사 로그 (레거시)",
         "TASKS": "테스크",
         "HARBOR_API_MANAGEMENT": "Harbor API V2.0",
+        "WHATS_NEW": "What's new",
+        "DOCUMENTATION": "Documentation",
+        "FEEDBACK": "Feedback",
         "DISTRIBUTIONS": {
             "NAME": "배포",
             "INSTANCES": "인스턴스"
@@ -353,7 +359,9 @@
         "GROUP_NAME_REQUIRED": "그룹 이름은 필수항목입니다",
         "NON_EXISTENT_GROUP": "그룹 이름이 존재하지 않습니다",
         "GROUP_ALREADY_ADDED": "이미 프로젝트에 추가된 그룹 이름입니다",
-        "BUILT_IN": "기본 제공"
+        "BUILT_IN": "기본 제공",
+        "BUILT_IN_ROLES": "기본 제공 역할",
+        "CUSTOM_ROLES": "사용자 지정 역할"
     },
     "ROBOT_ACCOUNT": {
         "NAME": "이름",
@@ -395,6 +403,7 @@
         "REGISTRY": "레지스트리",
         "SCAN_ALL": "모두 스캔",
         "SYSTEM_VOLUMES": "시스템 볼륨",
+        "SYSTEM_QUOTA": "Global Storage Quota",
         "GARBAGE_COLLECTION": "가비지 컬렉션",
         "PURGE_AUDIT": "퍼지 감사",
         "JOBSERVICE_MONITOR": "작업 서비스 모니터링",
@@ -854,7 +863,15 @@
         "ADDITIONAL_INFO": "추가 정보 추가",
         "REPO_NAME": "저장소",
         "MARKDOWN": "마크다운 스타일링 지원",
-        "LAST_MODIFIED": "마지막 수정 시간"
+        "LAST_MODIFIED": "마지막 수정 시간",
+        "OVERVIEW_VERSION": "Version",
+        "OVERVIEW_LICENSES": "Licenses",
+        "OVERVIEW_VENDOR": "Vendor",
+        "OVERVIEW_SOURCE": "Source code",
+        "OVERVIEW_DOCUMENTATION": "Documentation",
+        "OVERVIEW_URL": "Website",
+        "OVERVIEW_FROM": "No description has been written yet. This overview comes from the image annotations of {{artifact}}.",
+        "MORE_PULL_COMMANDS": "More pull commands"
     },
     "SUMMARY": {
         "QUOTAS": "할당량",
@@ -1120,6 +1137,8 @@
             "OTHER_STATUS": "스캔되지 않음",
             "QUEUED": "큐에 등록됨",
             "ERROR": "로그 보기",
+            "SCAN_FAILED": "The scan failed. No result is available.",
+            "SCAN_STOPPED": "The scan was stopped. No result is available.",
             "SCANNING": "스캔 중",
             "STOPPED": "스캔 중지 됨"
         },
@@ -1166,7 +1185,8 @@
         "NO_SCANNER": "스캐너 없음",
         "TRIGGER_STOP_SUCCESS": "트리거 중지 스캔이 성공적으로 수행되었습니다",
         "STOP_NOW": "스캔 중지",
-        "EXPORT_CSV": "Export CSV"
+        "EXPORT_CSV": "Export CSV",
+        "NOT_SCANNED_HELP": "No scan report exists for this artifact yet. Not scanned does not mean it has no vulnerabilities: scan it to find out."
     },
     "PUSH_IMAGE": {
         "TITLE": "푸시 명령어",
@@ -1214,6 +1234,9 @@
         "NO_FILES": "이 모델에 대해 제공된 파일이 없습니다.",
         "MODEL_NO_README": "이 모델에는 README 파일이 제공되지 않습니다.",
         "FILE_TOO_LARGE": "파일이 너무 커서 처리할 수 없습니다.",
+        "DOCKERFILE": "Dockerfile",
+        "NO_DOCKERFILE_EXPLANATION": "이미지에서 Dockerfile을 찾을 수 없습니다. 이미지 레이블의 Dockerfile 콘텐츠를 사용할 수 없습니다.",
+        "NO_DOCKERFILE_SUGGESTION": "보기",
         "ITEMS": "아이템",
         "SHOW_KV": "키-값 쌍",
         "SHOW_YAML": "YAML 파일"
@@ -1288,7 +1311,19 @@
         "INVALID_INPUT": "유효하지 않은 입력",
         "PLACEHOLDER": "프로젝트를 찾을 수 없습니다",
         "FILTER_PLACEHOLDER": "이름(정확히 일치)으로 검색",
-        "QUOTA_USED": "사용된 할당량"
+        "QUOTA_USED": "사용된 할당량",
+        "SYSTEM_QUOTA": "Global storage quota",
+        "SYSTEM_QUOTA_NOT_SET": "not set",
+        "EDIT_SYSTEM_QUOTA": "Edit Global Storage Quota",
+        "SET_SYSTEM_QUOTA": "Set the storage quota for the whole instance. Enter -1 to remove it.",
+        "SYSTEM_QUOTA_LIMIT": "Global quota limit",
+        "SYSTEM_QUOTA_ENFORCE": "Enforce on registry writes",
+        "SYSTEM_QUOTA_ENFORCE_TIP": "When enabled, pushes are denied once usage reaches the limit. Deletions and garbage collection stay allowed.",
+        "SYSTEM_QUOTA_ENFORCED": "enforced",
+        "SYSTEM_QUOTA_ALLOCATED": "Allocated to projects",
+        "SYSTEM_QUOTA_UNLIMITED_PROJECTS": "{{count}} projects without limit",
+        "SYSTEM_QUOTA_MEASURED": "measured on the storage volume",
+        "SYSTEM_QUOTA_ACCOUNTED": "accounted from Harbor's blob table"
     },
     "WEEKLY": {
         "MONDAY": "월요일",
@@ -1374,7 +1409,6 @@
         "MSG_SCHEDULE_RESET": "가비지 컬렉션 일정이 초기화됐습니다",
         "PARAMETERS": "파라미터",
         "DELETE_UNTAGGED": "태그가 지정되지 않은 아티팩트에 대한 가비지 수집 허용",
-        "DELETE_TAG": "가비지 컬렉션이 백엔드 스토리지에서 태그 파일을 제거하도록 허용",
         "EXPLAIN": "가비지 컬렉션은 레지스트리 성능에 영향을 미칠 수 있는 커퓨팅 집약적 작업입니다.",
         "EXPLAIN_TIME_WINDOW": "지난 2시간(기본 기간) 동안 업로드된 아티팩트는 가비지 컬렉션에서 제외됩니다.",
         "DRY_RUN_SUCCESS": "모의 테스트가 성공적으로 실행됐습니다",
@@ -1453,6 +1487,11 @@
         "MATCHES_TAGS": "태그와 일치",
         "MATCHES_EXCEPT_TAGS": "태그를 제외하고 일치",
         "TAG_SEPARATOR": "여러 개의 쉼표로 구분된 태그(태그* 또는 **)를 입력하세요. 선택적으로 위의 확인란을 선택하여 '포함' 또는 '제외' 선택기를 적용할 때 태그가 지정되지 않은 모든 아티팩트를 포함합니다.",
+        "PATTERN_ENGINE": "Pattern engine",
+        "ENGINE_DOUBLESTAR": "Doublestar",
+        "ENGINE_REGEX": "RegEx",
+        "REGEX_REP_SEPARATOR": "Enter a regular expression that matches the full repository name, for example library/.*",
+        "REGEX_TAG_SEPARATOR": "Enter a regular expression that matches the full tag, for example v\\d+\\.\\d+\\.\\d+. Optionally include all untagged artifacts by checking the box above.",
         "LABELS": "라벨",
         "MATCHES_LABELS": "라벨과 일치",
         "MATCHES_EXCEPT_LABELS": "라벨을 제외한 일치",
@@ -1519,6 +1558,8 @@
         "REP_SEPARATOR": "쉼표로 구분된 저장소, 저장소* 또는 **를 여러 개 입력하세요.",
         "TAGS": "태그",
         "TAG_SEPARATOR": "여러 개의 쉼표로 구분된 태그(태그* 또는 **)를 입력하세요.",
+        "REGEX_REP_SEPARATOR": "Enter a regular expression that matches the full repository name, for example library/.*",
+        "REGEX_TAG_SEPARATOR": "Enter a regular expression that matches the full tag, for example v\\d+\\.\\d+\\.\\d+",
         "EDIT_TITLE": "태그 불변성 규칙 편집",
         "EXC": " 제외 ",
         "MAT": " 일치 ",
@@ -1613,8 +1654,7 @@
         "SCANNED_BY": "스캔한 사람:",
         "IMAGE_SCANNERS": "이미지 스캐너",
         "ALL_SCANNERS": "모든 스캐너",
-        "HELP_INFO_1": "기본 스캐너가 설치되었습니다. 다른 스캐너를 설치하려면 다음을 참조하십시오",
-        "HELP_INFO_2": "문서.",
+        "DEFAULT_SCANNER_INSTALLED": "기본 스캐너가 설치되었습니다.",
         "NO_DEFAULT_SCANNER": "기본 스캐너 없음"
     },
     "DISTRIBUTION": {
@@ -2161,5 +2201,10 @@
         "PUSH_PERMISSION_TOOLTIP": "Push 권한에는 Pull 권한도 필요합니다.",
         "NOT_FOUND": "역할을 찾을 수 없습니다!",
         "SEARCH_BY_NAME": "이름으로 검색"
+    },
+    "WHATS_NEW": {
+        "TITLE": "What's new in Harbor",
+        "EMPTY": "No summary for this version yet.",
+        "FULL_NOTES": "Full release notes on GitHub"
     }
 }

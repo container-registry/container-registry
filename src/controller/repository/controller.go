@@ -142,6 +142,13 @@ func (c *controller) GetByName(ctx context.Context, name string) (*model.RepoRec
 }
 
 func (c *controller) Delete(ctx context.Context, id int64) error {
+	// lock before listing: an artifact stored after the list would outlive the repository
+	return repository.WithDeleteLock(ctx, id, func(ctx context.Context) error {
+		return c.deleteLocked(ctx, id)
+	})
+}
+
+func (c *controller) deleteLocked(ctx context.Context, id int64) error {
 	candidates, err := c.artCtl.List(ctx, &q.Query{
 		Keywords: map[string]any{
 			"RepositoryID": id,

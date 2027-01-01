@@ -1031,6 +1031,32 @@ export class ArtifactListTabComponent implements OnInit, OnDestroy {
         return null;
     }
 
+    private platformCache = new WeakMap<Artifact, string[]>();
+
+    // os/arch of each image an index points to, without the usual linux/; cached per artifact object
+    platformsOf(artifact: Artifact): string[] {
+        if (!artifact) {
+            return [];
+        }
+        let platforms = this.platformCache.get(artifact);
+        if (!platforms) {
+            platforms = this.listPlatforms(artifact);
+            this.platformCache.set(artifact, platforms);
+        }
+        return platforms;
+    }
+
+    private listPlatforms(artifact: Artifact): string[] {
+        return (artifact.references || [])
+            .map(ref => ref.platform)
+            .filter(p => p?.architecture)
+            .map(p =>
+                [p.os === 'linux' ? '' : p.os, p.architecture, p.variant]
+                    .filter(Boolean)
+                    .join('/')
+            );
+    }
+
     goIntoIndexArtifact(artifact: Artifact) {
         let depth: string = '';
         if (this.depth) {
@@ -1178,10 +1204,10 @@ export class ArtifactListTabComponent implements OnInit, OnDestroy {
         if (from.sbom_overview) {
             to.sbom_overview = from.sbom_overview;
         }
-        if (from.sbom_overview.sbom_digest) {
+        if (from.sbom_overview?.sbom_digest) {
             to.sbomDigest = from.sbom_overview.sbom_digest;
         }
-        if (from.accessories !== undefined && from.accessories.length > 0) {
+        if (from.accessories?.length > 0) {
             to.accessories = from.accessories;
         }
     }

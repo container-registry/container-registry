@@ -17,6 +17,8 @@ package event
 import (
 	"github.com/goharbor/harbor/src/pkg/auditext/fact"
 	"github.com/goharbor/harbor/src/pkg/auditext/pulllink"
+	"github.com/goharbor/harbor/src/pkg/auditext/summary"
+	v1 "github.com/goharbor/harbor/src/pkg/scan/rest/v1"
 )
 
 // op is the resolver's constant operation word, never a value from the event.
@@ -37,8 +39,12 @@ func robotText(op, robot string) fact.Text {
 }
 
 // scanText shows the scanner; the repository and digest are in the resource.
-func scanText(scanner, repository, digest string) fact.Text {
-	return fact.Text{}.Fact("scanner.name", scanner).Carry("artifact.repository", repository).Carry("artifact.digest", digest)
+func scanText(scanType, scanner, repository, digest string) fact.Text {
+	t := fact.Text{}
+	if scanType == v1.ScanTypeSbom {
+		t = t.Carry(summary.ScanTypeKey, scanType).Lit("generate SBOM: ")
+	}
+	return t.Fact("scanner.name", scanner).Carry("artifact.repository", repository).Carry("artifact.digest", digest)
 }
 
 // pullText says whether the manifest came through an index on the same token or directly.

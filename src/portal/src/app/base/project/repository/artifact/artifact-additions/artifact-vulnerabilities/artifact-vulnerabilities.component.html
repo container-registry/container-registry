@@ -95,7 +95,7 @@
                     'VULNERABILITY.STATE.OTHER_STATUS' | translate
                 }}</span>
                 <ng-template #elseBlock>
-                    {{ 'VULNERABILITY.CHART.TOOLTIPS_TITLE_ZERO' | translate }}
+                    {{ getEmptyTableText() | translate }}
                 </ng-template>
             </clr-dg-placeholder>
             <clr-dg-row *clrDgItems="let res of scanningResults">

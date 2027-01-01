@@ -154,6 +154,21 @@
   margin-left: 5px;
 }
 
+.platform-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-top: 2px;
+
+  .label {
+    margin: 0;
+  }
+}
+
+.artifact-column {
+  width: 14rem;
+}
+
 .pull-command-column {
   width: 6rem;
 }

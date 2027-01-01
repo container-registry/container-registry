@@ -100,7 +100,8 @@ repository (the goharbor name) set with the default source. Mirrors keep the
 name, so the repository suffix is the signal.
 */}}
 {{- define "harbor.registry.goharbor" -}}
-{{- if or (eq (.Values.image.source | default "8gcr") "upstream") (regexMatch "(^|/)registry-photon$" (toString (.Values.registry.image | default dict).repository)) -}}true{{- end -}}
+{{- $repo := toString (.Values.registry.image | default dict).repository -}}
+{{- if or (regexMatch "(^|/)registry-photon$" $repo) (and (not $repo) (eq (.Values.image.source | default "8gcr") "upstream")) -}}true{{- end -}}
 {{- end }}
 
 {{/*
