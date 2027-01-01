@@ -518,6 +518,7 @@ tests:
       database.host: postgres.example.com
       harborAdminPassword: Harbor12345
       core.existingSecret: harbor-core-identity
+      existingSecretSecretKey: harbor-core-key
       registry.credentials.password: Changed12345
     asserts:
       - equal:
