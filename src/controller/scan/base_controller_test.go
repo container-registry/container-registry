@@ -437,7 +437,7 @@ func (suite *ControllerTestSuite) TestScanControllerScan() {
 		mock.OnAnything(suite.scanHandler, "RequiredPermissions").Return(requiredPermission).Once()
 		mock.OnAnything(suite.execMgr, "Create").Return(int64(1), nil).Once()
 		mock.OnAnything(suite.taskMgr, "CreateRecord").Return(int64(0), fmt.Errorf("failed to create task")).Once()
-		suite.Require().Error(suite.c.Scan(context.TODO(), suite.artifact))
+		suite.Require().Error(suite.c.Scan(orm.NewContext(context.TODO(), &ormtesting.FakeOrmer{}), suite.artifact))
 	}
 
 	{
@@ -454,7 +454,7 @@ func (suite *ControllerTestSuite) TestScanControllerScan() {
 		mock.OnAnything(suite.scanHandler, "MakePlaceHolder").Return(rpts, nil).Once()
 		mock.OnAnything(suite.scanHandler, "RequiredPermissions").Return(requiredPermission).Once()
 		mock.OnAnything(suite.execMgr, "Create").Return(int64(0), fmt.Errorf("failed to create execution")).Once()
-		suite.Require().Error(suite.c.Scan(context.TODO(), suite.artifact))
+		suite.Require().Error(suite.c.Scan(orm.NewContext(context.TODO(), &ormtesting.FakeOrmer{}), suite.artifact))
 	}
 }
 
@@ -530,6 +530,22 @@ func (suite *ControllerTestSuite) TestScanControllerGetReport() {
 	rep, err := suite.c.GetReport(ctx, suite.artifact, []string{v1.MimeTypeNativeReport})
 	require.NoError(suite.T(), err)
 	assert.Equal(suite.T(), 1, len(rep))
+}
+
+// TestScanControllerGetReportNothingScannable covers an unhealthy scanner and an artifact with no scannable part.
+func (suite *ControllerTestSuite) TestScanControllerGetReportNothingScannable() {
+	mock.OnAnything(suite.ar, "HasUnscannableLayer").Return(true, nil).Once()
+	mock.OnAnything(suite.ar, "Walk").Return(nil).Run(func(args mock.Arguments) {
+		walkFn := args.Get(2).(func(*artifact.Artifact) error)
+		walkFn(suite.artifact)
+	}).Once()
+	mock.OnAnything(suite.accessoryMgr, "List").Return(nil, nil).Once()
+
+	ctx := orm.NewContext(nil, &ormtesting.FakeOrmer{})
+	rep, err := suite.c.GetReport(ctx, suite.artifact, []string{v1.MimeTypeNativeReport})
+	suite.Require().NoError(err)
+	suite.Empty(rep)
+	suite.c.manager.(*reporttesting.Manager).AssertNotCalled(suite.T(), "List", mock.Anything, reportQuery(suite.registration.UUID, []string{}, []string{v1.MimeTypeNativeReport}))
 }
 
 // TestScanControllerGetScanLog ...
@@ -817,4 +833,46 @@ func (suite *ControllerTestSuite) TestScanAllSubmitsAfterTheTransaction() {
 	suite.True(recordInTransaction, "the task record must be written inside the dispatch transaction")
 	suite.Require().True(submitted, "the job must be submitted")
 	suite.False(submitInTransaction, "the job must be submitted after the dispatch transaction commits")
+}
+
+// TestScanSubmitsAfterTheTransaction covers the order of a scan and the error when jobservice takes no job.
+func (suite *ControllerTestSuite) TestScanSubmitsAfterTheTransaction() {
+	for _, submitErr := range []error{nil, fmt.Errorf("jobservice is down")} {
+		var recordInTransaction, submitted, submitInTransaction bool
+
+		mock.OnAnything(suite.ar, "Walk").Return(nil).Run(func(args mock.Arguments) {
+			walkFn := args.Get(2).(func(*artifact.Artifact) error)
+			walkFn(suite.artifact)
+		}).Once()
+		mock.OnAnything(suite.ar, "HasUnscannableLayer").Return(false, nil).Once()
+		mock.OnAnything(suite.accessoryMgr, "List").Return([]accessoryModel.Accessory{}, nil).Once()
+		mock.OnAnything(suite.scanHandler, "MakePlaceHolder").Return([]*scan.Report{{UUID: "rp-uuid-031", MimeType: v1.MimeTypeNativeReport, Status: "Success"}}, nil).Once()
+		mock.OnAnything(suite.scanHandler, "RequiredPermissions").Return([]*types.Policy{
+			{Resource: rbac.ResourceRepository, Action: rbac.ActionPull},
+			{Resource: rbac.ResourceRepository, Action: rbac.ActionScannerPull},
+		}).Once()
+		mock.OnAnything(suite.execMgr, "Create").Return(int64(31), nil).Once()
+		mock.OnAnything(suite.taskMgr, "CreateRecord").Return(int64(31), nil).Run(func(args mock.Arguments) {
+			recordInTransaction = inTransaction(args.Get(0).(context.Context))
+		}).Once()
+		suite.taskMgr.On("Submit", mock.Anything, int64(31), mock.Anything).Return(submitErr).Run(func(args mock.Arguments) {
+			submitted = true
+			submitInTransaction = inTransaction(args.Get(0).(context.Context))
+		}).Once()
+		undone := false
+		if submitErr != nil {
+			suite.c.rc.(*robottesting.Controller).On("Delete", mock.Anything, int64(1)).Return(nil).Once()
+			suite.execMgr.On("Delete", mock.Anything, int64(31)).Return(nil).Run(func(args mock.Arguments) {
+				undone = inTransaction(args.Get(0).(context.Context))
+			}).Once()
+		}
+
+		err := suite.c.Scan(orm.NewContext(context.TODO(), &ormtesting.FakeOrmer{}), suite.artifact)
+
+		suite.Equal(submitErr != nil, err != nil, "the caller must learn that no job was submitted")
+		suite.True(recordInTransaction, "the task record must be written inside a transaction")
+		suite.Require().True(submitted, "the job must be submitted")
+		suite.False(submitInTransaction, "the job must be submitted after the transaction commits")
+		suite.Equal(submitErr != nil, undone, "a refused scan must be deleted inside a transaction")
+	}
 }

@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/go-openapi/runtime"
 	"github.com/go-openapi/runtime/middleware"
@@ -198,8 +199,8 @@ func (b *BaseAPI) Links(_ context.Context, u *url.URL, total, pageNumber, pageSi
 		// the go-swagger automatically
 		q.Set("page_size", strconv.FormatInt(pageSize, 10))
 		ul.RawQuery = q.Encode()
-		// try to unescape the query
-		if escapedQuery, err := url.QueryUnescape(ul.RawQuery); err == nil {
+		// try to unescape the query; "%2B" stays escaped, a raw "+" would be read as a space
+		if escapedQuery, err := url.QueryUnescape(strings.ReplaceAll(ul.RawQuery, "%2B", "%252B")); err == nil {
 			ul.RawQuery = escapedQuery
 		} else {
 			log.Errorf("failed to unescape the query %s: %v", ul.RawQuery, err)
@@ -216,8 +217,8 @@ func (b *BaseAPI) Links(_ context.Context, u *url.URL, total, pageNumber, pageSi
 		q.Set("page", strconv.FormatInt(pageNumber+1, 10))
 		q.Set("page_size", strconv.FormatInt(pageSize, 10))
 		ul.RawQuery = q.Encode()
-		// try to unescape the query
-		if escapedQuery, err := url.QueryUnescape(ul.RawQuery); err == nil {
+		// try to unescape the query; "%2B" stays escaped, a raw "+" would be read as a space
+		if escapedQuery, err := url.QueryUnescape(strings.ReplaceAll(ul.RawQuery, "%2B", "%252B")); err == nil {
 			ul.RawQuery = escapedQuery
 		} else {
 			log.Errorf("failed to unescape the query %s: %v", ul.RawQuery, err)

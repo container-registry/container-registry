@@ -12,6 +12,4 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package collapse carries the audit decisions that let one client
-// operation be audited once.
-package collapse
+export const FEEDBACK_FORM_URL = 'https://forms.gle/4xdcofSwcjY8iN53A';

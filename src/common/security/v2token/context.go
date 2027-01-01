@@ -41,10 +41,17 @@ type tokenSecurityCtx struct {
 	// catalog is true when the token carries registry:catalog:*, which the token service grants only to principals with catalog:read
 	catalog bool
 	ctl     project.Controller
+	// tokenID is the jti, shared by the requests a client makes with one token
+	tokenID string
 }
 
 func (t *tokenSecurityCtx) Name() string {
 	return "v2token"
+}
+
+// TokenID returns the jti of the token behind the request.
+func (t *tokenSecurityCtx) TokenID() string {
+	return t.tokenID
 }
 
 func (t *tokenSecurityCtx) IsAuthenticated() bool {
@@ -102,7 +109,7 @@ func (t *tokenSecurityCtx) Can(ctx context.Context, action types.Action, resourc
 }
 
 // New creates instance of token security context based on access list and name
-func New(ctx context.Context, name string, access []*registry_token.ResourceActions) security.Context {
+func New(ctx context.Context, name, tokenID string, access []*registry_token.ResourceActions) security.Context {
 	logger := log.G(ctx)
 	m := make(map[string]map[types.Action]struct{})
 	catalog := false
@@ -146,5 +153,6 @@ func New(ctx context.Context, name string, access []*registry_token.ResourceActi
 		accessMap: m,
 		catalog:   catalog,
 		ctl:       project.Ctl,
+		tokenID:   tokenID,
 	}
 }

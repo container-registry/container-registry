@@ -33,6 +33,7 @@ import (
 const (
 	pgUniqueViolation     = "23505"
 	pgForeignKeyViolation = "23503"
+	pgQueryCanceled       = "57014"
 )
 
 var (
@@ -106,6 +107,12 @@ func IsDuplicateKeyError(err error) bool {
 	}
 
 	return false
+}
+
+// IsQueryCanceledError reports whether the database canceled the query, which it does at statement_timeout
+func IsQueryCanceledError(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == pgQueryCanceled
 }
 
 func isViolatingForeignKeyConstraintError(err error) bool {

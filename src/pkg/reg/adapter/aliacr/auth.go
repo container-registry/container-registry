@@ -17,6 +17,7 @@ package aliacr
 import (
 	"errors"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/goharbor/harbor/src/common/http/modifier"
@@ -28,6 +29,7 @@ type Credential modifier.Modifier
 
 // Implements interface Credential
 type aliyunAuthCredential struct {
+	mu                  sync.Mutex // guards the cached credential, not held during the API call
 	acrAPI              openapi
 	cacheToken          *registryTemporaryToken
 	cacheTokenExpiredAt time.Time
@@ -49,7 +51,10 @@ func NewAuth(acrAPI openapi) Credential {
 }
 
 func (a *aliyunAuthCredential) Modify(r *http.Request) (err error) {
-	if !a.isCacheTokenValid() {
+	a.mu.Lock()
+	token, valid := a.cacheToken, a.isCacheTokenValid()
+	a.mu.Unlock()
+	if !valid {
 		log.Debugf("[aliyunAuthCredential.Modify.updateToken]Host: %s\n", r.Host)
 		if a.acrAPI == nil {
 			return errors.New("acr api is nil")
@@ -58,14 +63,15 @@ func (a *aliyunAuthCredential) Modify(r *http.Request) (err error) {
 		if err != nil {
 			return err
 		}
-		a.cacheTokenExpiredAt = v.expiresAt
-		a.cacheToken.user = v.user
-		a.cacheToken.password = v.password
+		token = &registryTemporaryToken{user: v.user, password: v.password}
+		a.mu.Lock()
+		a.cacheToken, a.cacheTokenExpiredAt = token, v.expiresAt
+		a.mu.Unlock()
 	} else {
 		log.Debug("[aliyunAuthCredential] USE CACHE TOKEN!!!")
 	}
 
-	r.SetBasicAuth(a.cacheToken.user, a.cacheToken.password)
+	r.SetBasicAuth(token.user, token.password)
 	return
 }
 

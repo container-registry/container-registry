@@ -12,20 +12,30 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package collapse
+package reg
 
 import (
 	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+
+	"github.com/goharbor/harbor/src/pkg/reg/model"
 )
 
-func TestRequestMarks(t *testing.T) {
-	ctx := context.Background()
-	SkipPullAudit(ctx)
-	assert.False(t, PullAuditSkipped(ctx))
-	marks := NewRequestMarks()
-	SkipPullAudit(marks.Into(ctx))
-	assert.True(t, PullAuditSkipped(marks.Into(context.Background())), "marks set while serving reach the publish context")
+func TestSigningIssue(t *testing.T) {
+	saved := signingIssue
+	t.Cleanup(func() { signingIssue = saved })
+	signingIssue = nil
+	assert.Empty(t, SigningIssue(context.Background(), &model.Registry{}))
+
+	RegisterSigningIssue(func(_ context.Context, r *model.Registry) string {
+		if r.SigningKeys == "" {
+			return SigningIssueNoKeys
+		}
+		return ""
+	})
+	assert.Equal(t, SigningIssueNoKeys, SigningIssue(context.Background(), &model.Registry{}))
+	assert.Empty(t, SigningIssue(context.Background(), &model.Registry{SigningKeys: "k"}))
+	assert.Panics(t, func() { RegisterSigningIssue(signingIssue) })
 }

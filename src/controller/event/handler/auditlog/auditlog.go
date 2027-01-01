@@ -27,7 +27,6 @@ import (
 	"github.com/goharbor/harbor/src/lib/log"
 	"github.com/goharbor/harbor/src/lib/q"
 	"github.com/goharbor/harbor/src/pkg/auditext"
-	"github.com/goharbor/harbor/src/pkg/auditext/collapse"
 	am "github.com/goharbor/harbor/src/pkg/auditext/model"
 	"github.com/goharbor/harbor/src/pkg/auditext/summary"
 	"github.com/goharbor/harbor/src/pkg/robot"
@@ -62,7 +61,7 @@ func (h *Handler) Handle(ctx context.Context, value any) error {
 	case *event.DeleteRobotEvent:
 		addAuditLog = v.Robot.Visible
 	case *event.PullArtifactEvent:
-		addAuditLog = !config.PullAuditLogDisable(ctx) && !collapse.PullAuditSkipped(ctx) && !isScanPull(ctx, v)
+		addAuditLog = !config.PullAuditLogDisable(ctx) && !isScanPull(ctx, v)
 	default:
 		log.Errorf("Can not handler this event type! %#v", v)
 	}

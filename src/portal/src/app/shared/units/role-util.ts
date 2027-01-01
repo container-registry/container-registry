@@ -26,8 +26,17 @@ const PROTECTED_ROLE_IDS: number[] = [Roles.PROJECT_ADMIN];
 export function isProtectedRole(role: Role): boolean {
     return PROTECTED_ROLE_IDS.includes(role?.id);
 }
-// Built-ins keep their historical order (Project Admin first), customs follow.
+// Keeps the pages stable while they are fetched; sortRoles sets the shown order.
 const ROLE_SORT = 'role_id';
+
+// Shipped roles from most to fewest rights. By ID because they can be renamed.
+const BUILTIN_ROLE_ORDER: number[] = [
+    Roles.PROJECT_ADMIN,
+    Roles.PROJECT_MAINTAINER,
+    Roles.DEVELOPER,
+    Roles.GUEST,
+    Roles.LIMITED_GUEST,
+];
 
 const BUILTIN_ROLE_I18N_KEYS: Record<string, string> = {
     projectAdmin: 'MEMBER.PROJECT_ADMIN',
@@ -49,10 +58,28 @@ export function roleDisplayName(role: Role): string {
     return BUILTIN_ROLE_I18N_KEYS[role.name] ?? role.name;
 }
 
+function roleRank(role: Role): number {
+    const rank = BUILTIN_ROLE_ORDER.indexOf(role.id);
+    if (!role.is_builtin) {
+        return BUILTIN_ROLE_ORDER.length + 1;
+    }
+    return rank !== -1 ? rank : BUILTIN_ROLE_ORDER.length;
+}
+
+/** Shipped roles from most to fewest rights, then custom roles by name. */
+function sortRoles(roles: Role[]): Role[] {
+    return [...roles].sort(
+        (a, b) =>
+            roleRank(a) - roleRank(b) ||
+            a.name.localeCompare(b.name, undefined, { numeric: true })
+    );
+}
+
 /**
- * Fetches every page of roles. Custom-role creation is not capped at 100, so the
- * member/group role pickers must aggregate all pages rather than treating the
- * first page as exhaustive (otherwise roles past the 100th silently disappear).
+ * Fetches every page of roles, in the order the role pickers show them.
+ * Custom-role creation is not capped at 100, so the pickers must aggregate all
+ * pages rather than treating the first page as exhaustive (otherwise roles past
+ * the 100th silently disappear).
  */
 export function getAllRoles(roleService: RoleService): Observable<Role[]> {
     return roleService
@@ -85,6 +112,7 @@ export function getAllRoles(roleService: RoleService): Observable<Role[]> {
                 return forkJoin(rest).pipe(
                     map(pages => first.concat(...pages))
                 );
-            })
+            }),
+            map(sortRoles)
         );
 }

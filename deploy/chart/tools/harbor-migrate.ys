@@ -678,33 +678,32 @@ trivy-java-db-repo-default =: +[
   'ghcr.io/aquasecurity/trivy-java-db']
 
 defn map-trivy(legacy):
-  trivy =: legacy.trivy
-  when present?(trivy):
-    enabled =: bool-of(bool-at(trivy.enabled 'trivy.enabled') true)
-    when enabled:
-      add-info 'trivy.enabled' 'trivy.enabled':
-        'Default flipped to false in this chart — kept enabled because
-         your 2.x values had it on.'
-    severity =:
-      keep-if-not trivy.severity: 'UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL'
-    java-db-repo =:
-      keep-if-not trivy.javaDBRepository: trivy-java-db-repo-default
-    scanner =:::
-      enabled: enabled
-      debugMode: keep-if-not(trivy.debugMode false)
-      vulnType: keep-if-not(trivy.vulnType 'os,library')
-      severity: severity
-      ignoreUnfixed: keep-if-not(trivy.ignoreUnfixed false)
-      insecure: keep-if-not(trivy.insecure false)
-      gitHubToken: presence(trivy.gitHubToken)
-      skipUpdate: keep-if-not(trivy.skipUpdate false)
-      skipJavaDBUpdate: keep-if-not(trivy.skipJavaDBUpdate false)
-      offlineScan: keep-if-not(trivy.offlineScan false)
-      securityCheck: keep-if-not(trivy.securityCheck 'vuln')
-      timeout: keep-if-not(trivy.timeout '5m0s')
-      dbRepository: keep-if-not(trivy.dbRepository trivy-db-repo-default)
-      javaDBRepository: java-db-repo
-    deep-merge base-component(trivy 'trivy'): scanner
+  trivy =: legacy.trivy || {}
+  enabled =: bool-of(bool-at(trivy.enabled 'trivy.enabled') true)
+  when enabled:
+    add-info 'trivy.enabled' 'trivy.enabled':
+      'Default flipped to false in this chart — kept enabled because
+       2.x runs Trivy unless trivy.enabled is false.'
+  severity =:
+    keep-if-not trivy.severity: 'UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL'
+  java-db-repo =:
+    keep-if-not trivy.javaDBRepository: trivy-java-db-repo-default
+  scanner =:::
+    enabled: enabled
+    debugMode: keep-if-not(trivy.debugMode false)
+    vulnType: keep-if-not(trivy.vulnType 'os,library')
+    severity: severity
+    ignoreUnfixed: keep-if-not(trivy.ignoreUnfixed false)
+    insecure: keep-if-not(trivy.insecure false)
+    gitHubToken: presence(trivy.gitHubToken)
+    skipUpdate: keep-if-not(trivy.skipUpdate false)
+    skipJavaDBUpdate: keep-if-not(trivy.skipJavaDBUpdate false)
+    offlineScan: keep-if-not(trivy.offlineScan false)
+    securityCheck: keep-if-not(trivy.securityCheck 'vuln')
+    timeout: keep-if-not(trivy.timeout '5m0s')
+    dbRepository: keep-if-not(trivy.dbRepository trivy-db-repo-default)
+    javaDBRepository: java-db-repo
+  deep-merge base-component(trivy 'trivy'): scanner
 
 defn base-component(comp name):
   probe-advice comp: name
@@ -1032,30 +1031,29 @@ defn filesystem-backend(f):
           maxthreads: threads
 
 defn map-persistence(legacy):
-  p =: legacy.persistence
-  when present?(p):
-    pen =: bool-of(p.enabled true)
-    stype =: presence(p.imageChartStorage.type) || 'filesystem'
-    pvc =: p.persistentVolumeClaim
-    policy =: p.resourcePolicy
-    reg-en =: pen && (stype == 'filesystem')
-    when pen && (stype != 'filesystem'):
-      add-info 'persistence.enabled' 'registry.persistence':
-        "Registry stores images in $stype — no registry PVC needed, so
-         registry.persistence stays disabled."
-    when reg-en:
-      add-info 'persistence.enabled' '<component>.persistence.enabled':
-        'Persistence is per-component now and defaults to FALSE —
-         enabled here for the components your 2.x values used.'
-    js-en =: pen && file-logging?(legacy.jobservice.jobLoggers)
-    trivy-en =: pen && bool-of(get-in(legacy ['trivy' 'enabled']) true)
-    =>:::
-      registry:
-        persistence: pvc-block(pvc.registry reg-en policy 'registry')
-      jobservice:
-        persistence: pvc-block(pvc.jobservice.jobLog js-en policy 'jobservice')
-      trivy:
-        persistence: pvc-block(pvc.trivy trivy-en policy 'trivy')
+  p =: legacy.persistence || {}
+  pen =: bool-of(p.enabled true)
+  stype =: presence(p.imageChartStorage.type) || 'filesystem'
+  pvc =: p.persistentVolumeClaim
+  policy =: p.resourcePolicy
+  reg-en =: pen && (stype == 'filesystem')
+  when pen && (stype != 'filesystem'):
+    add-info 'persistence.enabled' 'registry.persistence':
+      "Registry stores images in $stype — no registry PVC needed, so
+       registry.persistence stays disabled."
+  when reg-en:
+    add-info 'persistence.enabled' '<component>.persistence.enabled':
+      'Persistence is per-component now and defaults to FALSE —
+       enabled here for the components that had it in 2.x.'
+  js-en =: pen && file-logging?(legacy.jobservice.jobLoggers)
+  trivy-en =: pen && bool-of(get-in(legacy ['trivy' 'enabled']) true)
+  =>:::
+    registry:
+      persistence: pvc-block(pvc.registry reg-en policy 'registry')
+    jobservice:
+      persistence: pvc-block(pvc.jobservice.jobLog js-en policy 'jobservice')
+    trivy:
+      persistence: pvc-block(pvc.trivy trivy-en policy 'trivy')
 
 defn pvc-block(claim en policy name):
   when en:
@@ -1095,16 +1093,16 @@ defn map-database(legacy):
   dtype =: presence(db.type) || 'internal'
   when present?(db.podAnnotations):
     add-info 'database.podAnnotations/podLabels' nil:
-      'No database pods in this chart — dropped.'
+      'Dropped. With postgresql.enabled=true set
+       postgresql.podAnnotations/podLabels instead.'
   if dtype == 'internal':
     then:
-      add-error 'database.type=internal' 'database.host':
-        'The internal PostgreSQL StatefulSet was removed — this chart
-         requires an external database and the install fails without
-         database.host. Provision PostgreSQL (managed PG or an operator
-         like CloudNativePG — see the chart README), pg_dump the old
-         harbor-database pod and restore it there if you keep your data,
-         then set database.host / username / password (or
+      add-error 'database.type=internal' 'postgresql.enabled / database.host':
+        'The old internal database is not converted, and the install fails
+         until you choose one. Either set postgresql.enabled=true and reuse
+         the old database PVC with the steps in docs/postgresql.md, or
+         pg_dump the old harbor-database pod, restore it into an external
+         PostgreSQL and set database.host / username / password (or
          existingSecret). Keep secretKey identical when reusing the data.'
       =>: nil
     else:

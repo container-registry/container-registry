@@ -26,6 +26,7 @@ import {
     SkipSessionRenewalService,
     HEADER_NO_SESSION_RENEWAL,
 } from './skip-session-renewal.service';
+import { PasswordChangeRequiredService } from './password-change-required.service';
 
 export const SAFE_METHODS: string[] = ['GET', 'HEAD', 'OPTIONS', 'TRACE'];
 
@@ -38,7 +39,10 @@ enum INVALID_CSRF_TOKEN {
     providedIn: 'root',
 })
 export class InterceptHttpService implements HttpInterceptor {
-    constructor(private skipSessionRenewalService: SkipSessionRenewalService) {}
+    constructor(
+        private skipSessionRenewalService: SkipSessionRenewalService,
+        private passwordChangeRequired: PasswordChangeRequiredService
+    ) {}
 
     intercept(request: HttpRequest<any>, next: HttpHandler): Observable<any> {
         // Get the csrf token from localstorage
@@ -99,6 +103,7 @@ export class InterceptHttpService implements HttpInterceptor {
             )
             .pipe(
                 catchError(error => {
+                    this.passwordChangeRequired.check(error);
                     // handle 504 error in document format from backend
                     if (error && error.status === 504) {
                         // throw 504 error in json format
