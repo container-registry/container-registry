@@ -95,31 +95,27 @@ func authDirector(d func(*http.Request)) func(*http.Request) {
 		if r == nil {
 			return
 		}
-		auth := r.Header.Get("Authorization")
-		if strings.HasPrefix(auth, "Bearer ") {
-			return // pass through user's Bearer token
-		}
-		if strings.HasPrefix(auth, "Basic ") {
-			// Exchange Basic auth for a Bearer token via the token service
-			tk, err := exchangeBasicForToken(r, auth)
-			if err != nil {
-				log.Warningf("failed to exchange basic auth: %v, using shared registry credential", err)
-			} else if tk != "" {
-				r.Header.Set("Authorization", "Bearer "+tk)
+		if detectRegistryAuthType() == "token" {
+			auth := r.Header.Get("Authorization")
+			if strings.HasPrefix(auth, "Bearer ") {
 				return
 			}
-		}
-		switch detectRegistryAuthType() {
-		case "token":
+			if strings.HasPrefix(auth, "Basic ") {
+				tk, err := exchangeBasicForToken(r, auth)
+				if err != nil {
+					log.Warningf("failed to exchange basic auth: %v, using shared registry credential", err)
+				} else if tk != "" {
+					r.Header.Set("Authorization", "Bearer "+tk)
+					return
+				}
+			}
 			if tk := getRegistryToken(r); tk != "" {
 				r.Header.Set("Authorization", "Bearer "+tk)
 				return
 			}
-			fallthrough
-		default:
-			u, p := config.RegistryCredential()
-			r.SetBasicAuth(u, p)
 		}
+		u, p := config.RegistryCredential()
+		r.SetBasicAuth(u, p)
 	}
 }
 

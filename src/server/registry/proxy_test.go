@@ -116,6 +116,8 @@ func TestAuthDirectorPreservesIncomingBearerToken(t *testing.T) {
 	tokenCache.mu.Lock()
 	tokenCache.data = make(map[string]*cachedToken)
 	tokenCache.mu.Unlock()
+	detectedAuthType = atomic.Value{}
+	detectedAuthType.Store("token")
 
 	req, _ := http.NewRequest(http.MethodGet, "http://example.com/v2/test/repo/manifests/latest", nil)
 	req.Header.Set("Authorization", "Bearer user.provided.token")
@@ -128,6 +130,8 @@ func TestAuthDirectorExchangesClientBasicAuth(t *testing.T) {
 	tokenCache.mu.Lock()
 	tokenCache.data = make(map[string]*cachedToken)
 	tokenCache.mu.Unlock()
+	detectedAuthType = atomic.Value{}
+	detectedAuthType.Store("token")
 
 	tokenServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		user, pass, ok := r.BasicAuth()
@@ -200,6 +204,35 @@ func TestAuthDirectorCachesProbeResult(t *testing.T) {
 	req2, _ := http.NewRequest(http.MethodGet, "http://example.com/v2/repo", nil)
 	authDirector(direct)(req2)
 	assert.Equal(t, 1, probeCount, "probe should NOT run again (cached)")
+}
+
+func TestAuthDirectorBasicAuthRegistryUsesSharedCredential(t *testing.T) {
+	registryServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Www-Authenticate", `Basic realm="harbor-registry-basic-realm"`)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer registryServer.Close()
+
+	detectedAuthType = atomic.Value{}
+	originalClient := probeHTTPClient
+	probeHTTPClient = registryServer.Client()
+	defer func() { probeHTTPClient = originalClient }()
+
+	t.Setenv("REGISTRY_URL", registryServer.URL)
+	t.Setenv("REGISTRY_CREDENTIAL_USERNAME", "harbor_registry_user")
+	t.Setenv("REGISTRY_CREDENTIAL_PASSWORD", "sharedpass")
+
+	for _, incoming := range []string{"Bearer client.token", "Basic Y2xpZW50OmNsaWVudA=="} {
+		req, _ := http.NewRequest(http.MethodGet, "http://example.com/v2/library/alpine/manifests/latest", nil)
+		if incoming != "" {
+			req.Header.Set("Authorization", incoming)
+		}
+		authDirector(direct)(req)
+		user, pass, ok := req.BasicAuth()
+		assert.True(t, ok)
+		assert.Equal(t, "harbor_registry_user", user)
+		assert.Equal(t, "sharedpass", pass)
+	}
 }
 
 func TestScopeFromRequest(t *testing.T) {
