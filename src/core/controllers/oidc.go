@@ -173,7 +173,7 @@ func (oc *OIDCController) Callback() {
 		// Recover the username from d.Username by default
 		username := info.Username
 		// Fix blanks in username
-		username = strings.Replace(username, " ", "_", -1)
+		username = strings.ReplaceAll(username, " ", "_")
 		oidcSettings, err := config.OIDCSetting(ctx)
 		if err != nil {
 			oc.SendInternalServerError(err)
