@@ -1,0 +1,107 @@
+# Caddy + Coraza in front of the Harbor portal. Settings come from .env, see README.md.
+{
+	servers {
+		timeouts {
+			read_header 10s
+			idle 2m
+		}
+	}
+}
+
+{$EXT_ENDPOINT} {
+	# "tls <WAF_TLS>", or nothing when WAF_TLS is empty: then Caddy gets a certificate
+	# from Let's Encrypt or ZeroSSL by itself
+	{$WAF_TLS_LINE}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	# route keeps this order: the cheap check first, then the WAF, then Harbor
+	route {
+		rate_limit {
+			# Password guessing in the sign-in form. Harbor also signs in at /c/login/ and
+			# /c/login.json, so everything that starts with /c/login counts
+			zone login {
+				match {
+					method POST
+					path /c/login*
+				}
+				key {client_ip}
+				window 1m
+				events {$WAF_LOGIN_RATE:10}
+			}
+			# Every API call and docker login with a password or robot secret
+			zone basic_auth {
+				match {
+					header_regexp Authorization "(?i)^basic "
+				}
+				key {client_ip}
+				window 1m
+				events {$WAF_AUTH_RATE:600}
+			}
+			# API requests over 10 KB, or of unknown size, are slow to inspect
+			zone large_body {
+				match {
+					not path /v2/* /pkg/*
+					header_regexp Content-Length ^[0-9]{5,}$
+				}
+				key {client_ip}
+				window 1m
+				events {$WAF_LARGE_RATE:30}
+			}
+			zone unknown_size {
+				match {
+					not path /v2/* /pkg/*
+					method POST PUT PATCH
+					not header Content-Length *
+				}
+				key {client_ip}
+				window 1m
+				events {$WAF_LARGE_RATE:30}
+			}
+			zone all {
+				key {client_ip}
+				window 1m
+				events {$WAF_RATE:6000}
+			}
+		}
+
+		coraza_waf {
+			load_owasp_crs
+			directives `
+				Include @coraza.conf-recommended
+				SecRuleEngine {$WAF_MODE:On}
+				# Audit entries would hold cookies and Authorization headers. Blocked
+				# requests are in the normal log with rule id and matched text.
+				SecAuditEngine Off
+				# Inspection costs memory and seconds of CPU per 100 KB, also for anonymous
+				# callers. The API has no file uploads, so 128 KB is plenty: about 130
+				# projects with 20 permissions each in one robot account. Uploads to /v2/
+				# and /pkg/ are not read and not limited.
+				SecRequestBodyLimit {$WAF_BODY_LIMIT:131072}
+				SecRequestBodyLimitAction Reject
+				# A robot account for many projects has thousands of JSON fields
+				SecArgumentsLimit 20000
+				# Responses are not inspected: job logs and descriptions may quote SQL errors
+				SecResponseBodyAccess Off
+				Include @crs-setup.conf.example
+				Include /etc/caddy/harbor-crs.conf
+				Include @owasp_crs/*.conf
+			`
+		}
+
+		reverse_proxy portal:8080
+	}
+
+	# Harbor's error format, so that docker and the UI show the reason
+	handle_errors 403 405 413 {
+		header Content-Type application/json
+		respond `{"errors":[{"code":"DENIED","message":"blocked by the web application firewall, the rule is in the log of the waf service"}]}`
+	}
+	handle_errors 429 {
+		header Content-Type application/json
+		respond `{"errors":[{"code":"TOOMANYREQUESTS","message":"too many requests, try again in a minute"}]}`
+	}
+}

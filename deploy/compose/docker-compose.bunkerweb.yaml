@@ -1,0 +1,116 @@
+# Opt-in WAF, alternative to docker-compose.waf.yaml: BunkerWeb (nginx, ModSecurity, CRS).
+# Adds automatic bans and country blocking. Needs about 1 GB of RAM.
+# docker compose -f docker-compose.yaml -f docker-compose.bunkerweb.yaml up -d
+# See waf/README.md.
+services:
+  portal:
+    ports: !reset []
+    volumes: !override
+      - ../../config/nginx/proxy.conf:/etc/nginx/proxy.d/proxy.conf:ro
+
+  bunkerweb:
+    image: docker.io/bunkerity/bunkerweb:1.6.20
+    environment:
+      API_WHITELIST_IP: 127.0.0.0/8 ${WAF_SUBNET:-10.213.52.0/24}
+    ports:
+      - "${PORT_HTTP:-80}:8080"
+      - "${PORT_HTTPS:-443}:8443"
+      - "${PORT_HTTPS:-443}:8443/udp"
+    networks: [default, waf-control]
+    depends_on:
+      portal:
+        condition: service_healthy
+    restart: unless-stopped
+
+  bw-scheduler:
+    image: docker.io/bunkerity/bunkerweb-scheduler:1.6.20
+    environment:
+      BUNKERWEB_INSTANCES: bunkerweb
+      API_WHITELIST_IP: 127.0.0.0/8 ${WAF_SUBNET:-10.213.52.0/24}
+      DATABASE_URI: sqlite:////data/db.sqlite3
+      SERVER_NAME: ${WAF_DOMAIN:-registry.example.com}
+      # Certificate: Let's Encrypt, or self-signed for a test without a public domain
+      AUTO_LETS_ENCRYPT: ${WAF_LETS_ENCRYPT:-yes}
+      EMAIL_LETS_ENCRYPT: ${WAF_EMAIL:-}
+      GENERATE_SELF_SIGNED_SSL: ${WAF_SELF_SIGNED:-no}
+      # Both are on by default and send data to the BunkerWeb project
+      USE_BUNKERNET: ${WAF_BUNKERNET:-no}
+      SEND_ANONYMOUS_REPORT: "no"
+
+      USE_REVERSE_PROXY: "yes"
+      REVERSE_PROXY_HOST: http://portal:8080
+      # Harbor builds the docker login address from Host, so the port must stay in it
+      REVERSE_PROXY_CUSTOM_HOST: $$http_host
+      # Harbor takes the first address as the client. Replace what the client sent, or it
+      # can forge its address in the audit log.
+      REVERSE_PROXY_HEADERS: &client-ip X-Forwarded-For $$remote_addr
+      REVERSE_PROXY_HEADERS_1: *client-ip
+      REVERSE_PROXY_HEADERS_2: *client-ip
+      # Keep Harbor's own error bodies: docker and the UI read them
+      REVERSE_PROXY_INTERCEPT_ERRORS: "no"
+      SERVE_FILES: "no"
+      ALLOWED_METHODS: GET|POST|HEAD|PUT|PATCH|DELETE|OPTIONS
+
+      # Inspection costs memory and seconds of CPU per 100 KB, also for anonymous callers.
+      # The API has no file uploads, manifests have at most 4 MB.
+      MAX_CLIENT_SIZE: 128k
+      REVERSE_PROXY_MAX_CLIENT_SIZE_2: 5m
+
+      # Layer uploads and all package requests (up- and downloads share their URLs):
+      # streamed, any size, and NOT inspected. ModSecurity keeps
+      # a whole upload in memory, so with it a 1 GB layer from anyone, even without a
+      # login, kills the nginx worker on a small host.
+      REVERSE_PROXY_HOST_1: http://portal:8080
+      REVERSE_PROXY_URL_1: "~ ^/(v2/.+/blobs/uploads/|pkg/)"
+      REVERSE_PROXY_MODSECURITY_1: "no"
+      REVERSE_PROXY_MAX_CLIENT_SIZE_1: "0"
+      REVERSE_PROXY_BUFFERING_1: "no"
+      REVERSE_PROXY_REQUEST_BUFFERING_1: "no"
+      REVERSE_PROXY_READ_TIMEOUT_1: 900s
+      REVERSE_PROXY_SEND_TIMEOUT_1: 900s
+      # Pulls and manifests: inspected, downloads are streamed
+      REVERSE_PROXY_HOST_2: http://portal:8080
+      REVERSE_PROXY_URL_2: "~ ^/v2/"
+      REVERSE_PROXY_BUFFERING_2: "no"
+      REVERSE_PROXY_READ_TIMEOUT_2: 900s
+      REVERSE_PROXY_SEND_TIMEOUT_2: 900s
+
+      MODSECURITY_SEC_RULE_ENGINE: ${WAF_MODE:-On}
+      # Audit entries would hold cookies and Authorization headers
+      MODSECURITY_SEC_AUDIT_ENGINE: "Off"
+
+      # The default of 2 requests per second is too low for the UI and for docker
+      LIMIT_REQ_URL: /
+      LIMIT_REQ_RATE: ${WAF_RATE:-200r/s}
+      LIMIT_REQ_URL_1: ^/c/login$$
+      LIMIT_REQ_RATE_1: ${WAF_LOGIN_RATE:-10r/m}
+      LIMIT_CONN_MAX_HTTP1: "100"
+
+      # Ban an address after repeated blocked requests. 401 and 404 are normal answers for
+      # docker (login challenge, new tag). With the default list, which has both, about ten
+      # pulls in a minute ban the client for a day.
+      USE_BAD_BEHAVIOR: ${WAF_BAN:-yes}
+      BAD_BEHAVIOR_STATUS_CODES: 403 405 444
+      BAD_BEHAVIOR_THRESHOLD: "20"
+      BAD_BEHAVIOR_BAN_TIME: 1h
+
+      # Countries that may not connect, e.g. "CN RU". Empty: all may
+      BLACKLIST_COUNTRY: ${WAF_BLOCK_COUNTRIES:-}
+    volumes:
+      - bw-data:/data
+      - ./waf/harbor-crs.conf:/data/configs/modsec-crs/harbor.conf:ro
+    networks: [waf-control]
+    depends_on:
+      bunkerweb:
+        condition: service_started
+    restart: unless-stopped
+
+networks:
+  # The scheduler sends its configuration to BunkerWeb on this network
+  waf-control:
+    ipam:
+      config:
+        - subnet: ${WAF_SUBNET:-10.213.52.0/24}
+
+volumes:
+  bw-data:

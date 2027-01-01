@@ -263,6 +263,23 @@ PORT_HTTPS=8443
 TLS_CONF=./config/tls.conf
 ```
 
+## Web Application Firewall
+
+To expose Harbor to the internet without other protection in front of it, add a firewall with
+the OWASP rules, automatic HTTPS and login rate limits. It is opt-in:
+
+```bash
+docker compose -f docker-compose.yaml -f docker-compose.waf.yaml up -d --build --remove-orphans
+```
+
+With `-f`, Compose no longer loads a `docker-compose.override.yaml` by itself. When you have one, add
+`-f docker-compose.override.yaml` before `-f docker-compose.waf.yaml`, not after it: the last file
+wins, and ports for the portal in your override would open a way around the firewall.
+
+See [`waf/README.md`](waf/README.md) for the settings and for a variant with BunkerWeb.
+For only automatic HTTPS and bans for password guessing, without a firewall, see
+[`swag/README.md`](swag/README.md).
+
 ## Private CA Certificates
 
 The core, jobservice, registry and exporter images trust the public CA bundle plus every PEM file in `/etc/harbor/ca` and `/harbor_cust_cert`. To reach an OIDC provider, LDAP server, S3 endpoint or replication target signed by a private CA, put the CA certificate in `config/ca/` and mount it with a `docker-compose.override.yaml` next to `docker-compose.yaml`, which `docker compose` loads automatically:

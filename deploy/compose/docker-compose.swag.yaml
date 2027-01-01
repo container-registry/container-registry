@@ -1,0 +1,35 @@
+# Opt-in reverse proxy without a WAF: SWAG (nginx, Let's Encrypt, fail2ban).
+# docker compose -f docker-compose.yaml -f docker-compose.swag.yaml up -d
+# See swag/README.md.
+services:
+  portal:
+    # Reachable only through SWAG, which also terminates TLS
+    ports: !reset []
+    volumes: !override
+      - ../../config/nginx/proxy.conf:/etc/nginx/proxy.d/proxy.conf:ro
+
+  swag:
+    image: lscr.io/linuxserver/swag:5.12.1-ls512
+    environment:
+      URL: ${SWAG_DOMAIN:-registry.example.com}
+      EMAIL: ${SWAG_EMAIL:-}
+      VALIDATION: http
+      STAGING: ${SWAG_STAGING:-false}
+    volumes:
+      # Certificates, logs and bans. Keep it: Let's Encrypt limits new certificates.
+      - swag-config:/config
+      - ./swag/harbor.conf:/config/nginx/site-confs/default.conf:ro
+      - ./swag/jail.local:/config/fail2ban/jail.local:ro
+      - ./swag/harbor-login.conf:/config/fail2ban/filter.d/harbor-login.conf:ro
+    ports:
+      - "${PORT_HTTP:-80}:80"
+      - "${PORT_HTTPS:-443}:443"
+    # fail2ban sets firewall rules inside this container
+    cap_add: [NET_ADMIN]
+    depends_on:
+      portal:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  swag-config:
