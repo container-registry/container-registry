@@ -16,6 +16,7 @@ package registry
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -32,6 +33,19 @@ func direct(req *http.Request) {
 	req.Header.Add("test-key", "test-value")
 }
 
+func resetProxyAuthState() {
+	detectedAuthType = atomic.Value{}
+	tokenCache.mu.Lock()
+	tokenCache.data = make(map[string]*cachedToken)
+	tokenCache.mu.Unlock()
+}
+
+func resetTokenCache() {
+	tokenCache.mu.Lock()
+	tokenCache.data = make(map[string]*cachedToken)
+	tokenCache.mu.Unlock()
+}
+
 func TestAuthDirectorBasicAuth(t *testing.T) {
 	// Mock registry that responds with Basic Www-Authenticate
 	registryServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -41,7 +55,7 @@ func TestAuthDirectorBasicAuth(t *testing.T) {
 	defer registryServer.Close()
 
 	// Reset probe state for each test
-	detectedAuthType = atomic.Value{}
+	resetProxyAuthState()
 
 	// Override probe client to use the test server
 	originalClient := probeHTTPClient
@@ -87,7 +101,7 @@ func TestAuthDirectorBearerToken(t *testing.T) {
 	}))
 	defer registryServer.Close()
 
-	detectedAuthType = atomic.Value{} // reset to empty (not yet probed)
+	resetProxyAuthState()
 	originalClient := probeHTTPClient
 	probeHTTPClient = registryServer.Client()
 	defer func() { probeHTTPClient = originalClient }()
@@ -113,10 +127,7 @@ func TestAuthDirectorBearerToken(t *testing.T) {
 }
 
 func TestAuthDirectorPreservesIncomingBearerToken(t *testing.T) {
-	tokenCache.mu.Lock()
-	tokenCache.data = make(map[string]*cachedToken)
-	tokenCache.mu.Unlock()
-	detectedAuthType = atomic.Value{}
+	resetProxyAuthState()
 	detectedAuthType.Store("token")
 
 	req, _ := http.NewRequest(http.MethodGet, "http://example.com/v2/test/repo/manifests/latest", nil)
@@ -127,10 +138,7 @@ func TestAuthDirectorPreservesIncomingBearerToken(t *testing.T) {
 }
 
 func TestAuthDirectorExchangesClientBasicAuth(t *testing.T) {
-	tokenCache.mu.Lock()
-	tokenCache.data = make(map[string]*cachedToken)
-	tokenCache.mu.Unlock()
-	detectedAuthType = atomic.Value{}
+	resetProxyAuthState()
 	detectedAuthType.Store("token")
 
 	tokenServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -157,8 +165,136 @@ func TestAuthDirectorExchangesClientBasicAuth(t *testing.T) {
 	assert.Equal(t, "Bearer exchanged.jwt", req.Header.Get("Authorization"))
 }
 
+func TestAuthDirectorFailClosedOnExchangeFailure(t *testing.T) {
+	resetProxyAuthState()
+	detectedAuthType.Store("token")
+
+	tokenServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer tokenServer.Close()
+
+	originalTokenURL := getTokenServiceURL
+	getTokenServiceURL = func() string { return tokenServer.URL }
+	defer func() { getTokenServiceURL = originalTokenURL }()
+
+	t.Setenv("REGISTRY_CREDENTIAL_USERNAME", "shareduser")
+	t.Setenv("REGISTRY_CREDENTIAL_PASSWORD", "sharedpass")
+
+	// A cached shared token and shared Basic credentials must not be used as a
+	// fallback when the client's own Basic credentials fail to exchange.
+	scope := "repository:test/repo:pull"
+	tokenCache.mu.Lock()
+	tokenCache.data[scope] = &cachedToken{
+		token:   "shared.cached.token",
+		expires: time.Now().Add(time.Hour),
+	}
+	tokenCache.mu.Unlock()
+
+	req, _ := http.NewRequest(http.MethodGet, "http://example.com/v2/test/repo/manifests/latest", nil)
+	req.SetBasicAuth("clientuser", "clientpass")
+	d := authDirector(direct)
+	d(req)
+
+	assert.Empty(t, req.Header.Get("Authorization"), "failed exchange must not fall back to any credentials")
+	authErr, ok := req.Context().Value(proxyAuthErrorContextKey{}).(*proxyAuthError)
+	require.True(t, ok, "director should record the authentication error")
+	assert.Equal(t, http.StatusBadGateway, authErr.status)
+}
+
+func TestAuthDirectorFailsClosedOnUnsupportedScheme(t *testing.T) {
+	resetProxyAuthState()
+	detectedAuthType.Store("token")
+
+	req, _ := http.NewRequest(http.MethodGet, "http://example.com/v2/test/repo/manifests/latest", nil)
+	req.Header.Set("Authorization", "Digest username=client")
+	authDirector(direct)(req)
+
+	assert.Empty(t, req.Header.Get("Authorization"))
+	authErr, ok := req.Context().Value(proxyAuthErrorContextKey{}).(*proxyAuthError)
+	require.True(t, ok)
+	assert.Equal(t, http.StatusUnauthorized, authErr.status)
+}
+
+func TestProxyFailClosedOnTokenExchangeFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		tokenStatus int
+		wantStatus  int
+	}{
+		{name: "token service rejects credentials", tokenStatus: http.StatusUnauthorized, wantStatus: http.StatusUnauthorized},
+		{name: "token service fails", tokenStatus: http.StatusInternalServerError, wantStatus: http.StatusBadGateway},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resetProxyAuthState()
+			detectedAuthType.Store("token")
+
+			var registryHits atomic.Int32
+			registryServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				registryHits.Add(1)
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer registryServer.Close()
+
+			tokenServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(tc.tokenStatus)
+			}))
+			defer tokenServer.Close()
+
+			originalTokenURL := getTokenServiceURL
+			getTokenServiceURL = func() string { return tokenServer.URL }
+			defer func() { getTokenServiceURL = originalTokenURL }()
+
+			t.Setenv("REGISTRY_URL", registryServer.URL)
+			t.Setenv("REGISTRY_CREDENTIAL_USERNAME", "shareduser")
+			t.Setenv("REGISTRY_CREDENTIAL_PASSWORD", "sharedpass")
+
+			tokenCache.mu.Lock()
+			tokenCache.data["repository:test/repo:pull"] = &cachedToken{
+				token:   "shared.cached.token",
+				expires: time.Now().Add(time.Hour),
+			}
+			tokenCache.mu.Unlock()
+
+			handler := newProxyForURL(registryServer.URL)
+			req := httptest.NewRequest(http.MethodGet, "http://example.com/v2/test/repo/manifests/latest", nil)
+			req.SetBasicAuth("clientuser", "clientpass")
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			assert.Equal(t, tc.wantStatus, rec.Code)
+			assert.NotEmpty(t, rec.Body.String())
+			assert.Equal(t, int32(0), registryHits.Load(), "upstream registry must not be reached")
+		})
+	}
+}
+
+func TestAuthenticateRequestNoClientAuthFallsBackToSharedBasic(t *testing.T) {
+	resetProxyAuthState()
+	detectedAuthType.Store("token")
+
+	tokenServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer tokenServer.Close()
+
+	originalTokenURL := getTokenServiceURL
+	getTokenServiceURL = func() string { return tokenServer.URL }
+	defer func() { getTokenServiceURL = originalTokenURL }()
+
+	t.Setenv("REGISTRY_CREDENTIAL_USERNAME", "shareduser")
+	t.Setenv("REGISTRY_CREDENTIAL_PASSWORD", "sharedpass")
+
+	req, _ := http.NewRequest(http.MethodGet, "http://example.com/v2/test/repo/manifests/latest", nil)
+	require.NoError(t, authenticateRequest(req))
+	user, pass, ok := req.BasicAuth()
+	require.True(t, ok)
+	assert.Equal(t, "shareduser", user)
+	assert.Equal(t, "sharedpass", pass)
+}
+
 func TestAuthDirectorProbeFailureDefaultsToBasic(t *testing.T) {
-	detectedAuthType = atomic.Value{} // reset to empty (not yet probed)
+	resetProxyAuthState()
 
 	// Registry URL that will fail to connect
 	t.Setenv("REGISTRY_URL", "http://127.0.0.1:1")
@@ -174,6 +310,7 @@ func TestAuthDirectorProbeFailureDefaultsToBasic(t *testing.T) {
 	assert.True(t, ok)
 	assert.Equal(t, "fallbackuser", user)
 	assert.Equal(t, "fallbackpass", pass)
+	assert.Nil(t, detectedAuthType.Load(), "failed probe must not be cached")
 }
 
 func TestAuthDirectorCachesProbeResult(t *testing.T) {
@@ -186,7 +323,7 @@ func TestAuthDirectorCachesProbeResult(t *testing.T) {
 	}))
 	defer registryServer.Close()
 
-	detectedAuthType = atomic.Value{} // reset to empty (not yet probed)
+	resetProxyAuthState()
 	originalClient := probeHTTPClient
 	probeHTTPClient = registryServer.Client()
 	defer func() { probeHTTPClient = originalClient }()
@@ -199,6 +336,7 @@ func TestAuthDirectorCachesProbeResult(t *testing.T) {
 	req1, _ := http.NewRequest(http.MethodGet, "http://example.com/v2/repo", nil)
 	authDirector(direct)(req1)
 	assert.Equal(t, 1, probeCount, "probe should run on first request")
+	assert.Equal(t, "basic", detectedAuthType.Load())
 
 	// Second request should use cached result, no additional probe
 	req2, _ := http.NewRequest(http.MethodGet, "http://example.com/v2/repo", nil)
@@ -207,13 +345,15 @@ func TestAuthDirectorCachesProbeResult(t *testing.T) {
 }
 
 func TestAuthDirectorBasicAuthRegistryUsesSharedCredential(t *testing.T) {
+	// Default htpasswd-backed registries intentionally use the shared
+	// credential configured for core, replacing whatever the client sent.
 	registryServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Www-Authenticate", `Basic realm="harbor-registry-basic-realm"`)
 		w.WriteHeader(http.StatusUnauthorized)
 	}))
 	defer registryServer.Close()
 
-	detectedAuthType = atomic.Value{}
+	resetProxyAuthState()
 	originalClient := probeHTTPClient
 	probeHTTPClient = registryServer.Client()
 	defer func() { probeHTTPClient = originalClient }()
@@ -222,7 +362,7 @@ func TestAuthDirectorBasicAuthRegistryUsesSharedCredential(t *testing.T) {
 	t.Setenv("REGISTRY_CREDENTIAL_USERNAME", "harbor_registry_user")
 	t.Setenv("REGISTRY_CREDENTIAL_PASSWORD", "sharedpass")
 
-	for _, incoming := range []string{"Bearer client.token", "Basic Y2xpZW50OmNsaWVudA=="} {
+	for _, incoming := range []string{"", "Bearer client.token", "Basic Y2xpZW50OmNsaWVudA=="} {
 		req, _ := http.NewRequest(http.MethodGet, "http://example.com/v2/library/alpine/manifests/latest", nil)
 		if incoming != "" {
 			req.Header.Set("Authorization", incoming)
@@ -238,61 +378,131 @@ func TestAuthDirectorBasicAuthRegistryUsesSharedCredential(t *testing.T) {
 func TestScopeFromRequest(t *testing.T) {
 	tests := []struct {
 		name     string
+		method   string
 		path     string
 		expected string
 	}{
 		{
 			name:     "nil request",
-			path:     "",
-			expected: "repository:*:pull,push",
+			expected: "",
 		},
 		{
-			name:     "full manifest path",
+			name:     "get manifest",
+			method:   http.MethodGet,
+			path:     "/v2/library/nginx/manifests/latest",
+			expected: "repository:library/nginx:pull",
+		},
+		{
+			name:     "head manifest",
+			method:   http.MethodHead,
+			path:     "/v2/library/nginx/manifests/latest",
+			expected: "repository:library/nginx:pull",
+		},
+		{
+			name:     "put manifest",
+			method:   http.MethodPut,
 			path:     "/v2/library/nginx/manifests/latest",
 			expected: "repository:library/nginx:pull,push",
 		},
 		{
-			name:     "tags list",
-			path:     "/v2/library/nginx/tags/list",
+			name:     "delete manifest",
+			method:   http.MethodDelete,
+			path:     "/v2/library/nginx/manifests/latest",
+			expected: "repository:library/nginx:delete",
+		},
+		{
+			name:     "post blob upload",
+			method:   http.MethodPost,
+			path:     "/v2/library/nginx/blobs/uploads/",
 			expected: "repository:library/nginx:pull,push",
+		},
+		{
+			name:     "patch blob upload",
+			method:   http.MethodPatch,
+			path:     "/v2/library/nginx/blobs/uploads/uuid-1",
+			expected: "repository:library/nginx:pull,push",
+		},
+		{
+			name:     "tags list",
+			method:   http.MethodGet,
+			path:     "/v2/library/nginx/tags/list",
+			expected: "repository:library/nginx:pull",
 		},
 		{
 			name:     "blobs",
+			method:   http.MethodGet,
 			path:     "/v2/library/nginx/blobs/sha256:abc123",
-			expected: "repository:library/nginx:pull,push",
+			expected: "repository:library/nginx:pull",
+		},
+		{
+			name:     "catalog",
+			method:   http.MethodGet,
+			path:     "/v2/_catalog",
+			expected: "registry:catalog:*",
+		},
+		{
+			name:     "registry login path",
+			method:   http.MethodGet,
+			path:     "/v2/",
+			expected: "",
 		},
 		{
 			name:     "single component path",
+			method:   http.MethodGet,
 			path:     "/v2/repo",
-			expected: "repository:*:pull,push",
+			expected: "",
 		},
 		{
 			name:     "non-v2 path",
+			method:   http.MethodGet,
 			path:     "/api/v2.0/projects",
-			expected: "repository:*:pull,push",
+			expected: "",
+		},
+		{
+			name:     "unknown method",
+			method:   http.MethodOptions,
+			path:     "/v2/library/nginx/manifests/latest",
+			expected: "",
 		},
 		{
 			name:     "multi-level repository",
+			method:   http.MethodGet,
 			path:     "/v2/registry.example.com/port/agent/blobs/sha256:def456",
-			expected: "repository:registry.example.com/port/agent:pull,push",
+			expected: "repository:registry.example.com/port/agent:pull",
 		},
 		{
 			name:     "repository name component shares an operation keyword",
+			method:   http.MethodGet,
 			path:     "/v2/project/manifests/image/manifests/latest",
-			expected: "repository:project/manifests/image:pull,push",
+			expected: "repository:project/manifests/image:pull",
 		},
 		{
 			name:     "referrers",
+			method:   http.MethodGet,
 			path:     "/v2/library/nginx/referrers/sha256:abc123",
-			expected: "repository:library/nginx:pull,push",
+			expected: "repository:library/nginx:pull",
+		},
+		{
+			name:     "encoded slash in repository name",
+			method:   http.MethodGet,
+			path:     "/v2/project/my%2Frepo/manifests/latest",
+			expected: "repository:project/my/repo:pull",
+		},
+		{
+			name:     "encoded character in repository name",
+			method:   http.MethodGet,
+			path:     "/v2/project/my%2Erepo/tags/list",
+			expected: "repository:project/my.repo:pull",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var req *http.Request
-			if tt.path != "" {
-				req = &http.Request{URL: &url.URL{Path: tt.path}}
+			if tt.method != "" {
+				var err error
+				req, err = http.NewRequest(tt.method, "http://example.com"+tt.path, nil)
+				require.NoError(t, err)
 			}
 			assert.Equal(t, tt.expected, scopeFromRequest(req))
 		})
@@ -302,7 +512,7 @@ func TestScopeFromRequest(t *testing.T) {
 func TestGetRegistryToken(t *testing.T) {
 	tokenServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "harbor-registry", r.URL.Query().Get("service"))
-		assert.Contains(t, r.URL.Query().Get("scope"), "repository:test/repo:pull,push")
+		assert.Equal(t, "repository:test/repo:pull", r.URL.Query().Get("scope"))
 
 		user, pass, ok := r.BasicAuth()
 		if !ok {
@@ -323,10 +533,7 @@ func TestGetRegistryToken(t *testing.T) {
 	}
 	defer func() { getTokenServiceURL = originalTokenURL }()
 
-	// Reset token cache
-	tokenCache.mu.Lock()
-	tokenCache.data = make(map[string]*cachedToken)
-	tokenCache.mu.Unlock()
+	resetTokenCache()
 
 	t.Setenv("REGISTRY_CREDENTIAL_USERNAME", "testuser")
 	t.Setenv("REGISTRY_CREDENTIAL_PASSWORD", "testpass")
@@ -355,14 +562,12 @@ func TestGetRegistryTokenCaching(t *testing.T) {
 	}
 	defer func() { getTokenServiceURL = originalTokenURL }()
 
-	tokenCache.mu.Lock()
-	tokenCache.data = make(map[string]*cachedToken)
-	tokenCache.mu.Unlock()
+	resetTokenCache()
 
 	t.Setenv("REGISTRY_CREDENTIAL_USERNAME", "u")
 	t.Setenv("REGISTRY_CREDENTIAL_PASSWORD", "p")
 
-	req, _ := http.NewRequest(http.MethodGet, "http://example.com/v2/repo", nil)
+	req, _ := http.NewRequest(http.MethodGet, "http://example.com/v2/repo/manifests/latest", nil)
 
 	// First call should hit the server
 	token1 := getRegistryToken(req)
@@ -401,14 +606,12 @@ func TestGetRegistryTokenSingleflightPreventsStampede(t *testing.T) {
 	getTokenServiceURL = func() string { return tokenServer.URL }
 	defer func() { getTokenServiceURL = originalTokenURL }()
 
-	tokenCache.mu.Lock()
-	tokenCache.data = make(map[string]*cachedToken)
-	tokenCache.mu.Unlock()
+	resetTokenCache()
 
 	t.Setenv("REGISTRY_CREDENTIAL_USERNAME", "u")
 	t.Setenv("REGISTRY_CREDENTIAL_PASSWORD", "p")
 
-	req, _ := http.NewRequest(http.MethodGet, "http://example.com/v2/concurrent/repo", nil)
+	req, _ := http.NewRequest(http.MethodGet, "http://example.com/v2/concurrent/repo/manifests/latest", nil)
 
 	var wg sync.WaitGroup
 	const numConcurrent = 10
@@ -455,9 +658,7 @@ func TestGetRegistryTokenRespectsExpiresIn(t *testing.T) {
 	}
 	defer func() { getTokenServiceURL = originalTokenURL }()
 
-	tokenCache.mu.Lock()
-	tokenCache.data = make(map[string]*cachedToken)
-	tokenCache.mu.Unlock()
+	resetTokenCache()
 
 	t.Setenv("REGISTRY_CREDENTIAL_USERNAME", "u")
 	t.Setenv("REGISTRY_CREDENTIAL_PASSWORD", "p")
@@ -473,6 +674,172 @@ func TestGetRegistryTokenRespectsExpiresIn(t *testing.T) {
 	token2 := getRegistryToken(req)
 	assert.Equal(t, "short.lived.token", token2)
 	assert.Equal(t, int32(2), callCount.Load(), "a short expires_in should not be overridden by a longer fixed cache TTL")
+}
+
+func TestGetRegistryTokenRequestsMethodAndCatalogScopes(t *testing.T) {
+	resultCh := make(chan url.Values, 1)
+	tokenServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		resultCh <- r.URL.Query()
+		w.Header().Set("Content-Type", "application/json")
+		_, err := w.Write([]byte(`{"token":"scoped.jwt.token"}`))
+		assert.NoError(t, err)
+	}))
+	defer tokenServer.Close()
+
+	originalTokenURL := getTokenServiceURL
+	getTokenServiceURL = func() string { return tokenServer.URL }
+	defer func() { getTokenServiceURL = originalTokenURL }()
+
+	t.Setenv("REGISTRY_CREDENTIAL_USERNAME", "u")
+	t.Setenv("REGISTRY_CREDENTIAL_PASSWORD", "p")
+
+	tests := []struct {
+		name      string
+		method    string
+		path      string
+		wantScope string
+	}{
+		{name: "get manifest", method: http.MethodGet, path: "/v2/library/nginx/manifests/latest", wantScope: "repository:library/nginx:pull"},
+		{name: "head manifest", method: http.MethodHead, path: "/v2/library/nginx/manifests/latest", wantScope: "repository:library/nginx:pull"},
+		{name: "put manifest", method: http.MethodPut, path: "/v2/library/nginx/manifests/latest", wantScope: "repository:library/nginx:pull,push"},
+		{name: "post blob upload", method: http.MethodPost, path: "/v2/library/nginx/blobs/uploads/", wantScope: "repository:library/nginx:pull,push"},
+		{name: "delete manifest", method: http.MethodDelete, path: "/v2/library/nginx/manifests/latest", wantScope: "repository:library/nginx:delete"},
+		{name: "catalog", method: http.MethodGet, path: "/v2/_catalog", wantScope: "registry:catalog:*"},
+		{name: "encoded repository", method: http.MethodGet, path: "/v2/project/my%2Frepo/tags/list", wantScope: "repository:project/my/repo:pull"},
+		{name: "no scope", method: http.MethodGet, path: "/v2/", wantScope: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resetTokenCache()
+			req, err := http.NewRequest(tt.method, "http://example.com"+tt.path, nil)
+			require.NoError(t, err)
+			assert.Equal(t, "scoped.jwt.token", getRegistryToken(req))
+			query := <-resultCh
+			assert.Equal(t, "harbor-registry", query.Get("service"))
+			if tt.wantScope == "" {
+				assert.False(t, query.Has("scope"), "empty scope should be omitted")
+			} else {
+				assert.Equal(t, tt.wantScope, query.Get("scope"))
+			}
+		})
+	}
+}
+
+func TestTokenCacheEvictsOldestWhenFull(t *testing.T) {
+	resetTokenCache()
+	originalMax := tokenCacheMaxEntries
+	tokenCacheMaxEntries = 3
+	defer func() { tokenCacheMaxEntries = originalMax }()
+
+	var callCount atomic.Int32
+	tokenServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := callCount.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{
+			"token":      fmt.Sprintf("token-%d", n),
+			"expires_in": 3600,
+		}))
+	}))
+	defer tokenServer.Close()
+
+	originalTokenURL := getTokenServiceURL
+	getTokenServiceURL = func() string { return tokenServer.URL }
+	defer func() { getTokenServiceURL = originalTokenURL }()
+
+	t.Setenv("REGISTRY_CREDENTIAL_USERNAME", "u")
+	t.Setenv("REGISTRY_CREDENTIAL_PASSWORD", "p")
+
+	for i := 0; i < 4; i++ {
+		req, err := http.NewRequest(http.MethodGet, fmt.Sprintf("http://example.com/v2/project/repo%d/manifests/latest", i), nil)
+		require.NoError(t, err)
+		assert.Equal(t, fmt.Sprintf("token-%d", i+1), getRegistryToken(req))
+	}
+
+	tokenCache.mu.RLock()
+	defer tokenCache.mu.RUnlock()
+	assert.Len(t, tokenCache.data, 3)
+	assert.NotContains(t, tokenCache.data, "repository:project/repo0:pull")
+	assert.Contains(t, tokenCache.data, "repository:project/repo1:pull")
+	assert.Contains(t, tokenCache.data, "repository:project/repo2:pull")
+	assert.Contains(t, tokenCache.data, "repository:project/repo3:pull")
+}
+
+func TestTokenCachePurgesExpiredEntriesBeforeEvicting(t *testing.T) {
+	resetTokenCache()
+	originalMax := tokenCacheMaxEntries
+	tokenCacheMaxEntries = 2
+	defer func() { tokenCacheMaxEntries = originalMax }()
+
+	tokenCache.mu.Lock()
+	tokenCache.data["expired"] = &cachedToken{token: "expired.token", expires: time.Now().Add(-time.Minute)}
+	tokenCache.data["live"] = &cachedToken{token: "live.token", expires: time.Now().Add(time.Hour)}
+	tokenCache.mu.Unlock()
+
+	storeCachedToken("new", "new.token", time.Now().Add(time.Hour))
+
+	tokenCache.mu.RLock()
+	defer tokenCache.mu.RUnlock()
+	assert.Len(t, tokenCache.data, 2)
+	assert.NotContains(t, tokenCache.data, "expired")
+	assert.Contains(t, tokenCache.data, "live")
+	assert.Contains(t, tokenCache.data, "new")
+}
+
+func TestGetRegistryTokenRejectsInvalidTokens(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		tokenJSON string
+	}{
+		{name: "empty", tokenJSON: ""},
+		{name: "whitespace", tokenJSON: "   "},
+		{name: "newline", tokenJSON: "bad\ntoken"},
+		{name: "control character", tokenJSON: "bad\x00token"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resetTokenCache()
+			var callCount atomic.Int32
+			tokenServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				callCount.Add(1)
+				w.Header().Set("Content-Type", "application/json")
+				assert.NoError(t, json.NewEncoder(w).Encode(map[string]string{"token": tc.tokenJSON}))
+			}))
+			defer tokenServer.Close()
+
+			originalTokenURL := getTokenServiceURL
+			getTokenServiceURL = func() string { return tokenServer.URL }
+			defer func() { getTokenServiceURL = originalTokenURL }()
+
+			t.Setenv("REGISTRY_CREDENTIAL_USERNAME", "u")
+			t.Setenv("REGISTRY_CREDENTIAL_PASSWORD", "p")
+
+			req, _ := http.NewRequest(http.MethodGet, "http://example.com/v2/repo/manifests/latest", nil)
+			assert.Empty(t, getRegistryToken(req))
+			assert.Empty(t, getRegistryToken(req))
+			assert.Equal(t, int32(2), callCount.Load(), "invalid token must not be cached")
+
+			tokenCache.mu.RLock()
+			defer tokenCache.mu.RUnlock()
+			assert.Empty(t, tokenCache.data)
+		})
+	}
+}
+
+func TestExchangeBasicForTokenRejectsInvalidToken(t *testing.T) {
+	tokenServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, err := w.Write([]byte(`{"token":" bad token "}`))
+		assert.NoError(t, err)
+	}))
+	defer tokenServer.Close()
+
+	originalTokenURL := getTokenServiceURL
+	getTokenServiceURL = func() string { return tokenServer.URL }
+	defer func() { getTokenServiceURL = originalTokenURL }()
+
+	req, _ := http.NewRequest(http.MethodGet, "http://example.com/v2/repo/manifests/latest", nil)
+	_, err := exchangeBasicForToken(req, "Basic Y2xpZW50OmNsaWVudA==")
+	assert.Error(t, err)
 }
 
 func TestProbeRegistryBasic(t *testing.T) {
@@ -509,26 +876,80 @@ func TestProbeRegistryBearer(t *testing.T) {
 	assert.Equal(t, "token", authType)
 }
 
-func TestProbeRegistryUnknownAuthDefaultsToBasic(t *testing.T) {
+func TestProbeRegistryInconclusive(t *testing.T) {
+	tests := []struct {
+		name    string
+		status  int
+		wwwAuth string
+	}{
+		{name: "ok", status: http.StatusOK},
+		{name: "not found", status: http.StatusNotFound},
+		{name: "server error", status: http.StatusInternalServerError},
+		{name: "missing challenge", status: http.StatusUnauthorized},
+		{name: "unknown challenge", status: http.StatusUnauthorized, wwwAuth: `Digest realm="Registry"`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			registryServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tt.wwwAuth != "" {
+					w.Header().Set("Www-Authenticate", tt.wwwAuth)
+				}
+				w.WriteHeader(tt.status)
+			}))
+			defer registryServer.Close()
+
+			t.Setenv("REGISTRY_URL", registryServer.URL)
+			originalClient := probeHTTPClient
+			probeHTTPClient = registryServer.Client()
+			defer func() { probeHTTPClient = originalClient }()
+
+			authType, err := probeRegistry()
+			assert.Error(t, err)
+			assert.Empty(t, authType)
+		})
+	}
+}
+
+func TestDetectRegistryAuthTypeRetriesInconclusiveProbe(t *testing.T) {
+	resetProxyAuthState()
+
+	var probeCount atomic.Int32
+	var returnBearer atomic.Bool
 	registryServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		probeCount.Add(1)
+		if !returnBearer.Load() {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Www-Authenticate", `Bearer realm="http://example.com/service/token",service="harbor-registry"`)
 		w.WriteHeader(http.StatusUnauthorized)
 	}))
 	defer registryServer.Close()
 
 	t.Setenv("REGISTRY_URL", registryServer.URL)
+	t.Setenv("REGISTRY_CREDENTIAL_USERNAME", "u")
+	t.Setenv("REGISTRY_CREDENTIAL_PASSWORD", "p")
 	originalClient := probeHTTPClient
 	probeHTTPClient = registryServer.Client()
 	defer func() { probeHTTPClient = originalClient }()
 
-	authType, err := probeRegistry()
-	assert.NoError(t, err)
-	assert.Equal(t, "basic", authType, "unknown auth type should default to basic")
+	assert.Equal(t, "basic", detectRegistryAuthType())
+	assert.Nil(t, detectedAuthType.Load(), "inconclusive probe must not be cached")
+	assert.Equal(t, int32(1), probeCount.Load())
+
+	returnBearer.Store(true)
+	assert.Equal(t, "token", detectRegistryAuthType())
+	assert.Equal(t, "token", detectedAuthType.Load())
+	assert.Equal(t, int32(2), probeCount.Load())
+
+	// Once definitively detected, the result is cached.
+	assert.Equal(t, "token", detectRegistryAuthType())
+	assert.Equal(t, int32(2), probeCount.Load())
 }
 
 func TestGetRegistryTokenEmptyCredentials(t *testing.T) {
-	tokenCache.mu.Lock()
-	tokenCache.data = make(map[string]*cachedToken)
-	tokenCache.mu.Unlock()
+	resetTokenCache()
 
 	originalTokenURL := getTokenServiceURL
 	getTokenServiceURL = func() string {

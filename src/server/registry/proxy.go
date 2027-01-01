@@ -15,7 +15,9 @@
 package registry
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httputil"
@@ -24,8 +26,10 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	commonhttp "github.com/goharbor/harbor/src/common/http"
+	"github.com/goharbor/harbor/src/lib"
 	"github.com/goharbor/harbor/src/lib/config"
 	"github.com/goharbor/harbor/src/lib/log"
 
@@ -43,6 +47,9 @@ var tokenCache struct {
 	mu   sync.RWMutex
 	data map[string]*cachedToken
 }
+
+// tokenCacheMaxEntries bounds the number of cached tokens. Overridden in tests.
+var tokenCacheMaxEntries = 1024
 
 func init() {
 	tokenCache.data = make(map[string]*cachedToken)
@@ -70,16 +77,63 @@ var getTokenServiceURL = func() string {
 	return config.InternalTokenServiceEndpoint()
 }
 
+// proxyAuthError carries the status code that should be returned to the
+// client when proxy authentication fails closed.
+type proxyAuthError struct {
+	status int
+	msg    string
+}
+
+func (e *proxyAuthError) Error() string {
+	return e.msg
+}
+
+type tokenExchangeStatusError struct {
+	status int
+}
+
+func (e *tokenExchangeStatusError) Error() string {
+	return fmt.Sprintf("token service returned %d for basic auth exchange", e.status)
+}
+
+type proxyAuthErrorContextKey struct{}
+
+// authErrorRoundTripper aborts the upstream request when authentication
+// failed in the director, so ReverseProxy can report the error through its
+// ErrorHandler instead of forwarding unauthenticated traffic.
+type authErrorRoundTripper struct {
+	base http.RoundTripper
+}
+
+func (t *authErrorRoundTripper) RoundTrip(r *http.Request) (*http.Response, error) {
+	if err, ok := r.Context().Value(proxyAuthErrorContextKey{}).(*proxyAuthError); ok && err != nil {
+		return nil, err
+	}
+	return t.base.RoundTrip(r)
+}
+
 func newProxy() http.Handler {
 	regURL, _ := config.RegistryURL()
-	url, err := url.Parse(regURL)
+	return newProxyForURL(regURL)
+}
+
+func newProxyForURL(regURL string) http.Handler {
+	target, err := url.Parse(regURL)
 	if err != nil {
 		panic(fmt.Sprintf("failed to parse URL of registry: %v", err))
 	}
-	proxy := httputil.NewSingleHostReverseProxy(url)
-	proxy.Transport = commonhttp.GetHTTPTransport()
-
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	proxy.Transport = &authErrorRoundTripper{base: commonhttp.GetHTTPTransport()}
 	proxy.Director = authDirector(proxy.Director)
+	proxy.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, err error) {
+		var authErr *proxyAuthError
+		if errors.As(err, &authErr) {
+			http.Error(w, authErr.Error(), authErr.status)
+			return
+		}
+		log.Errorf("registry proxy error: %v", err)
+		http.Error(w, http.StatusText(http.StatusBadGateway), http.StatusBadGateway)
+	}
 	return proxy
 }
 
@@ -87,44 +141,108 @@ func newProxy() http.Handler {
 // If the request has Bearer auth (from the user's token), it passes through.
 // If the request has Basic auth (username:password from docker login), it
 // exchanges it for a Bearer token via the token service before forwarding,
-// since the upstream registry uses token-based auth.
-// Otherwise it falls back to the shared registry credential.
+// since the upstream registry uses token-based auth. If that exchange fails,
+// the request is rejected instead of falling back to shared credentials.
+// Requests without client auth, and all requests to a basic-auth registry,
+// use the shared registry credential.
 func authDirector(d func(*http.Request)) func(*http.Request) {
 	return func(r *http.Request) {
 		d(r)
 		if r == nil {
 			return
 		}
-		if detectRegistryAuthType() == "token" {
-			auth := r.Header.Get("Authorization")
-			if strings.HasPrefix(auth, "Bearer ") {
-				return
+		if err := authenticateRequest(r); err != nil {
+			path := ""
+			if r.URL != nil {
+				path = r.URL.Path
 			}
-			if strings.HasPrefix(auth, "Basic ") {
-				tk, err := exchangeBasicForToken(r, auth)
-				if err != nil {
-					log.Warningf("failed to exchange basic auth: %v, using shared registry credential", err)
-				} else if tk != "" {
-					r.Header.Set("Authorization", "Bearer "+tk)
-					return
-				}
-			}
+			log.Warningf("registry proxy authentication failed for %s %s: %v", r.Method, path, err)
+			r.Header.Del("Authorization")
+			*r = *r.WithContext(context.WithValue(r.Context(), proxyAuthErrorContextKey{}, err))
+		}
+	}
+}
+
+func authenticateRequest(r *http.Request) error {
+	if r == nil {
+		return nil
+	}
+	auth := r.Header.Get("Authorization")
+	if detectRegistryAuthType() == "token" {
+		if auth == "" {
 			if tk := getRegistryToken(r); tk != "" {
 				r.Header.Set("Authorization", "Bearer "+tk)
-				return
+				return nil
 			}
+			u, p := config.RegistryCredential()
+			r.SetBasicAuth(u, p)
+			return nil
 		}
-		u, p := config.RegistryCredential()
-		r.SetBasicAuth(u, p)
+		if hasAuthScheme(auth, "bearer") {
+			return nil
+		}
+		if hasAuthScheme(auth, "basic") {
+			tk, err := exchangeBasicForToken(r, auth)
+			if err != nil {
+				var statusErr *tokenExchangeStatusError
+				if errors.As(err, &statusErr) && (statusErr.status == http.StatusUnauthorized || statusErr.status == http.StatusForbidden) {
+					return &proxyAuthError{status: http.StatusUnauthorized, msg: "registry authentication failed"}
+				}
+				return &proxyAuthError{status: http.StatusBadGateway, msg: "registry token exchange failed"}
+			}
+			r.Header.Set("Authorization", "Bearer "+tk)
+			return nil
+		}
+		return &proxyAuthError{status: http.StatusUnauthorized, msg: "unsupported registry authentication scheme"}
 	}
+	u, p := config.RegistryCredential()
+	r.SetBasicAuth(u, p)
+	return nil
+}
+
+func hasAuthScheme(header, scheme string) bool {
+	header = strings.TrimSpace(header)
+	if len(header) < len(scheme) {
+		return false
+	}
+	if !strings.EqualFold(header[:len(scheme)], scheme) {
+		return false
+	}
+	if len(header) == len(scheme) {
+		return true
+	}
+	switch header[len(scheme)] {
+	case ' ', '\t':
+		return true
+	default:
+		return false
+	}
+}
+
+func isValidToken(token string) bool {
+	if token == "" {
+		return false
+	}
+	for _, r := range token {
+		if r <= ' ' || r == 0x7f || unicode.IsSpace(r) || unicode.IsControl(r) {
+			return false
+		}
+	}
+	return true
+}
+
+func tokenServiceURL(scope string) string {
+	tokenURL := fmt.Sprintf("%s?service=harbor-registry", getTokenServiceURL())
+	if scope != "" {
+		tokenURL += "&scope=" + url.QueryEscape(scope)
+	}
+	return tokenURL
 }
 
 // exchangeBasicForToken sends the Basic auth credentials to the token service
 // and returns a Bearer token scoped to the request's repository.
 func exchangeBasicForToken(r *http.Request, basicAuth string) (string, error) {
-	scope := scopeFromRequest(r)
-	tokenURL := fmt.Sprintf("%s?service=harbor-registry&scope=%s",
-		getTokenServiceURL(), url.QueryEscape(scope))
+	tokenURL := tokenServiceURL(scopeFromRequest(r))
 	req, err := http.NewRequest(http.MethodGet, tokenURL, nil)
 	if err != nil {
 		return "", fmt.Errorf("failed to create token request: %w", err)
@@ -136,7 +254,7 @@ func exchangeBasicForToken(r *http.Request, basicAuth string) (string, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("token service returned %d for basic auth exchange", resp.StatusCode)
+		return "", &tokenExchangeStatusError{status: resp.StatusCode}
 	}
 	var tokenResp struct {
 		Token string `json:"token"`
@@ -144,8 +262,8 @@ func exchangeBasicForToken(r *http.Request, basicAuth string) (string, error) {
 	if err := json.NewDecoder(resp.Body).Decode(&tokenResp); err != nil {
 		return "", fmt.Errorf("failed to decode token response: %w", err)
 	}
-	if tokenResp.Token == "" {
-		return "", fmt.Errorf("token service returned empty token")
+	if !isValidToken(tokenResp.Token) {
+		return "", fmt.Errorf("token service returned invalid token")
 	}
 	return tokenResp.Token, nil
 }
@@ -153,19 +271,19 @@ func exchangeBasicForToken(r *http.Request, basicAuth string) (string, error) {
 // detectRegistryAuthType probes the upstream registry to determine which
 // authentication scheme it expects (bearer token or basic auth). It first
 // tries basic auth with the shared registry credential; if the registry
-// responds with a Bearer challenge it returns "token".  The result is cached
-// on success; on probe failure "basic" is returned as a safe default and the
-// probe is retried on the next request.
+// responds with a Bearer challenge it returns "token". Only definitive probe
+// results are cached; inconclusive probes return "basic" for the current
+// request and are retried on the next request.
 func detectRegistryAuthType() string {
 	if v := detectedAuthType.Load(); v != nil {
-		if s, ok := v.(string); ok {
+		if s, ok := v.(string); ok && s != "" {
 			return s
 		}
 	}
 
 	authType, err := probeRegistry()
 	if err != nil {
-		log.Warningf("registry auth probe failed: %v, using basic auth as default", err)
+		log.Warningf("registry auth probe inconclusive: %v, using basic auth for this request", err)
 		return "basic"
 	}
 
@@ -174,9 +292,9 @@ func detectRegistryAuthType() string {
 }
 
 // probeRegistry makes a request to the registry's /v2/ endpoint with the
-// shared registry credential as basic auth.  If the registry accepts the
-// credential (any non-401 response) it returns "basic".  If the registry
-// returns 401 with a Www-Authenticate: Bearer challenge it returns "token".
+// shared registry credential as basic auth. It returns "token" for a 401
+// response with a Bearer challenge and "basic" for a 401 response with a
+// Basic challenge. Any other response is inconclusive and returns an error.
 func probeRegistry() (string, error) {
 	regURL, err := config.RegistryURL()
 	if err != nil {
@@ -200,11 +318,65 @@ func probeRegistry() (string, error) {
 
 	if resp.StatusCode == http.StatusUnauthorized {
 		wwwAuth := resp.Header.Get("Www-Authenticate")
-		if strings.HasPrefix(wwwAuth, "Bearer") {
+		switch {
+		case hasAuthScheme(wwwAuth, "bearer"):
 			return "token", nil
+		case hasAuthScheme(wwwAuth, "basic"):
+			return "basic", nil
+		default:
+			return "", fmt.Errorf("registry probe returned 401 without a supported authentication challenge")
 		}
 	}
-	return "basic", nil
+	return "", fmt.Errorf("registry probe returned unexpected status %d", resp.StatusCode)
+}
+
+func getCachedToken(scope string) (string, bool) {
+	tokenCache.mu.RLock()
+	defer tokenCache.mu.RUnlock()
+	cached, ok := tokenCache.data[scope]
+	if !ok || cached == nil || !isValidToken(cached.token) || !time.Now().Before(cached.expires) {
+		return "", false
+	}
+	return cached.token, true
+}
+
+func storeCachedToken(scope, token string, expires time.Time) {
+	if !isValidToken(token) || !expires.After(time.Now()) {
+		return
+	}
+	tokenCache.mu.Lock()
+	defer tokenCache.mu.Unlock()
+
+	now := time.Now()
+	for key, cached := range tokenCache.data {
+		if cached == nil || !isValidToken(cached.token) || !cached.expires.After(now) {
+			delete(tokenCache.data, key)
+		}
+	}
+
+	if tokenCacheMaxEntries <= 0 {
+		return
+	}
+	if _, exists := tokenCache.data[scope]; !exists {
+		for len(tokenCache.data) >= tokenCacheMaxEntries {
+			var evictKey string
+			var evictExpires time.Time
+			first := true
+			for key, cached := range tokenCache.data {
+				if first || cached.expires.Before(evictExpires) {
+					evictKey, evictExpires, first = key, cached.expires, false
+				}
+			}
+			if first {
+				break
+			}
+			delete(tokenCache.data, evictKey)
+		}
+	}
+	tokenCache.data[scope] = &cachedToken{
+		token:   token,
+		expires: expires,
+	}
 }
 
 // getRegistryToken obtains a bearer token for the upstream registry by
@@ -215,25 +387,16 @@ func probeRegistry() (string, error) {
 // preventing stampede to the token service on cache miss.
 func getRegistryToken(r *http.Request) string {
 	scope := scopeFromRequest(r)
-
-	tokenCache.mu.RLock()
-	if cached, ok := tokenCache.data[scope]; ok && cached.token != "" && time.Now().Before(cached.expires) {
-		tk := cached.token
-		tokenCache.mu.RUnlock()
+	if tk, ok := getCachedToken(scope); ok {
 		return tk
 	}
-	tokenCache.mu.RUnlock()
 
 	result, err, _ := tokenFetchGroup.Do(scope, func() (interface{}, error) {
-		tokenCache.mu.RLock()
-		if cached, ok := tokenCache.data[scope]; ok && cached.token != "" && time.Now().Before(cached.expires) {
-			tk := cached.token
-			tokenCache.mu.RUnlock()
+		if tk, ok := getCachedToken(scope); ok {
 			return tk, nil
 		}
-		tokenCache.mu.RUnlock()
 
-		tokenURL := fmt.Sprintf("%s?service=harbor-registry&scope=%s", getTokenServiceURL(), url.QueryEscape(scope))
+		tokenURL := tokenServiceURL(scope)
 
 		req, err := http.NewRequest(http.MethodGet, tokenURL, nil)
 		if err != nil {
@@ -266,7 +429,8 @@ func getRegistryToken(r *http.Request) string {
 			log.Warningf("failed to decode token response: %v", err)
 			return "", nil
 		}
-		if tokenResp.Token == "" {
+		if !isValidToken(tokenResp.Token) {
+			log.Warningf("token service returned invalid token")
 			return "", nil
 		}
 
@@ -280,12 +444,7 @@ func getRegistryToken(r *http.Request) string {
 			ttl = time.Duration(expiresIn) * time.Second
 		}
 
-		tokenCache.mu.Lock()
-		tokenCache.data[scope] = &cachedToken{
-			token:   tokenResp.Token,
-			expires: time.Now().Add(ttl),
-		}
-		tokenCache.mu.Unlock()
+		storeCachedToken(scope, tokenResp.Token, time.Now().Add(ttl))
 		return tokenResp.Token, nil
 	})
 
@@ -306,19 +465,42 @@ var registryOperationSegments = map[string]bool{
 	"referrers": true,
 }
 
-// scopeFromRequest extracts the Docker registry scope from the request path.
-// The repository name is everything between "/v2/" and the operation
-// segment, so nested repository names (e.g. project/app/subimage) are
-// preserved in full rather than truncated to two path components.
-// For a path like /v2/library/nginx/manifests/latest it returns
-// repository:library/nginx:pull,push.
+func scopeActionsForMethod(method string) string {
+	switch method {
+	case http.MethodGet, http.MethodHead:
+		return "pull"
+	case http.MethodPost, http.MethodPatch, http.MethodPut:
+		return "pull,push"
+	case http.MethodDelete:
+		return "delete"
+	default:
+		return ""
+	}
+}
+
+// scopeFromRequest extracts the Docker registry scope from the request path
+// and derives the requested actions from the HTTP method. The repository name
+// is everything between "/v2/" and the operation segment, so nested
+// repository names (e.g. project/app/subimage) are preserved in full rather
+// than truncated to two path components. For a GET to
+// /v2/library/nginx/manifests/latest it returns repository:library/nginx:pull.
+// The catalog endpoint uses registry:catalog:*, and unrecognized paths yield
+// no scope instead of a wildcard repository scope.
 func scopeFromRequest(r *http.Request) string {
 	if r == nil || r.URL == nil {
-		return "repository:*:pull,push"
+		return ""
 	}
 	path := r.URL.Path
+	if lib.V2CatalogURLRe.MatchString(path) {
+		switch r.Method {
+		case http.MethodGet, http.MethodHead:
+			return "registry:catalog:*"
+		default:
+			return ""
+		}
+	}
 	if !strings.HasPrefix(path, "/v2/") {
-		return "repository:*:pull,push"
+		return ""
 	}
 	segments := strings.Split(strings.TrimPrefix(path, "/v2/"), "/")
 	// Scan from the right for the operation segment, since a repository name
@@ -336,7 +518,11 @@ func scopeFromRequest(r *http.Request) string {
 		}
 	}
 	if opIndex <= 0 {
-		return "repository:*:pull,push"
+		return ""
 	}
-	return fmt.Sprintf("repository:%s:pull,push", strings.Join(segments[:opIndex], "/"))
+	actions := scopeActionsForMethod(r.Method)
+	if actions == "" {
+		return ""
+	}
+	return fmt.Sprintf("repository:%s:%s", strings.Join(segments[:opIndex], "/"), actions)
 }
