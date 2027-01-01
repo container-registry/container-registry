@@ -36,8 +36,6 @@ const (
 	WebhookJobVendorType = "WEBHOOK"
 	// SlackJobVendorType : the name of the slack job in job service
 	SlackJobVendorType = "SLACK"
-	// MatrixJobVendorType : the name of the matrix job in job service
-	MatrixJobVendorType = "MATRIX"
 	// TeamsJobVendorType : the name of the teams job in job service
 	TeamsJobVendorType = "TEAMS"
 	// DiscordJobVendorType : the name of the discord job in job service
@@ -76,7 +74,6 @@ var (
 		ExecSweepVendorType:                  lib.GetEnvInt64("EXECUTION_SWEEP_EXECUTION_RETENTION_COUNT", 10),
 		GarbageCollectionVendorType:          lib.GetEnvInt64("GARBAGE_COLLECTION_EXECUTION_RETENTION_COUNT", 50),
 		SlackJobVendorType:                   lib.GetEnvInt64("SLACK_EXECUTION_RETENTION_COUNT", 50),
-		MatrixJobVendorType:                  lib.GetEnvInt64("MATRIX_EXECUTION_RETENTION_COUNT", 50),
 		TeamsJobVendorType:                   lib.GetEnvInt64("TEAMS_EXECUTION_RETENTION_COUNT", 50),
 		DiscordJobVendorType:                 lib.GetEnvInt64("DISCORD_EXECUTION_RETENTION_COUNT", 50),
 		TelegramJobVendorType:                lib.GetEnvInt64("TELEGRAM_EXECUTION_RETENTION_COUNT", 50),

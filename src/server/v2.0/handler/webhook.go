@@ -89,7 +89,7 @@ func (n *webhookAPI) requireExecutionInPolicy(ctx context.Context, execID, polic
 		return err
 	}
 
-	if exec.VendorID == policyID && (exec.VendorType == job.WebhookJobVendorType || exec.VendorType == job.SlackJobVendorType || exec.VendorType == job.MatrixJobVendorType || exec.VendorType == job.TeamsJobVendorType || exec.VendorType == job.DiscordJobVendorType || exec.VendorType == job.TelegramJobVendorType || exec.VendorType == job.AMQPJobVendorType) {
+	if exec.VendorID == policyID && (exec.VendorType == job.WebhookJobVendorType || exec.VendorType == job.SlackJobVendorType || exec.VendorType == job.TeamsJobVendorType || exec.VendorType == job.DiscordJobVendorType || exec.VendorType == job.TelegramJobVendorType || exec.VendorType == job.AMQPJobVendorType) {
 		return nil
 	}
 

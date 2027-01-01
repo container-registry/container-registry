@@ -9953,7 +9953,6 @@ definitions:
     enum:
       - http
       - slack
-      - matrix
       - teams
       - discord
       - telegram
