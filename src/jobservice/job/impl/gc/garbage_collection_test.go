@@ -20,22 +20,25 @@ import (
 	"bytes"
 	"context"
 	"testing"
+	"time"
 
 	"github.com/docker/distribution/manifest/schema2"
 	"github.com/stretchr/testify/assert"
+	testifymock "github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/suite"
 
-	"github.com/goharbor/harbor/src/pkg/registry/gcclient"
 	"github.com/goharbor/harbor/src/controller/artifact"
 	"github.com/goharbor/harbor/src/controller/project"
 	"github.com/goharbor/harbor/src/jobservice/job"
 	"github.com/goharbor/harbor/src/jobservice/tests"
 	"github.com/goharbor/harbor/src/lib/errors"
 	"github.com/goharbor/harbor/src/lib/log"
+	"github.com/goharbor/harbor/src/lib/q"
 	pkgart "github.com/goharbor/harbor/src/pkg/artifact"
 	"github.com/goharbor/harbor/src/pkg/artifactrash/model"
 	pkg_blob "github.com/goharbor/harbor/src/pkg/blob/models"
 	proModels "github.com/goharbor/harbor/src/pkg/project/models"
+	"github.com/goharbor/harbor/src/pkg/registry/gcclient"
 	htesting "github.com/goharbor/harbor/src/testing"
 	artifacttesting "github.com/goharbor/harbor/src/testing/controller/artifact"
 	projecttesting "github.com/goharbor/harbor/src/testing/controller/project"
@@ -48,11 +51,11 @@ import (
 
 type gcTestSuite struct {
 	htesting.Suite
-	artifactCtl       *artifacttesting.Controller
-	artrashMgr        *trashtesting.Manager
-	gcClient *gcmock.Client
-	projectCtl        *projecttesting.Controller
-	blobMgr           *blob.Manager
+	artifactCtl *artifacttesting.Controller
+	artrashMgr  *trashtesting.Manager
+	gcClient    *gcmock.Client
+	projectCtl  *projecttesting.Controller
+	blobMgr     *blob.Manager
 
 	originalProjectCtl project.Controller
 
@@ -155,6 +158,32 @@ func (suite *gcTestSuite) TestRemoveUntaggedBlobs() {
 	})
 }
 
+func (suite *gcTestSuite) TestRemoveUntaggedBlobsWindowIsUTC() {
+	local := time.Local
+	time.Local = time.FixedZone("Asia/Kolkata", 5*60*60+30*60)
+	defer func() { time.Local = local }()
+
+	ctx := &mockjobservice.MockJobContext{}
+	ctx.On("GetLogger").Return(&mockjobservice.MockJobLogger{})
+	ctx.On("OPCommand").Return(job.NilCommand, false)
+	mock.OnAnything(suite.projectCtl, "List").Return([]*proModels.Project{{ProjectID: 1234}}, nil)
+
+	var cutoff string
+	mock.OnAnything(suite.blobMgr, "List").Run(func(args testifymock.Arguments) {
+		cutoff = args.Get(1).(*q.Query).Keywords["update_time"].(*q.Range).Max.(string)
+	}).Return([]*pkg_blob.Blob{}, nil)
+	mock.OnAnything(suite.blobMgr, "CleanupAssociationsForProject").Return(nil)
+
+	gc := &GarbageCollector{blobMgr: suite.blobMgr, timeWindowHours: 2}
+	_, err := gc.markOrSweepUntaggedBlobs(ctx)
+	suite.Require().NoError(err)
+
+	// read the cutoff the way a column without a zone does: the offset is ignored
+	stored, err := time.Parse("2006-01-02T15:04:05", cutoff[:19])
+	suite.Require().NoError(err)
+	suite.WithinDuration(time.Now().Add(-2*time.Hour), stored, time.Minute)
+}
+
 func (suite *gcTestSuite) TestInit() {
 	ctx := &mockjobservice.MockJobContext{}
 	logger := &mockjobservice.MockJobLogger{}
@@ -166,7 +195,6 @@ func (suite *gcTestSuite) TestInit() {
 	}
 	params := map[string]any{
 		"delete_untagged": true,
-		"delete_tag":      true,
 		"redis_url_reg":   "redis url",
 		"time_window":     1,
 		"workers":         float64(3),
@@ -175,33 +203,27 @@ func (suite *gcTestSuite) TestInit() {
 	mock.OnAnything(gc.gcClient, "Health").Return(nil)
 	suite.Nil(gc.init(ctx, params))
 	suite.True(gc.deleteUntagged)
-	suite.True(gc.deleteTag)
 	suite.Equal(3, gc.workers)
 
 	params = map[string]any{
 		"delete_untagged": "unsupported",
-		"delete_tag":      "unsupported",
 		"redis_url_reg":   "redis url",
 	}
 	suite.Nil(gc.init(ctx, params))
 	suite.True(gc.deleteUntagged)
-	suite.True(gc.deleteTag)
 
 	params = map[string]any{
 		"delete_untagged": false,
-		"delete_tag":      false,
 		"redis_url_reg":   "redis url",
 	}
 	suite.Nil(gc.init(ctx, params))
 	suite.False(gc.deleteUntagged)
-	suite.False(gc.deleteTag)
 
 	params = map[string]any{
 		"redis_url_reg": "redis url",
 	}
 	suite.Nil(gc.init(ctx, params))
 	suite.True(gc.deleteUntagged)
-	suite.True(gc.deleteTag)
 }
 
 func (suite *gcTestSuite) TestStop() {
@@ -221,10 +243,9 @@ func (suite *gcTestSuite) TestStop() {
 	}, nil)
 
 	gc := &GarbageCollector{
-		gcClient: suite.gcClient,
-		artCtl:            suite.artifactCtl,
-		deleteUntagged:    true,
-		deleteTag:         true,
+		gcClient:       suite.gcClient,
+		artCtl:         suite.artifactCtl,
+		deleteUntagged: true,
 	}
 
 	suite.Equal(errGcStop, gc.mark(ctx))
@@ -291,10 +312,10 @@ func (suite *gcTestSuite) TestRun() {
 	mock.OnAnything(suite.gcClient, "Health").Return(nil)
 
 	gc := &GarbageCollector{
-		artCtl:            suite.artifactCtl,
-		artrashMgr:        suite.artrashMgr,
-		blobMgr:           suite.blobMgr,
-		gcClient: suite.gcClient,
+		artCtl:     suite.artifactCtl,
+		artrashMgr: suite.artrashMgr,
+		blobMgr:    suite.blobMgr,
+		gcClient:   suite.gcClient,
 	}
 	params := map[string]any{
 		"delete_untagged": false,
@@ -387,10 +408,10 @@ func (suite *gcTestSuite) TestSweep() {
 	mock.OnAnything(suite.blobMgr, "Delete").Return(nil)
 
 	gc := &GarbageCollector{
-		artCtl:            suite.artifactCtl,
-		artrashMgr:        suite.artrashMgr,
-		blobMgr:           suite.blobMgr,
-		gcClient: suite.gcClient,
+		artCtl:     suite.artifactCtl,
+		artrashMgr: suite.artrashMgr,
+		blobMgr:    suite.blobMgr,
+		gcClient:   suite.gcClient,
 		deleteSet: []*pkg_blob.Blob{
 			{
 				ID:          1,
@@ -405,6 +426,46 @@ func (suite *gcTestSuite) TestSweep() {
 	suite.Nil(gc.sweep(ctx))
 }
 
+func (suite *gcTestSuite) TestSweepManifest() {
+	ctx := &mockjobservice.MockJobContext{}
+	logger := &mockjobservice.MockJobLogger{}
+	ctx.On("GetLogger").Return(logger)
+	ctx.On("OPCommand").Return(job.NilCommand, false)
+	mock.OnAnything(ctx, "Checkin").Return(nil)
+
+	mock.OnAnything(suite.blobMgr, "UpdateBlobStatus").Return(int64(1), nil)
+	mock.OnAnything(suite.blobMgr, "Delete").Return(nil)
+
+	mock.OnAnything(suite.blobMgr, "CleanupAssociationsForArtifact").Return(nil)
+	mock.OnAnything(suite.artrashMgr, "Delete").Return(nil)
+
+	digest := suite.DigestString()
+	client := &gcmock.Client{}
+	gc := &GarbageCollector{
+		artCtl:     suite.artifactCtl,
+		artrashMgr: suite.artrashMgr,
+		blobMgr:    suite.blobMgr,
+		gcClient:   client,
+		trashedArts: map[string][]model.ArtifactTrash{
+			digest: {{RepositoryName: "library/hello-world", Digest: digest}},
+		},
+		deleteSet: []*pkg_blob.Blob{
+			{
+				ID:          1,
+				Digest:      digest,
+				ContentType: schema2.MediaTypeManifest,
+			},
+		},
+		workers: 1,
+	}
+
+	client.On("DeleteManifest", "library/hello-world", digest).Return(nil).Once()
+	client.On("DeleteBlob", digest).Return(nil).Once()
+	suite.Nil(gc.sweep(ctx))
+	client.AssertExpectations(suite.T())
+	ctx.AssertCalled(suite.T(), "Checkin", `{"freed_space":0,"purged_blobs":0,"purged_manifests":1}`)
+}
+
 func (suite *gcTestSuite) TestSweepBlobNotFound() {
 	ctx := &mockjobservice.MockJobContext{}
 	logger := &mockjobservice.MockJobLogger{}
@@ -416,10 +477,10 @@ func (suite *gcTestSuite) TestSweepBlobNotFound() {
 	mock.OnAnything(suite.blobMgr, "Delete").Return(nil)
 
 	gc := &GarbageCollector{
-		artCtl:            suite.artifactCtl,
-		artrashMgr:        suite.artrashMgr,
-		blobMgr:           suite.blobMgr,
-		gcClient: suite.gcClient,
+		artCtl:     suite.artifactCtl,
+		artrashMgr: suite.artrashMgr,
+		blobMgr:    suite.blobMgr,
+		gcClient:   suite.gcClient,
 		deleteSet: []*pkg_blob.Blob{
 			{
 				ID:          1,

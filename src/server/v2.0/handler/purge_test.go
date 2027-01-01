@@ -15,12 +15,14 @@
 package handler
 
 import (
+	"encoding/json"
 	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 
 	"github.com/goharbor/harbor/src/common"
+	"github.com/goharbor/harbor/src/lib/errors"
 	"github.com/goharbor/harbor/src/server/v2.0/models"
 	"github.com/goharbor/harbor/src/server/v2.0/restapi/operations/purge"
 )
@@ -94,6 +96,32 @@ func Test_checkRetentionHour(t *testing.T) {
 				return
 			}
 			assert.Equalf(t, tt.want, got, "retentionHour(%v)", tt.args.m)
+		})
+	}
+}
+
+func Test_retentionHourBounds(t *testing.T) {
+	tests := []struct {
+		value   string
+		want    int
+		wantErr bool
+	}{
+		{"-24", 0, true},
+		{"-1", 0, true},
+		{"0", 0, false},
+		{"24", 24, false},
+		{"240000", 240000, false},
+		{"240001", 0, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.value, func(t *testing.T) {
+			got, err := retentionHour(map[string]any{common.PurgeAuditRetentionHour: json.Number(tt.value)})
+			if tt.wantErr {
+				assert.True(t, errors.IsErr(err, errors.BadRequestCode), "want a bad request, got %v", err)
+				return
+			}
+			assert.NoError(t, err)
+			assert.Equal(t, tt.want, got)
 		})
 	}
 }

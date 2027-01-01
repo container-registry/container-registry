@@ -39,7 +39,7 @@
           "type": "string",
           "enum": ["8gcr", "upstream"],
           "default": "8gcr",
-          "description": "Image source preset: 8gcr (8gcr builds) or upstream (docker.io/goharbor/*). Selects the registry + per-component repository."
+          "description": "Image source preset: 8gcr (8gcr builds) or upstream (docker.io/goharbor/*). Selects the registry + per-component repository. upstream is deprecated and will be removed in the chart for Harbor 2.18."
         },
         "pullPolicy": {
           "type": "string",
@@ -166,6 +166,11 @@
         "imageRegistry": {
           "type": "string",
           "description": "Override the registry host for all component images at once (air-gap/mirror). Wins over image.source and per-component image.registry."
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Env vars shared by core and jobservice, flattened like core.config. Overrides chart defaults; core.config and jobservice.env override it."
         }
       }
     },
@@ -468,7 +473,7 @@
           "type": ["string", "null"],
           "pattern": "^([a-z0-9]+(?:[._-][a-z0-9]+)*)?$",
           "maxLength": 255,
-          "description": "Project for pushes and pulls without a project in the path (DEFAULT_PROJECT_NAME). Empty disables the fallback; null leaves it to the UI."
+          "description": "DEPRECATED: use core.config.DEFAULT_PROJECT_NAME. Project for pushes and pulls without a project in the path (DEFAULT_PROJECT_NAME). Empty disables the fallback; null leaves it to the UI."
         },
         "quotaUpdateProvider": {
           "type": "string",
@@ -892,6 +897,62 @@
           "type": "boolean",
           "default": false
         }
+      }
+    },
+    "scannerRegistration": {
+      "type": "object",
+      "description": "Job that registers scanner adapters with Harbor",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean", "default": true },
+        "username": { "type": "string", "minLength": 1 },
+        "existingSecret": { "type": "string" },
+        "existingSecretPasswordKey": { "type": "string", "minLength": 1 },
+        "extra": {
+          "type": "array",
+          "description": "Scanners to register",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "url"],
+            "properties": {
+              "name": {
+                "type": "string",
+                "maxLength": 128,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]*$"
+              },
+              "url": {
+                "type": "string",
+                "description": "http(s) address with a lowercase host, no trailing slash, credentials or query",
+                "pattern": "^https?://([a-z0-9]([a-z0-9.-]*[a-z0-9])?|\\[[0-9a-f:]+\\])(:[0-9]{1,5})?(/[A-Za-z0-9._~%/-]*[A-Za-z0-9._~%-])?$"
+              },
+              "description": { "type": "string" },
+              "default": { "type": "boolean" },
+              "useInternalAddr": { "type": "boolean" },
+              "skipCertVerify": { "type": "boolean" },
+              "apiKeySecret": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["name"],
+                "properties": {
+                  "name": { "type": "string", "minLength": 1 },
+                  "key": { "type": "string", "minLength": 1 }
+                }
+              }
+            }
+          }
+        },
+        "image": { "$ref": "#/$defs/imageSpec" },
+        "waitSeconds": { "type": "integer", "minimum": 30 },
+        "backoffLimit": { "type": "integer", "minimum": 0 },
+        "activeDeadlineSeconds": { "type": "integer", "minimum": 1 },
+        "podAnnotations": { "type": "object", "additionalProperties": { "type": "string" } },
+        "nodeSelector": { "type": "object" },
+        "tolerations": { "type": "array" },
+        "affinity": { "type": "object" },
+        "podSecurityContext": { "$ref": "#/$defs/podSecurityContext" },
+        "securityContext": { "$ref": "#/$defs/securityContext" },
+        "resources": { "$ref": "#/$defs/resources" }
       }
     },
     "tls": {

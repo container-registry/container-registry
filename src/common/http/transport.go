@@ -95,9 +95,9 @@ var (
 // It intentionally lives in this package rather than in lib/config: lib/config
 // already imports common/http, so importing it from here would create a
 // cycle. This setting is also complementary to REGISTRY_HTTP_CLIENT_TIMEOUT --
-// that bounds the whole request (including the body), whereas this bounds only
-// the wait for response headers, so it can be short without affecting large
-// blob transfers.
+// that bounds the whole request (including the body, except for blob pulls),
+// whereas this bounds only the wait for response headers, so it can be short
+// without affecting large blob transfers.
 func responseHeaderTimeout() time.Duration {
 	responseHeaderTimeoutOnce.Do(func() {
 		responseHeaderTimeoutValue = parseResponseHeaderTimeout()
