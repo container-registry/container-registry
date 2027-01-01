@@ -12,10 +12,10 @@ Two variants use the same Harbor tuning, [`harbor-crs.conf`](harbor-crs.conf):
 | Built on | Caddy, Coraza | BunkerWeb: nginx, ModSecurity |
 | Extra containers | 1, built locally | 2, prebuilt |
 | Licence | Apache-2.0 | AGPL-3.0, unmodified upstream images |
-| Attacks in upload URLs | blocked | not inspected |
+| Attacks in upload and package URLs | blocked | not inspected |
 | Flood of large API requests | others can still work | Harbor can hang for everyone |
 | Limits password guessing | sign-in page, `docker login`, API | sign-in page only |
-| Bans attackers, blocks countries, bot challenge | no | yes |
+| Bans attackers, blocks countries | no | yes |
 
 ## Start
 
@@ -25,11 +25,13 @@ the [Quick Start](../README.md#quick-start). `TLS_CERT` and `TLS_KEY` are not us
 
 ```bash
 cd deploy/compose
-docker compose -f docker-compose.yaml -f docker-compose.waf.yaml up -d --build
+docker compose -f docker-compose.yaml -f docker-compose.waf.yaml up -d --build --remove-orphans
 ```
 
 The first start builds the image, which takes a few minutes. Use both `-f` options for every
 later command too, or set `COMPOSE_FILE=docker-compose.yaml:docker-compose.waf.yaml` in `.env`.
+When you have a `docker-compose.override.yaml`, add `-f docker-compose.override.yaml` at the end:
+with `-f`, Compose no longer loads it by itself.
 
 Check that Harbor works and attacks are blocked:
 
@@ -94,7 +96,7 @@ working meanwhile, set `WAF_MODE=DetectionOnly`.
 WAF_DOMAIN=registry.example.com
 WAF_EMAIL=you@example.com
 
-docker compose -f docker-compose.yaml -f docker-compose.bunkerweb.yaml up -d
+docker compose -f docker-compose.yaml -f docker-compose.bunkerweb.yaml up -d --remove-orphans
 ```
 
 | Variable | Default | Meaning |
@@ -109,6 +111,10 @@ docker compose -f docker-compose.yaml -f docker-compose.bunkerweb.yaml up -d
 | `WAF_MODE` | `On` | `DetectionOnly` logs attacks and lets them through |
 | `WAF_SUBNET` | `10.213.52.0/24` | Internal network, change it when it is taken |
 
-Remove a ban: `docker compose ... exec bunkerweb bwcli unban <address>`.
+Remove a ban:
+
+```bash
+docker compose -f docker-compose.yaml -f docker-compose.bunkerweb.yaml exec bunkerweb bwcli unban 203.0.113.7
+```
 
 `test.sh` reports one failure here, `attack in an upload URL`. That is the gap in the table above.

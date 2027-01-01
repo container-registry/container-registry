@@ -29,7 +29,7 @@ anything. Set up `.env` and the two key files as in the [Quick Start](../README.
 
    ```bash
    cd deploy/compose
-   docker compose -f docker-compose.yaml -f docker-compose.swag.yaml up -d
+   docker compose -f docker-compose.yaml -f docker-compose.swag.yaml up -d --remove-orphans
    docker compose -f docker-compose.yaml -f docker-compose.swag.yaml logs -f swag
    ```
 
@@ -45,6 +45,8 @@ anything. Set up `.env` and the two key files as in the [Quick Start](../README.
 
 Use both `-f` options for every later command too, or set
 `COMPOSE_FILE=docker-compose.yaml:docker-compose.swag.yaml` in `.env`.
+When you have a `docker-compose.override.yaml`, add `-f docker-compose.override.yaml` at the end:
+with `-f`, Compose no longer loads it by itself.
 
 The log says that permissions of three files could not be set. That is expected: they are mounted
 read-only from this folder.

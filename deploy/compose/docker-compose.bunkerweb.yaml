@@ -1,5 +1,5 @@
 # Opt-in WAF, alternative to docker-compose.waf.yaml: BunkerWeb (nginx, ModSecurity, CRS).
-# Adds automatic bans, country blocking and bot challenges. Needs about 1 GB of RAM.
+# Adds automatic bans and country blocking. Needs about 1 GB of RAM.
 # docker compose -f docker-compose.yaml -f docker-compose.bunkerweb.yaml up -d
 # See waf/README.md.
 services:
@@ -56,7 +56,8 @@ services:
       MAX_CLIENT_SIZE: 128k
       REVERSE_PROXY_MAX_CLIENT_SIZE_2: 5m
 
-      # Layer and package uploads: streamed, any size, and NOT inspected. ModSecurity keeps
+      # Layer uploads and all package requests (up- and downloads share their URLs):
+      # streamed, any size, and NOT inspected. ModSecurity keeps
       # a whole upload in memory, so with it a 1 GB layer from anyone, even without a
       # login, kills the nginx worker on a small host.
       REVERSE_PROXY_HOST_1: http://portal:8080

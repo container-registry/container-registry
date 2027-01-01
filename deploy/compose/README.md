@@ -269,8 +269,11 @@ To expose Harbor to the internet without other protection in front of it, add a 
 the OWASP rules, automatic HTTPS and login rate limits. It is opt-in:
 
 ```bash
-docker compose -f docker-compose.yaml -f docker-compose.waf.yaml up -d --build
+docker compose -f docker-compose.yaml -f docker-compose.waf.yaml up -d --build --remove-orphans
 ```
+
+When you have a `docker-compose.override.yaml`, add `-f docker-compose.override.yaml` at the end:
+with `-f`, Compose no longer loads it by itself.
 
 See [`waf/README.md`](waf/README.md) for the settings and for a variant with BunkerWeb.
 For only automatic HTTPS and bans for password guessing, without a firewall, see

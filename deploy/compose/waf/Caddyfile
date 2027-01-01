@@ -21,11 +21,12 @@
 	# route keeps this order: the cheap check first, then the WAF, then Harbor
 	route {
 		rate_limit {
-			# Password guessing in the sign-in form
+			# Password guessing in the sign-in form. Harbor also signs in at /c/login/ and
+			# /c/login.json, so everything that starts with /c/login counts
 			zone login {
 				match {
 					method POST
-					path /c/login
+					path /c/login*
 				}
 				key {client_ip}
 				window 1m
@@ -34,7 +35,7 @@
 			# Every API call and docker login with a password or robot secret
 			zone basic_auth {
 				match {
-					header Authorization Basic*
+					header_regexp Authorization "(?i)^basic "
 				}
 				key {client_ip}
 				window 1m
