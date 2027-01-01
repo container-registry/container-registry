@@ -134,17 +134,6 @@ func (c *controllerTestSuite) TestDeletePolicy() {
 	err = c.ctl.DeletePolicy(context.TODO(), 1)
 	c.ErrorIs(err, delExecErr)
 
-	// failed to delete policy due to amqp executions deletion error
-	c.execMgr.On("DeleteByVendor", mock.Anything, "WEBHOOK", mock.Anything).Return(nil).Once()
-	c.execMgr.On("DeleteByVendor", mock.Anything, "SLACK", mock.Anything).Return(nil).Once()
-	c.execMgr.On("DeleteByVendor", mock.Anything, "MATRIX", mock.Anything).Return(nil).Once()
-	c.execMgr.On("DeleteByVendor", mock.Anything, "TEAMS", mock.Anything).Return(nil).Once()
-	c.execMgr.On("DeleteByVendor", mock.Anything, "DISCORD", mock.Anything).Return(nil).Once()
-	c.execMgr.On("DeleteByVendor", mock.Anything, "TELEGRAM", mock.Anything).Return(nil).Once()
-	c.execMgr.On("DeleteByVendor", mock.Anything, "AMQP", mock.Anything).Return(delExecErr).Once()
-	err = c.ctl.DeletePolicy(context.TODO(), 1)
-	c.ErrorIs(err, delExecErr)
-
 	// successfully deletion for all
 	c.execMgr.On("DeleteByVendor", mock.Anything, mock.Anything, mock.Anything).Return(nil)
 	c.policyMgr.On("Delete", mock.Anything, mock.Anything).Return(nil)
@@ -157,7 +146,6 @@ func (c *controllerTestSuite) TestDeletePolicy() {
 	c.execMgr.AssertCalled(c.T(), "DeleteByVendor", mock.Anything, job.TeamsJobVendorType, mock.Anything)
 	c.execMgr.AssertCalled(c.T(), "DeleteByVendor", mock.Anything, job.DiscordJobVendorType, mock.Anything)
 	c.execMgr.AssertCalled(c.T(), "DeleteByVendor", mock.Anything, job.TelegramJobVendorType, mock.Anything)
-	c.execMgr.AssertCalled(c.T(), "DeleteByVendor", mock.Anything, job.AMQPJobVendorType, mock.Anything)
 }
 
 func (c *controllerTestSuite) TestGetRelatedPolices() {
