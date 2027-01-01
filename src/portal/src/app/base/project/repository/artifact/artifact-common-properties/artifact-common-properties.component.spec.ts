@@ -12,7 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { ArtifactCommonPropertiesComponent } from './artifact-common-properties.component';
+import { SimpleChange } from '@angular/core';
+import {
+    ArtifactCommonPropertiesComponent,
+    configRows,
+} from './artifact-common-properties.component';
 import { ClarityModule } from '@clr/angular';
 import { BrowserAnimationsModule } from '@angular/platform-browser/animations';
 import {
@@ -68,5 +72,67 @@ describe('ArtifactCommonPropertiesComponent', () => {
         const contentRows =
             fixture.nativeElement.getElementsByTagName('clr-stack-content');
         expect(contentRows.length).toEqual(4);
+    });
+
+    it('should list image config fields as separate rows', async () => {
+        component.artifactDetails = {
+            extra_attrs: {
+                os: 'linux',
+                config: {
+                    Cmd: ['nginx', '-g', 'daemon off;'],
+                    Env: ['PATH=/bin', 'A=1'],
+                    ExposedPorts: { '8080/tcp': {} },
+                    Labels: { maintainer: 'me' },
+                    User: '101',
+                    Volumes: null,
+                },
+            },
+        };
+        component.ngOnChanges({
+            artifactDetails: new SimpleChange(undefined, {}, true),
+        });
+        fixture.detectChanges();
+        await fixture.whenStable();
+        expect(component.commonProperties['config']).toBeUndefined();
+        expect(component.configProperties).toEqual([
+            { key: 'User', value: '101' },
+            { key: 'Cmd', value: 'nginx -g daemon off;' },
+            { key: 'Env', value: 'PATH=/bin\nA=1' },
+            { key: 'ExposedPorts', value: '8080/tcp' },
+            { key: 'Labels', value: 'maintainer=me' },
+        ]);
+        expect(
+            fixture.nativeElement.querySelector('.config-block').textContent
+        ).toContain('nginx -g daemon off;');
+    });
+
+    it('configRows should keep unknown fields after the known ones', () => {
+        expect(configRows({ ArgsEscaped: true, WorkingDir: '/' })).toEqual([
+            { key: 'WorkingDir', value: '/' },
+            { key: 'ArgsEscaped', value: 'true' },
+        ]);
+    });
+
+    it('configRows should show the settings of a Healthcheck', () => {
+        expect(
+            configRows({
+                Healthcheck: { Test: ['CMD', 'true'], Interval: 30 },
+            })
+        ).toEqual([
+            { key: 'Healthcheck', value: 'Test=CMD true\nInterval=30' },
+        ]);
+    });
+
+    it('should drop the config rows of a previous artifact', () => {
+        component.artifactDetails = { extra_attrs: { config: { User: '1' } } };
+        component.ngOnChanges({
+            artifactDetails: new SimpleChange(undefined, {}, true),
+        });
+        expect(component.configProperties.length).toEqual(1);
+        component.artifactDetails = { extra_attrs: { os: 'linux' } };
+        component.ngOnChanges({
+            artifactDetails: new SimpleChange({}, {}, false),
+        });
+        expect(component.configProperties).toEqual([]);
     });
 });

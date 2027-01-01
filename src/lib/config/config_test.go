@@ -12,29 +12,25 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package registry
+package config
 
 import (
-	"net/http"
+	"context"
 	"testing"
-
-	"github.com/stretchr/testify/assert"
 )
 
-func direct(req *http.Request) {
-	req.Header.Add("test-key", "test-value")
-}
+func TestLoadAndUploadWithoutConfigManager(t *testing.T) {
+	old := DefaultCfgManager
+	t.Cleanup(func() { DefaultCfgManager = old })
+	DefaultCfgManager = "missing-manager-for-test"
 
-func TestBasicAuthDirector(t *testing.T) {
-	req, _ := http.NewRequest(http.MethodGet, "127.0.0.1", nil)
-	t.Setenv("REGISTRY_CREDENTIAL_USERNAME", "testuser")
-	t.Setenv("REGISTRY_CREDENTIAL_PASSWORD", "testpassword")
-
-	d := basicAuthDirector(direct)
-	d(req)
-	assert.Equal(t, "test-value", req.Header.Get("test-key"))
-	user, pass, ok := req.BasicAuth()
-	assert.True(t, ok)
-	assert.Equal(t, "testuser", user)
-	assert.Equal(t, "testpassword", pass)
+	if mgr := DefaultMgr(); mgr != nil {
+		t.Fatalf("expected nil config manager, got %T", mgr)
+	}
+	if err := Load(context.Background()); err == nil {
+		t.Fatal("expected Load to return an error when the config manager is nil")
+	}
+	if err := Upload(map[string]any{}); err == nil {
+		t.Fatal("expected Upload to return an error when the config manager is nil")
+	}
 }

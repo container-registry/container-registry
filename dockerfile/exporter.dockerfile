@@ -9,7 +9,8 @@ FROM 8gears.container-registry.com/healthprobe/healthprobe:${HEALTHPROBE_VERSION
 FROM scratch
 COPY --from=certs /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=certs /etc/passwd /etc/group /etc/
-ENV SSL_CERT_DIR=/etc/ssl/certs:/etc/pki/tls/certs:/etc/harbor/ca:/harbor_cust_cert
+# The goharbor chart mounts core's internal TLS Secret into the exporter.
+ENV SSL_CERT_DIR=/etc/ssl/certs:/etc/pki/tls/certs:/etc/harbor/ca:/harbor_cust_cert:/etc/harbor/ssl/core
 ARG TARGETARCH
 COPY --from=healthprobe /healthprobe-notls /healthprobe
 ARG harbor_version=dev

@@ -150,7 +150,7 @@ two or more drivers fail at `helm install` time):
 | `core.configureUserSettings` | same | |
 | `core.quotaUpdateProvider` | same | |
 | `core.secret` (string — inter-component secret) | auto-generated, or `core.existingSecret` / `core.existingSecretKey` | ⚠️ `core.secret` in this chart is a **map** of extra Secret env vars (`toEnvVars`), not a string. An inline string value is not supported |
-| `core.existingSecret` | `core.existingSecret` | Same (key default `secret`) |
+| `core.existingSecret` | `core.existingSecret` | Same (key default `secret`). Also set `existingSecretSecretKey` (a Secret holding the 2.x `secretKey`): the chart refuses `core.existingSecret` without it |
 | `core.secretName` (token cert Secret) | `core.tokenSecretName` | Rename; keys `tls.crt` / `tls.key` unchanged |
 | `core.tokenKey` / `tokenCert` | same | |
 | `core.xsrfKey`, `core.existingXsrfSecret` / `...Key` | same | |

@@ -105,7 +105,14 @@ WHERE ip.audience = ''
                      WHERE sc.identity_provider_id = same.id
                        AND sc.robot_id = 0
                        AND sc.claim_path = 'aud'
-                       AND sc.value = cr.value)))
+                       AND sc.value = cr.value)
+                 AND NOT EXISTS (
+                     SELECT 1
+                     FROM claim_rules other_sc
+                     WHERE other_sc.identity_provider_id = same.id
+                       AND other_sc.robot_id = 0
+                       AND other_sc.claim_path = 'aud'
+                       AND other_sc.value <> cr.value)))
   );
 
 CREATE INDEX IF NOT EXISTS idx_identity_providers_jwks_cache
@@ -890,3 +897,13 @@ BEGIN
     END IF;
 END
 $$;
+
+-- Global storage quota (harbor-next #839, theme A). Singleton row: the
+-- instance-wide hard limit in bytes and whether registry writes are denied
+-- once usage reaches it. Absence of the row means "no global quota".
+CREATE TABLE IF NOT EXISTS system_quota (
+    id          INTEGER PRIMARY KEY NOT NULL CHECK (id = 1),
+    hard        BIGINT NOT NULL CHECK (hard > 0),
+    enforce     BOOLEAN NOT NULL DEFAULT FALSE,
+    update_time TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+);

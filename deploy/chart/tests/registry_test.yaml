@@ -683,6 +683,26 @@ tests:
                 name: RELEASE-NAME-harbor-core
                 key: secret
 
+  - it: upstream sidecar reads CORE_SECRET from core.existingSecretKey
+    template: templates/registry.deployment.yaml
+    set:
+      externalURL: https://harbor.example.com
+      database.host: postgres.example.com
+      harborAdminPassword: Harbor12345
+      image.source: upstream
+      core.existingSecret: my-core
+      core.existingSecretKey: customCoreKey
+      existingSecretSecretKey: my-enc
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[1].env
+          content:
+            name: CORE_SECRET
+            valueFrom:
+              secretKeyRef:
+                name: my-core
+                key: customCoreKey
+
   - it: upstream sidecar uses registry.controller.resources when set
     template: templates/registry.deployment.yaml
     set:

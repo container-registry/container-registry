@@ -108,6 +108,12 @@ func (c *controller) Start(ctx context.Context, policy *replicationmodel.Policy,
 		if err := checkRegistryTypeEnabled(ctx, registry); err != nil {
 			return 0, err
 		}
+		if registry == nil {
+			continue
+		}
+		if err := validateReplicable(registry); err != nil {
+			return 0, err
+		}
 	}
 	// create an execution record
 	extra := make(map[string]any)

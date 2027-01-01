@@ -182,6 +182,10 @@ image:
   source: upstream   # 8gcr (default) | upstream
 ```
 
+`image.source: upstream` is deprecated and will be removed in the chart for
+Harbor 2.18. Until then it stays the rollback path to goharbor 2.15 and 2.16;
+the install notes and `task helm:values-lint` warn when it is set.
+
 Override an individual image with `<component>.image.{registry,repository,tag,digest}`
 — `repository` is the path without the registry host, and `digest` pins by
 sha256 instead of the tag. For an air-gapped mirror, set `global.imageRegistry`
@@ -528,6 +532,52 @@ tls:
 ### Trivy Scanner Subchart Mode
 
 `harbor-scanner-trivy.enabled: true` deploys the Trivy adapter from the [harbor-scanner-trivy](https://github.com/container-registry/harbor-scanner-trivy/tree/main/deploy/chart) subchart instead of the built-in `trivy.*` templates; it wins when both are enabled. Its values follow that chart's shape, and its Redis URL defaults to the bundled Valkey, so set `harbor-scanner-trivy.redis.url` for external Redis or Valkey auth. Key map: [MIGRATION-REFERENCE](docs/MIGRATION-REFERENCE.md).
+
+### Registering external scanners
+
+`scannerRegistration.extra` lists scanner adapters that run outside this chart. A Job calls the Harbor API and registers them. Nothing renders while the list is empty.
+
+```yaml
+scannerRegistration:
+  extra:
+    - name: my-scanner
+      url: http://my-scanner.scanners.svc:8080
+      default: true            # optional, at most one entry
+      apiKeySecret:            # optional, for adapters that require an API key
+        name: my-scanner-api-key
+        key: api-key
+```
+
+The Job is a normal Job of the release, not a Helm hook. It runs on install and on every upgrade, because its name carries a hash of its spec and the release revision, and Helm removes the Job of the previous revision. Its pod never restarts, so the log of a failed run stays.
+
+The script looks each scanner up by name. A new name is registered, a changed URL or setting is updated, and an unchanged entry is left alone. An entry with `apiKeySecret` is updated on every run, so a rotated key reaches Harbor. If the URL changes and Harbor holds a credential for the scanner, the entry needs `apiKeySecret`, else the Job fails. Removing an entry from the list does not remove the scanner from Harbor. Removing `default: true` does not change the default scanner in Harbor. The name `Trivy` is reserved by Harbor.
+
+If Harbor or the adapter does not answer, the script retries for `scannerRegistration.waitSeconds` (600) in total and then stops. A wrong user or password stops it at once. In both cases the Job fails, and the last line of its log says what failed and which value to set:
+
+```shell
+kubectl -n <namespace> logs --tail=-1 -l app.kubernetes.io/component=scanner-registration,app.kubernetes.io/instance=<release>
+```
+
+The Job runs as `scannerRegistration.username` with the release admin password, or with the password in `scannerRegistration.existingSecret`.
+
+What a failed Job does to the release depends on the tool:
+
+- `helm upgrade` and `helm upgrade --wait` do not wait for the Job and return success (seen with Helm 3.19 and 4.3). Read the Job to see how it ended. With `--wait --wait-for-jobs` the upgrade fails when the Job fails, and the release shows as failed.
+- The Job of a failed upgrade stays in the namespace, because Helm does not remove resources of a failed revision. Delete it with `kubectl -n <namespace> delete job -l app.kubernetes.io/component=scanner-registration,app.kubernetes.io/instance=<release>` once the cause is fixed.
+- Flux waits for Jobs by default. A failed registration fails the HelmRelease and can start its rollback. To opt out, set `disableWaitForJobs: true` under `spec.install`, `spec.upgrade` and `spec.rollback`.
+- Argo CD shows the application as Degraded. The Job name only changes with its spec, and Argo CD renders with revision 1. After a rotated API key alone, nothing changes in the manifest, so start the Job again by hand: delete the Job, then sync.
+
+```shell
+kubectl -n <namespace> delete job -l app.kubernetes.io/component=scanner-registration,app.kubernetes.io/instance=<release>
+argocd app sync <application>
+```
+
+Things to check:
+
+- Harbor must accept writes. A Harbor in read-only mode rejects the registration and the Job fails.
+- Harbor pings the adapter when it creates a scanner. If the adapter does not answer, Harbor returns HTTP 500 and the Job retries until `waitSeconds` is used up. When `proxy` is set, add the adapter host to `proxy.noProxy` for in-cluster adapters.
+- With a service mesh, add the sidecar annotation your mesh needs to `scannerRegistration.podAnnotations`, or the Job cannot reach Harbor.
+- On OpenShift, set `scannerRegistration.podSecurityContext.runAsUser` to `null`.
 
 ### HPA / Autoscaling
 
@@ -962,7 +1012,7 @@ Kubernetes: `>=1.28.0-0`
 |------------|------|---------|
 | oci://8gears.container-registry.com/8gcr/charts | harbor-scanner-trivy | 1.1.4 |
 | oci://ghcr.io/valkey-io/valkey-helm | valkey | 1.1.1 |
-| oci://registry-1.docker.io/cloudpirates | postgresql(postgres) | 0.24.1 |
+| oci://registry-1.docker.io/cloudpirates | postgresql(postgres) | 0.24.2 |
 
 ## Values
 
@@ -980,9 +1030,9 @@ Kubernetes: `>=1.28.0-0`
 | core.autoscaling | object | See [values.yaml](values.yaml) | HorizontalPodAutoscaler configuration. When enabled the chart OMITS the static `replicas:` field on the Deployment so HPA owns the replica count. `maxReplicas` is REQUIRED. Tracks upstream goharbor/harbor-helm#1068. |
 | core.config | object | {} | Harbor Core application config (converted to env vars in ConfigMap) Any Harbor Core config can be set here without chart changes |
 | core.configureUserSettings | string | `""` | Initial user settings JSON applied on first boot |
-| core.defaultProjectName | string | `nil` | Project that receives pushes and pulls without a project in the path (DEFAULT_PROJECT_NAME). Applied on every start and locked in the UI; a missing project is created as private. "" turns the fallback off; null leaves it to the UI. |
+| core.defaultProjectName | string | `nil` | DEPRECATED: use `core.config.DEFAULT_PROJECT_NAME`. DEFAULT_PROJECT_NAME in `global.env`, `core.config`, `core.secret` or `core.extraEnv` wins over this value. Project that receives pushes and pulls without a project in the path (DEFAULT_PROJECT_NAME). Applied on every start and locked in the UI; a missing project is created as private. "" turns the fallback off; null leaves it to the UI. |
 | core.deploymentStrategy | object | {} | Deployment strategy. Unset renders RollingUpdate with maxSurge/maxUnavailable 25%; unset rollingUpdate keys default to 25%. `type: Recreate` must not set `rollingUpdate`. Releases from older charts: see Troubleshooting before switching to Recreate. |
-| core.existingSecret | string | `""` | Use existing secret for Core secret |
+| core.existingSecret | string | `""` | Use existing secret for Core secret. Requires `existingSecretSecretKey`: the chart never uses the core secret as the encryption key. |
 | core.existingSecretKey | string | `"secret"` | Key in existing secret containing the Core secret |
 | core.existingXsrfSecret | string | `""` | Existing secret for XSRF key |
 | core.existingXsrfSecretKey | string | `"CSRF_KEY"` | Key in existing XSRF secret |
@@ -1127,7 +1177,8 @@ Kubernetes: `>=1.28.0-0`
 | gateway.parentRefs | list | `[]` | Gateway parent references |
 | gateway.routeOverrides | object | `{}` | Per-group overrides keyed by route group: `core` (the /api/, /v2/, ... API + data paths) and `default` (the portal / catch-all). Each group accepts `timeouts` (merged over gateway.timeouts, group wins) and `filters` (replaces gateway.filters for that group). |
 | gateway.timeouts | object | `{}` | Timeouts applied to every generated rule. Gateway API durations (e.g. "0s", "3600s"). Keys: `request`, `backendRequest`. The registry data path (`/v2/`) often needs a long `backendRequest` for large layer pushes — set it here for all rules, or per-group under `routeOverrides`. |
-| global | object | `{"imageRegistry":"","priorityClassName":"","revisionHistoryLimit":3}` | Global defaults inherited by all components |
+| global | object | `{"env":{},"imageRegistry":"","priorityClassName":"","revisionHistoryLimit":3}` | Global defaults inherited by all components |
+| global.env | object | {} | Env vars for core and jobservice, for Harbor settings both read. Flattened like `core.config`; overrides chart defaults, and `core.config` / `jobservice.env` override it. A key the chart renders from a typed value (`network.webhookEgress.policy` -> `HARBOR_WEBHOOK_EGRESS_POLICY`) is overridden too, but skips that value's schema validation: prefer the typed value. |
 | global.imageRegistry | string | `""` | Override the registry host for ALL component images at once (air-gap / mirror). When set it wins over per-component `image.registry` and `image.source`. Repository paths are preserved, so a flat mirror works (`global.imageRegistry=mirror.io` -> `mirror.io/8gcr/harbor-core`). Propagated to subcharts; the valkey subchart image must be mirrored/overridden separately (it may not honor this). |
 | global.priorityClassName | string | `""` | Priority class name for all component pods |
 | global.revisionHistoryLimit | int | `3` | Number of old ReplicaSets to retain (K8s default is 10) |
@@ -1140,7 +1191,7 @@ Kubernetes: `>=1.28.0-0`
 | harborAdminPassword | string | `""` | Harbor admin password (initial setup). **REQUIRED** unless `existingSecretAdminPassword` is set. Do not use the legacy default `Harbor12345` — it is publicly known. For production reference a pre-created Secret via `existingSecretAdminPassword` rather than passing the value here. Rotate from the Harbor UI after first login. |
 | image | object | `{"pullPolicy":"IfNotPresent","source":"8gcr"}` | Global image settings |
 | image.pullPolicy | string | `"IfNotPresent"` | Image pull policy for all Harbor components |
-| image.source | string | `"8gcr"` | Image source preset: `8gcr` (8gcr builds, default) or `upstream` (docker.io/goharbor/*). Selects the registry + per-component repository for every component. Per-component `image.registry`/`image.repository` override it; `global.imageRegistry` overrides the registry on top. See the `harbor.image.sourceMap` helper for the exact map (upstream renames the registry image to `registry-photon` and trivy to `trivy-adapter-photon`). |
+| image.source | string | `"8gcr"` | Image source preset: `8gcr` (8gcr builds, default) or `upstream` (docker.io/goharbor/*). Selects the registry + per-component repository for every component. Per-component `image.registry`/`image.repository` override it; `global.imageRegistry` overrides the registry on top. See the `harbor.image.sourceMap` helper for the exact map (upstream renames the registry image to `registry-photon` and trivy to `trivy-adapter-photon`). `upstream` is DEPRECATED and will be removed in the chart for Harbor 2.18. Until then it stays the rollback path to goharbor 2.15 and 2.16. |
 | imageCredentials | object | `{}` | Credentials to pull images imageCredentials:   registry: xyz.com   username: xxx   password: yyy   email: zzz@xyz.com |
 | imagePullSecrets | list | [] | List of image pull secrets |
 | ingress | object | `{"annotations":{"nginx.ingress.kubernetes.io/proxy-body-size":"0"},"autoGenCert":true,"className":"","core":"","enabled":true,"hosts":[],"labels":{},"tls":[]}` | Ingress configuration |
@@ -1315,6 +1366,26 @@ Kubernetes: `>=1.28.0-0`
 | registry.storageCredentials.s3.existingSecretSecretKeyKey | string | `"REGISTRY_STORAGE_S3_SECRETKEY"` | Key in `existingSecret` holding the secret access key. |
 | registry.tolerations | list | `[]` | Tolerations for Registry pods |
 | registry.topologySpreadConstraints | list | `[]` | Topology spread constraints for pod scheduling |
+| scannerRegistration.activeDeadlineSeconds | int | `720` | Seconds the Job may run in total. Must be larger than `waitSeconds`. |
+| scannerRegistration.affinity | object | `{}` | Affinity for the Job pod |
+| scannerRegistration.backoffLimit | int | `0` | Retries of the Job pod before the Job fails. The script does its own retries, so this stays 0. |
+| scannerRegistration.enabled | bool | `true` | Render the registration Job. It also needs at least one entry in `extra`. |
+| scannerRegistration.existingSecret | string | `""` | Secret with the password of `username`. Empty uses the admin password of this release (`existingSecretAdminPassword`, or the generated core Secret). |
+| scannerRegistration.existingSecretPasswordKey | string | `"password"` | Key of the password in `existingSecret` |
+| scannerRegistration.extra | list | `[]` | Scanners to register. Each entry needs `name` and `url`; optional keys are `description`, `default` (make it the default scanner), `useInternalAddr`, `skipCertVerify` and `apiKeySecret` (`name` and `key` of a Secret that holds the adapter API key). |
+| scannerRegistration.image | object | `{"digest":"","registry":"docker.io","repository":"curlimages/curl","tag":"8.23.0"}` | Job image. Needs `curl`, `sh` and the usual tools such as `sed`, `grep`, `tr` and `date`. |
+| scannerRegistration.image.digest | string | `""` | Pin by digest (sha256:...); used instead of tag when set |
+| scannerRegistration.image.registry | string | `"docker.io"` | Registry host override (`global.imageRegistry` wins) |
+| scannerRegistration.image.repository | string | `"curlimages/curl"` | Repository path |
+| scannerRegistration.image.tag | string | `"8.23.0"` | Image tag |
+| scannerRegistration.nodeSelector | object | `{}` | Node selector for the Job pod |
+| scannerRegistration.podAnnotations | object | `{}` | Annotations for the Job pod |
+| scannerRegistration.podSecurityContext | object | `{"runAsNonRoot":true,"runAsUser":65534,"seccompProfile":{"type":"RuntimeDefault"}}` | Pod security context. Set `runAsUser` to null on OpenShift. |
+| scannerRegistration.resources | object | `{"limits":{"memory":"64Mi"},"requests":{"cpu":"10m","memory":"32Mi"}}` | Resources of the Job container |
+| scannerRegistration.securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"readOnlyRootFilesystem":true}` | Container security context |
+| scannerRegistration.tolerations | list | `[]` | Tolerations for the Job pod |
+| scannerRegistration.username | string | `"admin"` | Harbor user that registers the scanners. Needs the system admin role. |
+| scannerRegistration.waitSeconds | int | `600` | Seconds the script waits for Harbor and the adapters to answer, counted from its start. After that it stops and the Job fails. |
 | secretKey | string | auto-generated | Secret key for encryption (16 characters) Used for encrypting credentials stored in the database |
 | tls.certManager.duration | string | `"2160h"` | Certificate duration |
 | tls.certManager.enabled | bool | `false` | Enable cert-manager for TLS certificates |

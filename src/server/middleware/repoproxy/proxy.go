@@ -91,7 +91,7 @@ func BlobGetMiddleware() func(http.Handler) http.Handler {
 		switch {
 		case errors.As(err, &refused):
 			art := lib.GetArtifactInfo(r.Context())
-			sendUpstreamRefused(w, fmt.Sprintf("blob %s@%s", art.Repository, art.Digest), refused.error)
+			sendUpstreamRefused(w, fmt.Sprintf("blob %s@%s", art.Repository, art.Digest), refused.error, r.Method == http.MethodHead)
 		case err != nil:
 			httpLib.SendError(w, err)
 		}
@@ -220,14 +220,19 @@ func upstreamRefused(err error) bool {
 	return errors.IsErr(err, errors.UnAuthorizedCode) || errors.IsErr(err, errors.ForbiddenCode)
 }
 
-// sendUpstreamRefused answers 503, as after a 401 clients log in to Harbor again. SendError would hide the message.
+// sendUpstreamRefused answers a GET with 503, as after a 401 clients log in to Harbor again, and a HEAD with 404,
+// so that a push goes on to the refusal of Harbor. SendError would hide the message.
 // The error text holds the answer of the upstream, which can repeat a credential or a signed link, so it is not logged.
-func sendUpstreamRefused(w http.ResponseWriter, what string, upstreamErr error) {
+func sendUpstreamRefused(w http.ResponseWriter, what string, upstreamErr error, head bool) {
 	status := http.StatusUnauthorized
 	if errors.IsErr(upstreamErr, errors.ForbiddenCode) {
 		status = http.StatusForbidden
 	}
 	log.Warningf("the upstream refused the %s: http status code: %d, %s", what, status, errors.ErrCode(upstreamErr))
+	if head {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
 	w.Header().Set(contentType, "application/json; charset=utf-8")
 	w.WriteHeader(http.StatusServiceUnavailable)
 	fmt.Fprintln(w, errors.NewErrs(errors.New("the login to the upstream registry was refused").
@@ -776,7 +781,7 @@ func serveReferrersWithoutUpstream(w http.ResponseWriter, r *http.Request, next 
 		case unavailable:
 			httpLib.SendError(w, errors.ServiceUnavailableError(upstreamErr))
 		case refused:
-			sendUpstreamRefused(w, fmt.Sprintf("referrers of %s@%s", art.Repository, art.Reference), upstreamErr)
+			sendUpstreamRefused(w, fmt.Sprintf("referrers of %s@%s", art.Repository, art.Reference), upstreamErr, false)
 		default:
 			httpLib.SendError(w, errors.New("too many requests to upstream registry").
 				WithCode(errors.RateLimitCode).WithRetryAfter(errors.RetryAfter(upstreamErr)))

@@ -225,7 +225,7 @@ services:
 
   postgresql-upgrade:
     # Upgrades PostgreSQL 18 data to 19 before the database starts. See README.
-    image: docker.io/tianon/postgres-upgrade:18-to-19@sha256:39bd101fb28dd337c5760558b643089a82d508dc947836775662e2edf54461c3
+    image: docker.io/tianon/postgres-upgrade:18-to-19@sha256:75170f556b3f0beac1ae0335d313c3723bdf5b4b5017601b9f71a384a3f6b886
     entrypoint: ["sh", "/upgrade.sh"]
     working_dir: /var/lib/postgresql
     volumes:

@@ -187,7 +187,8 @@ Harbor images already list in SSL_CERT_DIR.
 {{- end }}
 
 {{/*
-SSL_CERT_DIR env, the same value the Harbor images set themselves. It
+SSL_CERT_DIR env, the value the Harbor images set themselves without
+/etc/harbor/ssl/<component>, which this chart never mounts. It
 stays here for images that do not set it, such as the Trivy adapter or
 older Harbor tags. Go adds every certificate in these directories to the
 image CA bundle. Setting SSL_CERT_DIR replaces Go's default directories, so

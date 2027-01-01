@@ -87,6 +87,9 @@ tasks:
       #    declared — this catches what it cannot see. Baseline file:
       #    {{.CHART_DIR}}/.schema-drift-allow.
       - cmd: cd {{.CHART_DIR}} && ys tools/schema-drift.ys values.yaml values.schema.json strict
+      # 3. New values.yaml paths must be added to .values-keys on purpose:
+      #    Harbor settings go through the passthrough, not typed values.
+      - cmd: cd {{.CHART_DIR}} && ys tools/typed-values-gate.ys values.yaml .values-keys
 
   values-lint:
     desc: "Run the values doctor (tools/values-lint.ys) over every example and CI values file"
@@ -107,6 +110,7 @@ tasks:
           - ci/expose-values.yaml
           - ci/gitops-values.yaml
           - ci/trivy-subchart-values.yaml
+          - ci/scanner-registration-values.yaml
         cmd: cd {{.CHART_DIR}} && ys tools/values-lint.ys {{.ITEM}}
 
   values-lint:test:
@@ -117,9 +121,11 @@ tasks:
       - ys tools/values-lint.ys tests/lint/values-clean.yaml 2> tests/lint/.report-clean.gen.txt
       - cmd: ys tools/values-lint.ys tests/lint/values-tripwire.yaml 2> tests/lint/.report-tripwire.gen.txt
         ignore_error: true
+      - ys tools/values-lint.ys tests/lint/values-upstream.yaml 2> tests/lint/.report-upstream.gen.txt
       - defer: rm -f tests/lint/.report-*.gen.txt
       - diff -u tests/lint/report-clean.txt tests/lint/.report-clean.gen.txt
       - diff -u tests/lint/report-tripwire.txt tests/lint/.report-tripwire.gen.txt
+      - diff -u tests/lint/report-upstream.txt tests/lint/.report-upstream.gen.txt
       # the tripwire fixture must exit non-zero (it contains ERROR findings)
       - cmd: ys tools/values-lint.ys tests/lint/values-tripwire.yaml > /dev/null 2>&1 && exit 1 || echo "tripwire fixture correctly exits non-zero"
       - echo "values-lint golden tests PASS"
@@ -146,6 +152,7 @@ tasks:
           - ci/expose-values.yaml
           - ci/gitops-values.yaml
           - ci/trivy-subchart-values.yaml
+          - ci/scanner-registration-values.yaml
         cmd: helm template harbor {{.CHART_DIR}} -f {{.CHART_DIR}}/{{.ITEM}} > {{.CHART_DIR}}/.rendered-config.yaml && cd {{.CHART_DIR}} && ys tools/rendered-config-check.ys .rendered-config.yaml
 
   kube-linter:
