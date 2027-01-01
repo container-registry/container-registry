@@ -2442,7 +2442,11 @@
     "STOP_NOW": "Остановить Сканирование Уязвимостей",
     "CVSS3_VECTOR": "CVSS v3 vector",
     "CVSS3_SOURCES": "CVSS v3 score by source",
-    "NOT_SCANNED_HELP": "No scan report exists for this artifact yet. Not scanned does not mean it has no vulnerabilities: scan it to find out."
+    "NOT_SCANNED_HELP": "No scan report exists for this artifact yet. Not scanned does not mean it has no vulnerabilities: scan it to find out.",
+    "FIX_SUMMARY": "{{fixable}} of {{total}} have a fix",
+    "NO_FILTER_MATCH": "No vulnerabilities match the selected filters.",
+    "ONLY_FIXABLE": "Has fix",
+    "SCANNED_AT": "Scanned {{time}} by {{scanner}}"
   },
   "PUSH_IMAGE": {
     "TITLE": "Команда Отправки",
