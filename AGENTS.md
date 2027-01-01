@@ -37,6 +37,16 @@ Go test/build need generated API first: `task build:gen-apis`.
 
 **exclude-paths:** changes touching only `.github/`, `docs/`, `tests/`, or `taskfile/` don't bump version. Use `ci:` for CI-only changes.
 
+## Release Statistics for `.0` Releases
+
+After the workflow writes an `X.Y.0` GitHub Release, add one line at the top of the body, above `## Highlights`. The container-registry.com page is generated from the body and picks it up on its nightly sync.
+
+`**vX.Y.0 in numbers:** 19 features, 125 fixes and improvements, 131 cherry-picks from upstream Harbor and 25 changes to 3 commercial features, in 555 commits since vX.(Y-1).0.`
+
+- Features, fixes and improvements, cherry-picks and commercial changes: count the top-level entries in that body's `### Features`, `### Fixes` + `### Updates`, `### Upstream` and `## Commercial Features` (plus its `###` headings), so the reader can check them against the list.
+- Commits: `git rev-list --count vX.(Y-1).0..vX.Y.0` in a fresh clone of `container-registry/container-registry`. Not in a checkout that also fetches `goharbor/harbor` tags: both repositories tag `vX.Y.0`. Commercial commits live in `8gcr-ee` and are not counted.
+- `task release-notes:update` rewrites the body and drops the line; add it again.
+
 ## Registry
 
 Default: `8gears.container-registry.com/8gcr/`. Override with `REGISTRY_ADDRESS` / `REGISTRY_PROJECT`. Publishing needs `REGISTRY_USERNAME` / `REGISTRY_PASSWORD` secrets.

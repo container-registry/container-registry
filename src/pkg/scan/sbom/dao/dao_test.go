@@ -109,6 +109,23 @@ func (suite *ReportTestSuite) TestUpdateReportDataPopulatesSBOMDigest() {
 	suite.Require().Equal(1, len(l))
 }
 
+// TestClearReportData ensures that only the old data is cleared, not a report stored since.
+func (suite *ReportTestSuite) TestClearReportData() {
+	summary := func() string {
+		l, err := suite.dao.List(orm.Context(), q.New(q.KeyWords{"uuid": "uuid"}))
+		suite.Require().NoError(err)
+		suite.Require().Equal(1, len(l))
+		return l[0].ReportSummary
+	}
+	old := summary()
+	suite.Require().NoError(suite.dao.UpdateReportData(orm.Context(), "uuid", `{"sbom_digest": "sha256:new"}`))
+	suite.Require().NoError(suite.dao.ClearReportData(orm.Context(), "uuid", old))
+	suite.Equal(`{"sbom_digest": "sha256:new"}`, summary())
+
+	suite.Require().NoError(suite.dao.ClearReportData(orm.Context(), "uuid", summary()))
+	suite.Empty(summary())
+}
+
 func (suite *ReportTestSuite) create(r *model.Report) {
 	id, err := suite.dao.Create(orm.Context(), r)
 	suite.Require().NoError(err)

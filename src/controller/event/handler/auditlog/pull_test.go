@@ -27,7 +27,6 @@ import (
 	"github.com/goharbor/harbor/src/controller/event"
 	"github.com/goharbor/harbor/src/lib/config"
 	"github.com/goharbor/harbor/src/lib/errors"
-	"github.com/goharbor/harbor/src/pkg/auditext/collapse"
 	am "github.com/goharbor/harbor/src/pkg/auditext/model"
 	"github.com/goharbor/harbor/src/pkg/robot"
 	robotModel "github.com/goharbor/harbor/src/pkg/robot/model"
@@ -37,21 +36,11 @@ import (
 	testinguser "github.com/goharbor/harbor/src/testing/pkg/user"
 )
 
-func TestSkippedPullIsNotAudited(t *testing.T) {
-	mgr := mockManager(t)
-	ctx := collapse.NewRequestMarks().Into(context.Background())
-	collapse.SkipPullAudit(ctx)
-	pull := &event.PullArtifactEvent{ArtifactEvent: artifactEvent("lib/app", "sha256:child")}
-	assert.NoError(t, (&Handler{}).Handle(ctx, pull))
-	mgr.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
-}
-
 func TestPullIsAudited(t *testing.T) {
 	mgr := mockManager(t)
 	mgr.On("Create", mock.Anything, mock.Anything).Return(int64(1), nil)
-	ctx := collapse.NewRequestMarks().Into(context.Background())
 	pull := &event.PullArtifactEvent{ArtifactEvent: artifactEvent("lib/app", "sha256:index")}
-	assert.NoError(t, (&Handler{}).Handle(ctx, pull))
+	assert.NoError(t, (&Handler{}).Handle(context.Background(), pull))
 	mgr.AssertNumberOfCalls(t, "Create", 1)
 }
 
@@ -88,6 +77,25 @@ func TestScanIsOneRow(t *testing.T) {
 	pullAs("alice")
 	mgr.AssertNumberOfCalls(t, "Create", 4)
 	robots.AssertNumberOfCalls(t, "List", 2)
+}
+
+func TestScanRowNamesTheScanType(t *testing.T) {
+	for _, tc := range []struct{ scanType, topic, scanner, want string }{
+		{v1.ScanTypeSbom, event.TopicScanningCompleted, "Trivy", "admin generated the SBOM of artifact lib/app@sha256:a (Trivy)"},
+		{v1.ScanTypeSbom, event.TopicScanningFailed, "Trivy", "admin failed to generate the SBOM of artifact lib/app@sha256:a (Trivy)"},
+		{v1.ScanTypeSbom, event.TopicScanningCompleted, "", "admin generated the SBOM of artifact lib/app@sha256:a"},
+		{v1.ScanTypeVulnerability, event.TopicScanningCompleted, "Trivy", "admin scanned artifact lib/app@sha256:a (Trivy)"},
+		{v1.ScanTypeVulnerability, event.TopicScanningFailed, "Trivy", "admin failed to scan artifact lib/app@sha256:a (Trivy)"},
+	} {
+		mgr := mockManager(t)
+		mgr.On("Create", mock.Anything, mock.Anything).Return(int64(1), nil)
+		scan := &event.ScanImageEvent{EventType: tc.topic, ScanType: tc.scanType, Operator: "admin", Scanner: tc.scanner,
+			Artifact: &v1.Artifact{NamespaceID: 1, Repository: "lib/app", Digest: "sha256:a"}}
+		assert.NoError(t, (&Handler{}).Handle(context.Background(), scan))
+		row := mgr.Calls[0].Arguments.Get(1).(*am.AuditLogExt)
+		assert.Equal(t, tc.want, row.OperationDescription)
+		assert.Equal(t, "scan", row.Operation)
+	}
 }
 
 func TestScanByUserDeletedMeanwhileIsMasked(t *testing.T) {

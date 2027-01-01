@@ -62,10 +62,10 @@ func TestMain(m *testing.M) {
 func TestHelperCreate(t *testing.T) {
 	testP := &providerHelper{}
 	assert.Nil(t, testP.instance.Load())
-	err := testP.create(orm.Context())
+	_, err := testP.get(orm.Context())
 	assert.Nil(t, err)
 	assert.NotNil(t, testP.instance.Load())
-	assert.True(t, time.Now().Sub(testP.creationTime) < 2*time.Second)
+	assert.True(t, time.Since(testP.instance.Load().checked) < 2*time.Second)
 }
 
 func TestHelperGet(t *testing.T) {

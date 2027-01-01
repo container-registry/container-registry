@@ -64,7 +64,7 @@ func TestAll(t *testing.T) {
 			},
 		},
 	}
-	sc := New(context.Background(), "jack", access)
+	sc := New(context.Background(), "jack", "", access)
 	tsc := sc.(*tokenSecurityCtx)
 	tsc.ctl = ctl
 
@@ -141,7 +141,7 @@ func TestCatalog(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			sc := New(ctx, "robot$sys", c.access)
+			sc := New(ctx, "robot$sys", "", c.access)
 			assert.Equal(t, c.expect, sc.Can(ctx, c.action, c.resource))
 		})
 	}

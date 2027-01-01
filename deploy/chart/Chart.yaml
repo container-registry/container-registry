@@ -6,9 +6,13 @@ description: A modern, production-ready Helm chart for
   container registry for Kubernetes.
 type: application
 version: 2.1.1
-# appVersion is stamped by the app release commit through the marker below;
+# appVersion is stamped by the app release commit through the markers below;
 # version is stamped by the chart release PR on the same release branch.
-appVersion: "v2.16.0"  # x-release-please-version
+# Keep the markers on their own lines: the chart release PR rewrites this file
+# with one space before inline comments, which fails yamllint.
+# x-release-please-start-version
+appVersion: "v2.16.0"
+# x-release-please-end
 kubeVersion: ">=1.28.0-0"
 
 home: https://github.com/container-registry/container-registry
@@ -35,12 +39,12 @@ maintainers:
 
 dependencies:
   - name: valkey
-    version: "1.1.0"
+    version: "1.1.1"
     repository: "oci://ghcr.io/valkey-io/valkey-helm"
     condition: valkey.enabled
   - name: postgres
     alias: postgresql
-    version: "0.22.1"
+    version: "0.24.2"
     repository: "oci://registry-1.docker.io/cloudpirates"
     condition: postgresql.enabled
   - name: harbor-scanner-trivy

@@ -16,11 +16,13 @@ package dao
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 
 	beegorm "github.com/beego/beego/v2/client/orm"
 
+	"github.com/goharbor/harbor/src/common/rbac"
 	"github.com/goharbor/harbor/src/lib/errors"
 	"github.com/goharbor/harbor/src/lib/log"
 	"github.com/goharbor/harbor/src/lib/orm"
@@ -44,6 +46,8 @@ type DAO interface {
 	Purge(ctx context.Context, retentionHour int, includeOperations []string, dryRun bool) (int64, error)
 	// UpdateUsername replaces username in matched records
 	UpdateUsername(ctx context.Context, username string, usernameReplace string) error
+	// UpdateUsernameForUserResource replaces the username in the resource and op_desc columns of user related records
+	UpdateUsernameForUserResource(ctx context.Context, username string, usernameReplace string) error
 }
 
 // New returns an instance of the default DAO
@@ -68,9 +72,22 @@ func (d *dao) UpdateUsername(ctx context.Context, username string, usernameRepla
 	return err
 }
 
+func (d *dao) UpdateUsernameForUserResource(ctx context.Context, username string, usernameReplace string) error {
+	o, err := orm.FromContext(ctx)
+	if err != nil {
+		return err
+	}
+	// mask the name only where the summary names the target, "<type> <name>", so a project or repository named like the user stays
+	_, err = o.Raw(`UPDATE audit_log_ext SET resource = ?,
+		op_desc = left(replace(op_desc, ' ' || resource_type || ' ' || ?, ' ' || resource_type || ' ' || ?), 1024)
+		WHERE resource = ? AND (resource_type = ? OR (resource_type = ? AND (op_desc LIKE '% (user in project %' OR op_desc LIKE '% (user from project %')))`,
+		usernameReplace, username, usernameReplace, username, rbac.ResourceUser.String(), rbac.ResourceMember.String()).Exec()
+	return err
+}
+
 // Count ...
 func (d *dao) Count(ctx context.Context, query *q.Query) (int64, error) {
-	qs, err := orm.QuerySetterForCount(ctx, &model.AuditLogExt{}, query)
+	qs, err := orm.QuerySetterForCount(ctx, &model.AuditLogExt{}, withColumns(query))
 	if err != nil {
 		return 0, err
 	}
@@ -80,7 +97,7 @@ func (d *dao) Count(ctx context.Context, query *q.Query) (int64, error) {
 // List ...
 func (d *dao) List(ctx context.Context, query *q.Query) ([]*model.AuditLogExt, error) {
 	audit := []*model.AuditLogExt{}
-	qs, err := orm.QuerySetter(ctx, &model.AuditLogExt{}, query)
+	qs, err := orm.QuerySetter(ctx, &model.AuditLogExt{}, withColumns(query))
 	if err != nil {
 		return nil, err
 	}
@@ -210,4 +227,36 @@ func permitEventTypes(includeEventTypes []string) []string {
 		}
 	}
 	return filterEvents
+}
+
+// apiColumns maps the names the API returns for a log to the columns q filters on.
+var apiColumns = map[string]string{"operation_result": "op_result", "operation_description": "op_desc"}
+
+// withColumns lets q filter by the names the API returns, which differ from the column names.
+func withColumns(query *q.Query) *q.Query {
+	if query == nil {
+		return nil
+	}
+	var keywords map[string]any
+	for key, value := range query.Keywords {
+		name, operator, hasOperator := strings.Cut(key, "__")
+		column, ok := apiColumns[name]
+		if !ok {
+			continue
+		}
+		if keywords == nil {
+			keywords = maps.Clone(query.Keywords)
+		}
+		delete(keywords, key)
+		if hasOperator {
+			column += "__" + operator
+		}
+		keywords[column] = value
+	}
+	if keywords == nil {
+		return query
+	}
+	renamed := *query
+	renamed.Keywords = keywords
+	return &renamed
 }

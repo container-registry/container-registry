@@ -81,11 +81,11 @@ func (u *userEventResolver) Resolve(ce *commonevent.Metadata, event *notifiereve
 		return nil
 	}
 	// update operation description for update user password and add/remove user as system administrator
-	origin := commonEvent.OperationDescription
+	desc := commonEvent.OperationFacts
 	if strings.HasSuffix(ce.RequestURL, "/sysadmin") {
-		commonEvent.OperationDescription = origin + ", add/remove user as system administrator"
+		commonEvent.Describe(desc.Lit(", ").Shown("user.change", "sysadmin", "add/remove user as system administrator"))
 	} else if strings.HasSuffix(ce.RequestURL, "/password") {
-		commonEvent.OperationDescription = origin + ", change user password"
+		commonEvent.Describe(desc.Lit(", ").Shown("user.change", "password", "change user password"))
 	}
 	return nil
 }
