@@ -21,10 +21,19 @@ import (
 )
 
 func TestWithColumnsFiltersByAPINames(t *testing.T) {
-	query := q.New(q.KeyWords{"operation_result": false, "operation_description": &q.FuzzyMatchValue{Value: "x"}, "username": "bob"})
+	query := q.New(q.KeyWords{
+		"operation_result":                 false,
+		"operation_description":            &q.FuzzyMatchValue{Value: "x"},
+		"operation_result__exact":          true,
+		"operation_description__icontains": "tf",
+		"username":                         "bob",
+	})
 	got := withColumns(query).Keywords
-	if got["op_result"] != false || got["op_desc"] == nil || got["username"] != "bob" || len(got) != 3 {
-		t.Fatalf("withColumns() keywords = %v, want op_result, op_desc and username", got)
+	if got["op_result"] != false || got["op_desc"] == nil || got["username"] != "bob" || len(got) != 5 {
+		t.Fatalf("withColumns() keywords = %v, want op_result, op_desc, operators and username", got)
+	}
+	if got["op_result__exact"] != true || got["op_desc__icontains"] != "tf" {
+		t.Fatalf("withColumns() dropped query operators: %v", got)
 	}
 	if _, kept := query.Keywords["op_result"]; kept {
 		t.Fatal("withColumns() changed the caller's query")

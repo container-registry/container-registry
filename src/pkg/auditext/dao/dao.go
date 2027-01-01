@@ -239,7 +239,8 @@ func withColumns(query *q.Query) *q.Query {
 	}
 	var keywords map[string]any
 	for key, value := range query.Keywords {
-		column, ok := apiColumns[key]
+		name, operator, hasOperator := strings.Cut(key, "__")
+		column, ok := apiColumns[name]
 		if !ok {
 			continue
 		}
@@ -247,6 +248,9 @@ func withColumns(query *q.Query) *q.Query {
 			keywords = maps.Clone(query.Keywords)
 		}
 		delete(keywords, key)
+		if hasOperator {
+			column += "__" + operator
+		}
 		keywords[column] = value
 	}
 	if keywords == nil {
