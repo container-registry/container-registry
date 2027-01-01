@@ -869,6 +869,8 @@
         "REPO_NAME": "Repository",
         "MARKDOWN": "Styling with Markdown is supported",
         "LAST_MODIFIED": "Last Modified Time",
+        "LATEST": "Latest",
+        "PUSHED": "Pushed",
         "OVERVIEW_VERSION": "Version",
         "OVERVIEW_LICENSES": "Licenses",
         "OVERVIEW_VENDOR": "Vendor",

@@ -15,6 +15,7 @@ import { NgModule } from '@angular/core';
 import { RouterModule, Routes } from '@angular/router';
 import { SharedModule } from '../../../shared/shared.module';
 import { RepositoryGridviewComponent } from './repository-gridview.component';
+import { RepositoryLatestComponent } from './repository-latest/repository-latest.component';
 import { GridViewComponent } from './gridview/grid-view.component';
 
 const routes: Routes = [
@@ -24,7 +25,11 @@ const routes: Routes = [
     },
 ];
 @NgModule({
-    declarations: [RepositoryGridviewComponent, GridViewComponent],
+    declarations: [
+        RepositoryGridviewComponent,
+        GridViewComponent,
+        RepositoryLatestComponent,
+    ],
     imports: [RouterModule.forChild(routes), SharedModule],
 })
 export class RepositoryModule {}
