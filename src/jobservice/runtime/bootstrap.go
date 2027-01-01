@@ -331,7 +331,6 @@ func (bs *Bootstrap) loadAndRunRedisWorkerPool(
 			job.MatrixJobVendorType:         (*notification.MatrixJob)(nil),
 			job.TeamsJobVendorType:          (*notification.TeamsJob)(nil),
 			job.DiscordJobVendorType:        (*notification.DiscordJob)(nil),
-			job.TelegramJobVendorType:       (*notification.TelegramJob)(nil),
 			job.AMQPJobVendorType:           (*notification.AMQPJob)(nil),
 			job.P2PPreheatVendorType:        (*preheat.Job)(nil),
 			job.ScanDataExportVendorType:    (*scandataexport.ScanDataExport)(nil),

@@ -30,8 +30,8 @@ var (
 	// Ctl is a global webhook controller instance
 	Ctl = NewController()
 
-	// webhookJobVendors represents webhook(http), slack, matrix, teams, discord, telegram, or amqp.
-	webhookJobVendors = q.NewOrList([]any{job.WebhookJobVendorType, job.SlackJobVendorType, job.MatrixJobVendorType, job.TeamsJobVendorType, job.DiscordJobVendorType, job.TelegramJobVendorType, job.AMQPJobVendorType})
+	// webhookJobVendors represents webhook(http), slack, matrix, teams, discord, or amqp.
+	webhookJobVendors = q.NewOrList([]any{job.WebhookJobVendorType, job.SlackJobVendorType, job.MatrixJobVendorType, job.TeamsJobVendorType, job.DiscordJobVendorType, job.AMQPJobVendorType})
 )
 
 type Controller interface {
@@ -103,7 +103,7 @@ func (c *controller) UpdatePolicy(ctx context.Context, policy *model.Policy) err
 
 func (c *controller) DeletePolicy(ctx context.Context, policyID int64) error {
 	// delete executions under the webhook policy,
-	// there are seven vendor types(webhook, slack, matrix, teams, discord, telegram & amqp) needs to be deleted.
+	// there are six vendor types(webhook, slack, matrix, teams, discord & amqp) needs to be deleted.
 	if err := c.execMgr.DeleteByVendor(ctx, job.WebhookJobVendorType, policyID); err != nil {
 		return errors.Wrapf(err, "failed to delete executions for webhook of policy %d", policyID)
 	}
@@ -118,9 +118,6 @@ func (c *controller) DeletePolicy(ctx context.Context, policyID int64) error {
 	}
 	if err := c.execMgr.DeleteByVendor(ctx, job.DiscordJobVendorType, policyID); err != nil {
 		return errors.Wrapf(err, "failed to delete executions for discord of policy %d", policyID)
-	}
-	if err := c.execMgr.DeleteByVendor(ctx, job.TelegramJobVendorType, policyID); err != nil {
-		return errors.Wrapf(err, "failed to delete executions for telegram of policy %d", policyID)
 	}
 	if err := c.execMgr.DeleteByVendor(ctx, job.AMQPJobVendorType, policyID); err != nil {
 		return errors.Wrapf(err, "failed to delete executions for amqp of policy %d", policyID)
