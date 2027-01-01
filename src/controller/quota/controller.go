@@ -17,6 +17,7 @@ package quota
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -56,6 +57,9 @@ func (t updateQuotaProviderType) String() string {
 
 var (
 	defaultRetryTimeout = time.Minute * 5
+	// rollbackTimeout bounds the detached rollback so it cannot pin a pool
+	// connection behind a quota_usage row lock indefinitely
+	rollbackTimeout = 30 * time.Second
 	// quotaExpireTimeout is the expire time for quota when update quota by redis
 	quotaExpireTimeout = time.Minute * 5
 
@@ -138,6 +142,9 @@ func flushQuota(ctx context.Context) {
 		} else {
 			log.Debugf("successfully refreshed quota: %s", key)
 		}
+	}
+	if err := iter.Err(); err != nil {
+		log.Errorf("failed to scan out the quota records from redis: %v", err)
 	}
 }
 
@@ -270,13 +277,13 @@ func (c *controller) updateUsageByRedis(ctx context.Context, reference, referenc
 	key := fmt.Sprintf("%s:quota:%s:%s", "cache", reference, referenceID)
 	return client.Watch(ctx, func(tx *redis.Tx) error {
 		data, err := tx.Get(ctx, key).Result()
-		if err != nil && err != redis.Nil {
+		if err != nil && !errors.Is(err, redis.Nil) {
 			return retry.Abort(err)
 		}
 
 		q := &quota.Quota{}
 		// calc the quota usage in real time if no key found
-		if err == redis.Nil {
+		if errors.Is(err, redis.Nil) {
 			// use singleflight to prevent cache penetration and cause pressure on the database.
 			realQuota, err, _ := c.g.Do(key, func() (any, error) {
 				return c.calcQuota(ctx, reference, referenceID)
@@ -319,7 +326,7 @@ func (c *controller) updateUsageByRedis(ctx context.Context, reference, referenc
 			return err
 		})
 
-		if err != nil && err != redis.TxFailedErr {
+		if err != nil && !errors.Is(err, redis.TxFailedErr) {
 			return retry.Abort(err)
 		}
 
@@ -328,23 +335,30 @@ func (c *controller) updateUsageByRedis(ctx context.Context, reference, referenc
 }
 
 func (c *controller) updateUsageWithRetry(ctx context.Context, reference, referenceID string, op func(hardLimits, used types.ResourceList) (types.ResourceList, error), provider updateQuotaProviderType, retryOpts ...retry.Option) error {
-	var f func() error
+	f := c.usageUpdateFunc(ctx, reference, referenceID, op, provider)
+
+	return retry.Retry(f, c.retryOptions(ctx, reference, referenceID, retryOpts...)...)
+}
+
+// usageUpdateFunc returns one attempt at applying op to the reference's usage,
+// against whichever store the provider names.
+func (c *controller) usageUpdateFunc(ctx context.Context, reference, referenceID string, op func(hardLimits, used types.ResourceList) (types.ResourceList, error), provider updateQuotaProviderType) func() error {
 	switch provider {
-	case updateQuotaProviderDB:
-		f = func() error {
-			return c.updateUsageByDB(ctx, reference, referenceID, op)
-		}
 	case updateQuotaProviderRedis:
-		f = func() error {
+		return func() error {
 			return c.updateUsageByRedis(ctx, reference, referenceID, op)
 		}
+	case updateQuotaProviderDB:
 	default:
 		// by default is update quota by db
-		f = func() error {
-			return c.updateUsageByDB(ctx, reference, referenceID, op)
-		}
 	}
 
+	return func() error {
+		return c.updateUsageByDB(ctx, reference, referenceID, op)
+	}
+}
+
+func (c *controller) retryOptions(ctx context.Context, reference, referenceID string, retryOpts ...retry.Option) []retry.Option {
 	options := []retry.Option{
 		retry.Timeout(defaultRetryTimeout),
 		// Exponential backoff with jitter (the retry package default). With
@@ -368,7 +382,73 @@ func (c *controller) updateUsageWithRetry(ctx context.Context, reference, refere
 		options = append(options, retryOpts...)
 	}
 
-	return retry.Retry(f, options...)
+	return options
+}
+
+// rollbackUsage returns resources reserved for an operation that then failed.
+// It is the one usage update that runs detached from its request, so the
+// deadline on ctx is the only thing bounding it - and against the database
+// provider a Go deadline does not bound it at all: the DAO runs its CAS
+// through Beego's ORM, which takes no context, so an UPDATE already waiting
+// on the quota_usage row lock keeps its pool connection until the lock
+// holder commits. statementTimeout makes the database enforce the same
+// deadline on each attempt, which is what actually releases the connection.
+func (c *controller) rollbackUsage(ctx context.Context, reference, referenceID string, resources types.ResourceList, provider updateQuotaProviderType) error {
+	op := rollbackResources(resources)
+
+	if provider == updateQuotaProviderRedis {
+		return c.updateUsageWithRetry(ctx, reference, referenceID, op, provider)
+	}
+
+	attempt := func() error {
+		err := statementTimeout(func(ctx context.Context) error {
+			return c.updateUsageByDB(ctx, reference, referenceID, op)
+		})(orm.WithBoundedBegin(ctx))
+		// only a CAS conflict proves the write did not land; any other error,
+		// a failed commit included, may have applied it, and retrying would
+		// subtract the reservation twice
+		if err != nil && !errors.Is(err, orm.ErrOptimisticLock) {
+			return retry.Abort(err)
+		}
+		return err
+	}
+
+	return retry.Retry(attempt, c.retryOptions(ctx, reference, referenceID)...)
+}
+
+// statementTimeout runs f in a transaction the database gives up on when ctx's
+// deadline passes. transaction_timeout (Postgres 17+) bounds the rest of the
+// transaction from the moment it is set; statement_timeout is the per-statement
+// fallback on older servers. Both are transaction-local, so this leaves no
+// setting behind on the pooled connection.
+func statementTimeout(f func(ctx context.Context) error) func(ctx context.Context) error {
+	return orm.WithTransaction(func(ctx context.Context) error {
+		ormer, err := orm.FromContext(ctx)
+		if err != nil {
+			return retry.Abort(err)
+		}
+
+		// measured after Begin, which can wait on the pool, so a retry or a
+		// slow checkout cannot hold a connection past the rollback bound
+		timeout := rollbackTimeout
+		if deadline, ok := ctx.Deadline(); ok {
+			timeout = time.Until(deadline)
+		}
+		if timeout <= 0 {
+			return retry.Abort(context.DeadlineExceeded)
+		}
+		// statement_timeout 0 means no timeout, so never round down to it
+		timeout = max(timeout, time.Millisecond)
+
+		// pg_settings filters out transaction_timeout where the server lacks it
+		if _, err := ormer.Raw(`SELECT set_config(name, ?, true) FROM pg_settings
+			WHERE name IN ('statement_timeout', 'transaction_timeout')`,
+			strconv.FormatInt(timeout.Milliseconds(), 10)).Exec(); err != nil {
+			return retry.Abort(err)
+		}
+
+		return f(ctx)
+	})
 }
 
 func (c *controller) Refresh(ctx context.Context, reference, referenceID string, options ...Option) error {
@@ -403,22 +483,26 @@ func (c *controller) Request(ctx context.Context, reference, referenceID string,
 	// reserve/rollback pair degenerates into contended writes on the single
 	// quota_usage row per project with no enforcement effect. Skip it and
 	// let the refresh (RefreshMiddleware / Refresh) keep the usage figure
-	// up to date. If a real limit is set concurrently, enforcement starts
-	// with the next request and the refresh reconciles the usage.
-	if unlimited, err := c.isUnlimited(ctx, reference, referenceID, resources); err == nil && unlimited {
-		err := f()
-		if err == nil {
-			// the skipped reservation was also the only usage writer on
-			// this path - keep the usage figure current via the deferred
-			// coalesced refresh
-			MarkRefresh(reference, referenceID)
+	// up to date. Setting a real limit refreshes the usage first (see
+	// Update), so enforcement starts from the true figure.
+	// Only the DB provider gains from the skip: the Redis provider never
+	// touches the quota row here, and the check would add a database read.
+	provider := updateQuotaProviderType(config.GetQuotaUpdateProvider())
+	if provider == updateQuotaProviderDB {
+		if unlimited, err := c.isUnlimited(ctx, reference, referenceID, resources); err == nil && unlimited {
+			err := f()
+			if err == nil {
+				// the skipped reservation was also the only usage writer on
+				// this path - keep the usage figure current via the deferred
+				// coalesced refresh
+				MarkRefresh(reference, referenceID)
+			}
+			return err
+		} else if err != nil {
+			log.G(ctx).Warningf("failed to check hard limits for %s %s, falling back to reservation, error: %v", reference, referenceID, err)
 		}
-		return err
-	} else if err != nil {
-		log.G(ctx).Warningf("failed to check hard limits for %s %s, falling back to reservation, error: %v", reference, referenceID, err)
 	}
 
-	provider := updateQuotaProviderType(config.GetQuotaUpdateProvider())
 	if err := c.updateUsageWithRetry(ctx, reference, referenceID, reserveResources(resources), provider); err != nil {
 		log.G(ctx).Errorf("reserve resources %s for %s %s failed, error: %v", resources.String(), reference, referenceID, err)
 		return err
@@ -427,7 +511,12 @@ func (c *controller) Request(ctx context.Context, reference, referenceID string,
 	err := f()
 
 	if err != nil {
-		if er := c.updateUsageWithRetry(ctx, reference, referenceID, rollbackResources(resources), provider); er != nil {
+		// detached from the request: a client disconnect is the common failure
+		// here, and the reservation may already be committed outside any request
+		// transaction, so a canceled ctx would leave the usage inflated
+		rbCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackTimeout)
+		defer cancel()
+		if er := c.rollbackUsage(rbCtx, reference, referenceID, resources, provider); er != nil {
 			// ignore this error, the quota usage will be correct when users do operations which will call refresh quota
 			log.G(ctx).Warningf("rollback resources %s for %s %s failed, error: %v", resources.String(), reference, referenceID, er)
 		}
@@ -484,6 +573,7 @@ func (c *controller) calcQuota(ctx context.Context, reference, referenceID strin
 }
 
 func (c *controller) Update(ctx context.Context, u *quota.Quota) error {
+	hardChanged := false
 	f := func() error {
 		q, err := c.quotaMgr.GetByRef(ctx, u.Reference, u.ReferenceID)
 		if err != nil {
@@ -494,6 +584,7 @@ func (c *controller) Update(ctx context.Context, u *quota.Quota) error {
 			if newHard, err := u.GetHard(); err == nil {
 				if !types.Equals(oldHard, newHard) {
 					q.SetHard(newHard)
+					hardChanged = true
 				}
 			}
 		}
@@ -517,7 +608,25 @@ func (c *controller) Update(ctx context.Context, u *quota.Quota) error {
 		retry.Context(ctx),
 	}
 
-	return retry.Retry(f, options...)
+	if err := retry.Retry(f, options...); err != nil {
+		return err
+	}
+
+	// Only the DB provider skips reservations (see Request), and a Redis
+	// refresh would rewrite the cached entry with the old hard limit.
+	if hardChanged && updateQuotaProviderType(config.GetQuotaUpdateProvider()) == updateQuotaProviderDB {
+		// Unlimited requests skip the reservation and leave the usage to the
+		// in-memory deferred refresh, which a restart can lose. Recompute it
+		// now so the new limit is enforced against the real usage. Requests
+		// admitted between the limit commit and this refresh still see the
+		// old usage; that window is one refresh long.
+		if err := c.Refresh(ctx, u.Reference, u.ReferenceID, IgnoreLimitation(true)); err != nil {
+			log.G(ctx).Warningf("failed to refresh usage of %s %s after hard limit change, deferring, error: %v", u.Reference, u.ReferenceID, err)
+			MarkRefresh(u.Reference, u.ReferenceID)
+		}
+	}
+
+	return nil
 }
 
 // Driver returns quota driver for the reference

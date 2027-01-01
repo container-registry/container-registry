@@ -5,21 +5,27 @@ on:
     branches: [main, "release-[0-9]*.[0-9]*"]
     paths:
       - "**/*.go"
+      - "src/.golangci.yaml"
+      - "src/go.mod"
+      - "src/go.sum"
       - "Taskfile.yml"
       - "versions.env"
       - "taskfile/**/*.yml"
       - ".github/workflows/lint-go.yml"
+  merge_group:
   push:
     branches: [main, "release-[0-9]*.[0-9]*"]
     paths:
       - "**/*.go"
+      - "src/.golangci.yaml"
+      - "src/go.mod"
+      - "src/go.sum"
       - "Taskfile.yml"
       - "versions.env"
       - "taskfile/**/*.yml"
       - ".github/workflows/lint-go.yml"
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: go-lint-${{ github.event.pull_request.number || github.ref }}
@@ -32,12 +38,18 @@ jobs:
   lint:
     name: Go Lint
     runs-on: ubuntu-26.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
     env:
       GOLANGCI_LINT_CACHE: ${{ github.workspace }}/.ci-cache/golangci-lint
       XDG_CACHE_HOME: ${{ github.workspace }}/.ci-cache/xdg
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # A PR's synthetic merge commit has its base as the first parent.
+          # Pushes and merge groups can span more than one commit.
+          fetch-depth: ${{ github.event_name == 'pull_request' && '2' || '0' }}
           persist-credentials: false
 
       - uses: $/.github/actions/setup-go-cached
@@ -51,3 +63,8 @@ jobs:
 
       - name: Run Go lint
         run: task lint:go
+
+      - name: Check changed lines with Staticcheck, govet and gosec
+        env:
+          LINT_BASE: ${{ github.event.merge_group.base_sha || github.event.before }}
+        run: task test:lint:changes

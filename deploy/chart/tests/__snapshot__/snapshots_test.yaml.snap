@@ -6,17 +6,19 @@
       CHART_CACHE_DRIVER: redis
       CONFIG_PATH: /etc/core/app.conf
       CORE_LOCAL_URL: http://127.0.0.1:8080
-      CORE_URL: http://harbor-core
+      CORE_URL: http://harbor-core:80
       DATABASE_TYPE: postgresql
       EXT_ENDPOINT: https://harbor.example.com
       GDPR_AUDIT_LOGS: "false"
       GDPR_DELETE_USER: "false"
+      HARBOR_WEBHOOK_EGRESS_ALLOWLIST: ""
+      HARBOR_WEBHOOK_EGRESS_POLICY: block_restricted
       HTTP_PROXY: ""
       HTTPS_PROXY: ""
       JOBSERVICE_URL: http://harbor-jobservice
       LOG_LEVEL: info
       NO_PROXY: harbor-core,harbor-jobservice,harbor-database,harbor-registry,harbor-portal,harbor-trivy,harbor-exporter,127.0.0.1,localhost,.local,.internal
-      PERMITTED_REGISTRY_TYPES_FOR_PROXY_CACHE: docker-hub,harbor,azure-acr,ali-acr,aws-ecr,google-gcr,docker-registry,github-ghcr,jfrog-artifactory
+      PERMITTED_REGISTRY_TYPES_FOR_PROXY_CACHE: docker-hub,harbor,azure-acr,ali-acr,aws-ecr,google-gcr,docker-registry,github-ghcr,jfrog-artifactory,huggingface,npm,npmjs,pypi,pypi-registry,maven,maven-central,cargo,crates-io,go,go-registry,go-sumdb,homebrew,homebrew-registry,debian,deb
       PORT: "8080"
       PORTAL_URL: http://harbor-portal
       POSTGRESQL_CONN_MAX_IDLE_TIME: 300s
@@ -29,12 +31,12 @@
       POSTGRESQL_SSLMODE: disable
       POSTGRESQL_USERNAME: postgres
       QUOTA_UPDATE_PROVIDER: db
-      REGISTRY_CONTROLLER_URL: http://harbor-registry:8080
+      REGISTRY_CONTROLLER_URL: http://harbor-registry:5000
       REGISTRY_CREDENTIAL_USERNAME: harbor_registry_user
       REGISTRY_STORAGE_PROVIDER_NAME: filesystem
       REGISTRY_URL: http://harbor-registry:5000
-      REPLICATION_ADAPTER_WHITELIST: ali-acr,aws-ecr,azure-acr,docker-hub,docker-registry,github-ghcr,google-gcr,harbor,huawei-SWR,jfrog-artifactory,tencent-tcr,volcengine-cr,sftp,harbor-satellite
-      TOKEN_SERVICE_URL: http://harbor-core/service/token
+      REPLICATION_ADAPTER_WHITELIST: ali-acr,aws-ecr,azure-acr,docker-hub,docker-registry,github-ghcr,google-gcr,harbor,huawei-SWR,huggingface,jfrog-artifactory,tencent-tcr,volcengine-cr,sftp,harbor-satellite,npm,npmjs,pypi,pypi-registry,maven,maven-central,cargo,crates-io,go,go-registry,go-sumdb,homebrew,homebrew-registry,debian,deb
+      TOKEN_SERVICE_URL: http://harbor-core:80/service/token
       TRIVY_ADAPTER_URL: http://harbor-trivy:8080
       WITH_TRIVY: "false"
       app.conf: |
@@ -51,8 +53,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-core
   2: |
     apiVersion: v1
@@ -63,8 +65,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-core
     spec:
       ports:
@@ -90,8 +92,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-exporter
     spec:
       ports:
@@ -108,12 +110,14 @@
     apiVersion: networking.k8s.io/v1
     kind: Ingress
     metadata:
+      annotations:
+        nginx.ingress.kubernetes.io/proxy-body-size: "0"
       labels:
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor
     spec:
       rules:
@@ -126,6 +130,13 @@
                     port:
                       number: 80
                 path: /api/
+                pathType: Prefix
+              - backend:
+                  service:
+                    name: harbor-core
+                    port:
+                      number: 80
+                path: /pkg/
                 pathType: Prefix
               - backend:
                   service:
@@ -166,15 +177,17 @@
     apiVersion: v1
     data:
       CACHE_ENABLED: "false"
-      CORE_URL: http://harbor-core
+      CORE_URL: http://harbor-core:80
+      HARBOR_WEBHOOK_EGRESS_ALLOWLIST: ""
+      HARBOR_WEBHOOK_EGRESS_POLICY: block_restricted
       HTTP_PROXY: ""
       HTTPS_PROXY: ""
       LOG_LEVEL: info
       NO_PROXY: harbor-core,harbor-jobservice,harbor-database,harbor-registry,harbor-portal,harbor-trivy,harbor-exporter,127.0.0.1,localhost,.local,.internal
-      REGISTRY_CONTROLLER_URL: http://harbor-registry:8080
+      REGISTRY_CONTROLLER_URL: http://harbor-registry:5000
       REGISTRY_CREDENTIAL_USERNAME: harbor_registry_user
       REGISTRY_URL: http://harbor-registry:5000
-      TOKEN_SERVICE_URL: http://harbor-core/service/token
+      TOKEN_SERVICE_URL: http://harbor-core:80/service/token
     kind: ConfigMap
     metadata:
       labels:
@@ -182,8 +195,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-jobservice-env
   6: |
     apiVersion: v1
@@ -219,8 +232,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-jobservice
   7: |
     apiVersion: v1
@@ -231,8 +244,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-jobservice
     spec:
       ports:
@@ -271,6 +284,11 @@
                 root   /usr/share/nginx/html;
                 index  index.html index.htm;
                 include /etc/nginx/mime.types;
+                add_header X-Frame-Options DENY always;
+                add_header Content-Security-Policy "frame-ancestors 'none'" always;
+                add_header X-Content-Type-Options nosniff always;
+                add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+                add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
                 gzip on;
                 gzip_min_length 1000;
                 gzip_proxied expired no-cache no-store private auth;
@@ -281,8 +299,37 @@
                 location / {
                     try_files $uri $uri/ /index.html;
                 }
+                # Tab and home screen icons; core decides where they point. Relative
+                # redirects keep the client's host and port. Same as config/portal/nginx.conf.
+                location = /favicon.ico {
+                    absolute_redirect off;
+                    return 302 /api/v2.0/branding/favicon;
+                }
+                location = /favicon-dark.ico {
+                    absolute_redirect off;
+                    return 302 /api/v2.0/branding/favicon?theme=dark;
+                }
+                location = /apple-touch-icon.png {
+                    absolute_redirect off;
+                    return 302 /api/v2.0/branding/favicon;
+                }
+                # Deployment configuration and translations, unlike the hashed bundles
+                location ~ ^/([^/]+\.json$|i18n/) {
+                    try_files $uri $uri/ /index.html;
+                    add_header Cache-Control "no-store" always;
+                    add_header X-Frame-Options DENY always;
+                    add_header Content-Security-Policy "frame-ancestors 'none'" always;
+                    add_header X-Content-Type-Options nosniff always;
+                    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+                    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+                }
                 location = /index.html {
                     add_header Cache-Control "no-store, no-cache, must-revalidate";
+                    add_header X-Frame-Options DENY always;
+                    add_header Content-Security-Policy "frame-ancestors 'none'" always;
+                    add_header X-Content-Type-Options nosniff always;
+                    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+                    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
                 }
             }
         }
@@ -292,8 +339,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-portal
   9: |
     apiVersion: v1
@@ -304,8 +351,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-portal
     spec:
       ports:
@@ -367,20 +414,14 @@
         validation:
           disabled: true
         version: 0.1
-      ctl-config.yml: |
-        ---
-        protocol: "http"
-        port: 8080
-        log_level: info
-        registry_config: "/etc/registry/config.yml"
     kind: ConfigMap
     metadata:
       labels:
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-registry
   11: |
     apiVersion: v1
@@ -391,8 +432,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-registry
     spec:
       ports:
@@ -400,10 +441,6 @@
           port: 5000
           protocol: TCP
           targetPort: 5000
-        - name: http-controller
-          port: 8080
-          protocol: TCP
-          targetPort: 8080
         - name: http-metrics
           port: 8001
           protocol: TCP
@@ -415,19 +452,6 @@
       type: ClusterIP
   12: |
     apiVersion: v1
-    data:
-      _PLACEHOLDER: "true"
-    kind: ConfigMap
-    metadata:
-      labels:
-        app.kubernetes.io/instance: harbor
-        app.kubernetes.io/managed-by: Helm
-        app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
-      name: harbor-registryctl
-  13: |
-    apiVersion: v1
     automountServiceAccountToken: false
     kind: ServiceAccount
     metadata:
@@ -436,10 +460,10 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-core
-  14: |
+  13: |
     apiVersion: v1
     automountServiceAccountToken: false
     kind: ServiceAccount
@@ -449,10 +473,10 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-exporter
-  15: |
+  14: |
     apiVersion: v1
     automountServiceAccountToken: false
     kind: ServiceAccount
@@ -462,10 +486,10 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-jobservice
-  16: |
+  15: |
     apiVersion: v1
     automountServiceAccountToken: false
     kind: ServiceAccount
@@ -475,10 +499,10 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-portal
-  17: |
+  16: |
     apiVersion: v1
     automountServiceAccountToken: false
     kind: ServiceAccount
@@ -488,8 +512,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-registry
 2. valkey with auth enabled:
   1: |
@@ -499,17 +523,19 @@
       CHART_CACHE_DRIVER: redis
       CONFIG_PATH: /etc/core/app.conf
       CORE_LOCAL_URL: http://127.0.0.1:8080
-      CORE_URL: http://harbor-core
+      CORE_URL: http://harbor-core:80
       DATABASE_TYPE: postgresql
       EXT_ENDPOINT: https://harbor.example.com
       GDPR_AUDIT_LOGS: "false"
       GDPR_DELETE_USER: "false"
+      HARBOR_WEBHOOK_EGRESS_ALLOWLIST: ""
+      HARBOR_WEBHOOK_EGRESS_POLICY: block_restricted
       HTTP_PROXY: ""
       HTTPS_PROXY: ""
       JOBSERVICE_URL: http://harbor-jobservice
       LOG_LEVEL: info
       NO_PROXY: harbor-core,harbor-jobservice,harbor-database,harbor-registry,harbor-portal,harbor-trivy,harbor-exporter,127.0.0.1,localhost,.local,.internal
-      PERMITTED_REGISTRY_TYPES_FOR_PROXY_CACHE: docker-hub,harbor,azure-acr,ali-acr,aws-ecr,google-gcr,docker-registry,github-ghcr,jfrog-artifactory
+      PERMITTED_REGISTRY_TYPES_FOR_PROXY_CACHE: docker-hub,harbor,azure-acr,ali-acr,aws-ecr,google-gcr,docker-registry,github-ghcr,jfrog-artifactory,huggingface,npm,npmjs,pypi,pypi-registry,maven,maven-central,cargo,crates-io,go,go-registry,go-sumdb,homebrew,homebrew-registry,debian,deb
       PORT: "8080"
       PORTAL_URL: http://harbor-portal
       POSTGRESQL_CONN_MAX_IDLE_TIME: 300s
@@ -522,12 +548,12 @@
       POSTGRESQL_SSLMODE: disable
       POSTGRESQL_USERNAME: postgres
       QUOTA_UPDATE_PROVIDER: db
-      REGISTRY_CONTROLLER_URL: http://harbor-registry:8080
+      REGISTRY_CONTROLLER_URL: http://harbor-registry:5000
       REGISTRY_CREDENTIAL_USERNAME: harbor_registry_user
       REGISTRY_STORAGE_PROVIDER_NAME: filesystem
       REGISTRY_URL: http://harbor-registry:5000
-      REPLICATION_ADAPTER_WHITELIST: ali-acr,aws-ecr,azure-acr,docker-hub,docker-registry,github-ghcr,google-gcr,harbor,huawei-SWR,jfrog-artifactory,tencent-tcr,volcengine-cr,sftp,harbor-satellite
-      TOKEN_SERVICE_URL: http://harbor-core/service/token
+      REPLICATION_ADAPTER_WHITELIST: ali-acr,aws-ecr,azure-acr,docker-hub,docker-registry,github-ghcr,google-gcr,harbor,huawei-SWR,huggingface,jfrog-artifactory,tencent-tcr,volcengine-cr,sftp,harbor-satellite,npm,npmjs,pypi,pypi-registry,maven,maven-central,cargo,crates-io,go,go-registry,go-sumdb,homebrew,homebrew-registry,debian,deb
+      TOKEN_SERVICE_URL: http://harbor-core:80/service/token
       TRIVY_ADAPTER_URL: http://harbor-trivy:8080
       WITH_TRIVY: "false"
       app.conf: |
@@ -544,8 +570,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-core
   2: |
     apiVersion: v1
@@ -556,8 +582,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-core
     spec:
       ports:
@@ -583,8 +609,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-exporter
     spec:
       ports:
@@ -601,12 +627,14 @@
     apiVersion: networking.k8s.io/v1
     kind: Ingress
     metadata:
+      annotations:
+        nginx.ingress.kubernetes.io/proxy-body-size: "0"
       labels:
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor
     spec:
       rules:
@@ -619,6 +647,13 @@
                     port:
                       number: 80
                 path: /api/
+                pathType: Prefix
+              - backend:
+                  service:
+                    name: harbor-core
+                    port:
+                      number: 80
+                path: /pkg/
                 pathType: Prefix
               - backend:
                   service:
@@ -659,15 +694,17 @@
     apiVersion: v1
     data:
       CACHE_ENABLED: "false"
-      CORE_URL: http://harbor-core
+      CORE_URL: http://harbor-core:80
+      HARBOR_WEBHOOK_EGRESS_ALLOWLIST: ""
+      HARBOR_WEBHOOK_EGRESS_POLICY: block_restricted
       HTTP_PROXY: ""
       HTTPS_PROXY: ""
       LOG_LEVEL: info
       NO_PROXY: harbor-core,harbor-jobservice,harbor-database,harbor-registry,harbor-portal,harbor-trivy,harbor-exporter,127.0.0.1,localhost,.local,.internal
-      REGISTRY_CONTROLLER_URL: http://harbor-registry:8080
+      REGISTRY_CONTROLLER_URL: http://harbor-registry:5000
       REGISTRY_CREDENTIAL_USERNAME: harbor_registry_user
       REGISTRY_URL: http://harbor-registry:5000
-      TOKEN_SERVICE_URL: http://harbor-core/service/token
+      TOKEN_SERVICE_URL: http://harbor-core:80/service/token
     kind: ConfigMap
     metadata:
       labels:
@@ -675,8 +712,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-jobservice-env
   6: |
     apiVersion: v1
@@ -712,8 +749,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-jobservice
   7: |
     apiVersion: v1
@@ -724,8 +761,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-jobservice
     spec:
       ports:
@@ -764,6 +801,11 @@
                 root   /usr/share/nginx/html;
                 index  index.html index.htm;
                 include /etc/nginx/mime.types;
+                add_header X-Frame-Options DENY always;
+                add_header Content-Security-Policy "frame-ancestors 'none'" always;
+                add_header X-Content-Type-Options nosniff always;
+                add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+                add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
                 gzip on;
                 gzip_min_length 1000;
                 gzip_proxied expired no-cache no-store private auth;
@@ -774,8 +816,37 @@
                 location / {
                     try_files $uri $uri/ /index.html;
                 }
+                # Tab and home screen icons; core decides where they point. Relative
+                # redirects keep the client's host and port. Same as config/portal/nginx.conf.
+                location = /favicon.ico {
+                    absolute_redirect off;
+                    return 302 /api/v2.0/branding/favicon;
+                }
+                location = /favicon-dark.ico {
+                    absolute_redirect off;
+                    return 302 /api/v2.0/branding/favicon?theme=dark;
+                }
+                location = /apple-touch-icon.png {
+                    absolute_redirect off;
+                    return 302 /api/v2.0/branding/favicon;
+                }
+                # Deployment configuration and translations, unlike the hashed bundles
+                location ~ ^/([^/]+\.json$|i18n/) {
+                    try_files $uri $uri/ /index.html;
+                    add_header Cache-Control "no-store" always;
+                    add_header X-Frame-Options DENY always;
+                    add_header Content-Security-Policy "frame-ancestors 'none'" always;
+                    add_header X-Content-Type-Options nosniff always;
+                    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+                    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+                }
                 location = /index.html {
                     add_header Cache-Control "no-store, no-cache, must-revalidate";
+                    add_header X-Frame-Options DENY always;
+                    add_header Content-Security-Policy "frame-ancestors 'none'" always;
+                    add_header X-Content-Type-Options nosniff always;
+                    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+                    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
                 }
             }
         }
@@ -785,8 +856,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-portal
   9: |
     apiVersion: v1
@@ -797,8 +868,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-portal
     spec:
       ports:
@@ -860,20 +931,14 @@
         validation:
           disabled: true
         version: 0.1
-      ctl-config.yml: |
-        ---
-        protocol: "http"
-        port: 8080
-        log_level: info
-        registry_config: "/etc/registry/config.yml"
     kind: ConfigMap
     metadata:
       labels:
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-registry
   11: |
     apiVersion: v1
@@ -884,8 +949,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-registry
     spec:
       ports:
@@ -893,10 +958,6 @@
           port: 5000
           protocol: TCP
           targetPort: 5000
-        - name: http-controller
-          port: 8080
-          protocol: TCP
-          targetPort: 8080
         - name: http-metrics
           port: 8001
           protocol: TCP
@@ -908,19 +969,6 @@
       type: ClusterIP
   12: |
     apiVersion: v1
-    data:
-      _PLACEHOLDER: "true"
-    kind: ConfigMap
-    metadata:
-      labels:
-        app.kubernetes.io/instance: harbor
-        app.kubernetes.io/managed-by: Helm
-        app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
-      name: harbor-registryctl
-  13: |
-    apiVersion: v1
     automountServiceAccountToken: false
     kind: ServiceAccount
     metadata:
@@ -929,10 +977,10 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-core
-  14: |
+  13: |
     apiVersion: v1
     automountServiceAccountToken: false
     kind: ServiceAccount
@@ -942,10 +990,10 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-exporter
-  15: |
+  14: |
     apiVersion: v1
     automountServiceAccountToken: false
     kind: ServiceAccount
@@ -955,10 +1003,10 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-jobservice
-  16: |
+  15: |
     apiVersion: v1
     automountServiceAccountToken: false
     kind: ServiceAccount
@@ -968,10 +1016,10 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-portal
-  17: |
+  16: |
     apiVersion: v1
     automountServiceAccountToken: false
     kind: ServiceAccount
@@ -981,8 +1029,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-registry
 3. external Redis with TLS + sentinel + password:
   1: |
@@ -992,17 +1040,19 @@
       CHART_CACHE_DRIVER: redis
       CONFIG_PATH: /etc/core/app.conf
       CORE_LOCAL_URL: http://127.0.0.1:8080
-      CORE_URL: http://harbor-core
+      CORE_URL: http://harbor-core:80
       DATABASE_TYPE: postgresql
       EXT_ENDPOINT: https://harbor.example.com
       GDPR_AUDIT_LOGS: "false"
       GDPR_DELETE_USER: "false"
+      HARBOR_WEBHOOK_EGRESS_ALLOWLIST: ""
+      HARBOR_WEBHOOK_EGRESS_POLICY: block_restricted
       HTTP_PROXY: ""
       HTTPS_PROXY: ""
       JOBSERVICE_URL: http://harbor-jobservice
       LOG_LEVEL: info
       NO_PROXY: harbor-core,harbor-jobservice,harbor-database,harbor-registry,harbor-portal,harbor-trivy,harbor-exporter,127.0.0.1,localhost,.local,.internal
-      PERMITTED_REGISTRY_TYPES_FOR_PROXY_CACHE: docker-hub,harbor,azure-acr,ali-acr,aws-ecr,google-gcr,docker-registry,github-ghcr,jfrog-artifactory
+      PERMITTED_REGISTRY_TYPES_FOR_PROXY_CACHE: docker-hub,harbor,azure-acr,ali-acr,aws-ecr,google-gcr,docker-registry,github-ghcr,jfrog-artifactory,huggingface,npm,npmjs,pypi,pypi-registry,maven,maven-central,cargo,crates-io,go,go-registry,go-sumdb,homebrew,homebrew-registry,debian,deb
       PORT: "8080"
       PORTAL_URL: http://harbor-portal
       POSTGRESQL_CONN_MAX_IDLE_TIME: 300s
@@ -1015,12 +1065,12 @@
       POSTGRESQL_SSLMODE: disable
       POSTGRESQL_USERNAME: postgres
       QUOTA_UPDATE_PROVIDER: db
-      REGISTRY_CONTROLLER_URL: http://harbor-registry:8080
+      REGISTRY_CONTROLLER_URL: http://harbor-registry:5000
       REGISTRY_CREDENTIAL_USERNAME: harbor_registry_user
       REGISTRY_STORAGE_PROVIDER_NAME: filesystem
       REGISTRY_URL: http://harbor-registry:5000
-      REPLICATION_ADAPTER_WHITELIST: ali-acr,aws-ecr,azure-acr,docker-hub,docker-registry,github-ghcr,google-gcr,harbor,huawei-SWR,jfrog-artifactory,tencent-tcr,volcengine-cr,sftp,harbor-satellite
-      TOKEN_SERVICE_URL: http://harbor-core/service/token
+      REPLICATION_ADAPTER_WHITELIST: ali-acr,aws-ecr,azure-acr,docker-hub,docker-registry,github-ghcr,google-gcr,harbor,huawei-SWR,huggingface,jfrog-artifactory,tencent-tcr,volcengine-cr,sftp,harbor-satellite,npm,npmjs,pypi,pypi-registry,maven,maven-central,cargo,crates-io,go,go-registry,go-sumdb,homebrew,homebrew-registry,debian,deb
+      TOKEN_SERVICE_URL: http://harbor-core:80/service/token
       TRIVY_ADAPTER_URL: http://harbor-trivy:8080
       WITH_TRIVY: "false"
       app.conf: |
@@ -1037,8 +1087,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-core
   2: |
     apiVersion: v1
@@ -1049,8 +1099,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-core
     spec:
       ports:
@@ -1076,8 +1126,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-exporter
     spec:
       ports:
@@ -1094,12 +1144,14 @@
     apiVersion: networking.k8s.io/v1
     kind: Ingress
     metadata:
+      annotations:
+        nginx.ingress.kubernetes.io/proxy-body-size: "0"
       labels:
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor
     spec:
       rules:
@@ -1112,6 +1164,13 @@
                     port:
                       number: 80
                 path: /api/
+                pathType: Prefix
+              - backend:
+                  service:
+                    name: harbor-core
+                    port:
+                      number: 80
+                path: /pkg/
                 pathType: Prefix
               - backend:
                   service:
@@ -1152,15 +1211,17 @@
     apiVersion: v1
     data:
       CACHE_ENABLED: "false"
-      CORE_URL: http://harbor-core
+      CORE_URL: http://harbor-core:80
+      HARBOR_WEBHOOK_EGRESS_ALLOWLIST: ""
+      HARBOR_WEBHOOK_EGRESS_POLICY: block_restricted
       HTTP_PROXY: ""
       HTTPS_PROXY: ""
       LOG_LEVEL: info
       NO_PROXY: harbor-core,harbor-jobservice,harbor-database,harbor-registry,harbor-portal,harbor-trivy,harbor-exporter,127.0.0.1,localhost,.local,.internal
-      REGISTRY_CONTROLLER_URL: http://harbor-registry:8080
+      REGISTRY_CONTROLLER_URL: http://harbor-registry:5000
       REGISTRY_CREDENTIAL_USERNAME: harbor_registry_user
       REGISTRY_URL: http://harbor-registry:5000
-      TOKEN_SERVICE_URL: http://harbor-core/service/token
+      TOKEN_SERVICE_URL: http://harbor-core:80/service/token
     kind: ConfigMap
     metadata:
       labels:
@@ -1168,8 +1229,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-jobservice-env
   6: |
     apiVersion: v1
@@ -1205,8 +1266,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-jobservice
   7: |
     apiVersion: v1
@@ -1217,8 +1278,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-jobservice
     spec:
       ports:
@@ -1257,6 +1318,11 @@
                 root   /usr/share/nginx/html;
                 index  index.html index.htm;
                 include /etc/nginx/mime.types;
+                add_header X-Frame-Options DENY always;
+                add_header Content-Security-Policy "frame-ancestors 'none'" always;
+                add_header X-Content-Type-Options nosniff always;
+                add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+                add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
                 gzip on;
                 gzip_min_length 1000;
                 gzip_proxied expired no-cache no-store private auth;
@@ -1267,8 +1333,37 @@
                 location / {
                     try_files $uri $uri/ /index.html;
                 }
+                # Tab and home screen icons; core decides where they point. Relative
+                # redirects keep the client's host and port. Same as config/portal/nginx.conf.
+                location = /favicon.ico {
+                    absolute_redirect off;
+                    return 302 /api/v2.0/branding/favicon;
+                }
+                location = /favicon-dark.ico {
+                    absolute_redirect off;
+                    return 302 /api/v2.0/branding/favicon?theme=dark;
+                }
+                location = /apple-touch-icon.png {
+                    absolute_redirect off;
+                    return 302 /api/v2.0/branding/favicon;
+                }
+                # Deployment configuration and translations, unlike the hashed bundles
+                location ~ ^/([^/]+\.json$|i18n/) {
+                    try_files $uri $uri/ /index.html;
+                    add_header Cache-Control "no-store" always;
+                    add_header X-Frame-Options DENY always;
+                    add_header Content-Security-Policy "frame-ancestors 'none'" always;
+                    add_header X-Content-Type-Options nosniff always;
+                    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+                    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+                }
                 location = /index.html {
                     add_header Cache-Control "no-store, no-cache, must-revalidate";
+                    add_header X-Frame-Options DENY always;
+                    add_header Content-Security-Policy "frame-ancestors 'none'" always;
+                    add_header X-Content-Type-Options nosniff always;
+                    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+                    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
                 }
             }
         }
@@ -1278,8 +1373,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-portal
   9: |
     apiVersion: v1
@@ -1290,8 +1385,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-portal
     spec:
       ports:
@@ -1354,20 +1449,14 @@
         validation:
           disabled: true
         version: 0.1
-      ctl-config.yml: |
-        ---
-        protocol: "http"
-        port: 8080
-        log_level: info
-        registry_config: "/etc/registry/config.yml"
     kind: ConfigMap
     metadata:
       labels:
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-registry
   11: |
     apiVersion: v1
@@ -1378,8 +1467,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-registry
     spec:
       ports:
@@ -1387,10 +1476,6 @@
           port: 5000
           protocol: TCP
           targetPort: 5000
-        - name: http-controller
-          port: 8080
-          protocol: TCP
-          targetPort: 8080
         - name: http-metrics
           port: 8001
           protocol: TCP
@@ -1402,19 +1487,6 @@
       type: ClusterIP
   12: |
     apiVersion: v1
-    data:
-      _PLACEHOLDER: "true"
-    kind: ConfigMap
-    metadata:
-      labels:
-        app.kubernetes.io/instance: harbor
-        app.kubernetes.io/managed-by: Helm
-        app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
-      name: harbor-registryctl
-  13: |
-    apiVersion: v1
     automountServiceAccountToken: false
     kind: ServiceAccount
     metadata:
@@ -1423,10 +1495,10 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-core
-  14: |
+  13: |
     apiVersion: v1
     automountServiceAccountToken: false
     kind: ServiceAccount
@@ -1436,10 +1508,10 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-exporter
-  15: |
+  14: |
     apiVersion: v1
     automountServiceAccountToken: false
     kind: ServiceAccount
@@ -1449,10 +1521,10 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-jobservice
-  16: |
+  15: |
     apiVersion: v1
     automountServiceAccountToken: false
     kind: ServiceAccount
@@ -1462,10 +1534,10 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-portal
-  17: |
+  16: |
     apiVersion: v1
     automountServiceAccountToken: false
     kind: ServiceAccount
@@ -1475,8 +1547,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-registry
 4. BYO secrets matrix — every existingSecret path:
   1: |
@@ -1486,17 +1558,19 @@
       CHART_CACHE_DRIVER: redis
       CONFIG_PATH: /etc/core/app.conf
       CORE_LOCAL_URL: http://127.0.0.1:8080
-      CORE_URL: http://harbor-core
+      CORE_URL: http://harbor-core:80
       DATABASE_TYPE: postgresql
       EXT_ENDPOINT: https://harbor.example.com
       GDPR_AUDIT_LOGS: "false"
       GDPR_DELETE_USER: "false"
+      HARBOR_WEBHOOK_EGRESS_ALLOWLIST: ""
+      HARBOR_WEBHOOK_EGRESS_POLICY: block_restricted
       HTTP_PROXY: ""
       HTTPS_PROXY: ""
       JOBSERVICE_URL: http://harbor-jobservice
       LOG_LEVEL: info
       NO_PROXY: harbor-core,harbor-jobservice,harbor-database,harbor-registry,harbor-portal,harbor-trivy,harbor-exporter,127.0.0.1,localhost,.local,.internal
-      PERMITTED_REGISTRY_TYPES_FOR_PROXY_CACHE: docker-hub,harbor,azure-acr,ali-acr,aws-ecr,google-gcr,docker-registry,github-ghcr,jfrog-artifactory
+      PERMITTED_REGISTRY_TYPES_FOR_PROXY_CACHE: docker-hub,harbor,azure-acr,ali-acr,aws-ecr,google-gcr,docker-registry,github-ghcr,jfrog-artifactory,huggingface,npm,npmjs,pypi,pypi-registry,maven,maven-central,cargo,crates-io,go,go-registry,go-sumdb,homebrew,homebrew-registry,debian,deb
       PORT: "8080"
       PORTAL_URL: http://harbor-portal
       POSTGRESQL_CONN_MAX_IDLE_TIME: 300s
@@ -1509,12 +1583,12 @@
       POSTGRESQL_SSLMODE: disable
       POSTGRESQL_USERNAME: postgres
       QUOTA_UPDATE_PROVIDER: db
-      REGISTRY_CONTROLLER_URL: http://harbor-registry:8080
+      REGISTRY_CONTROLLER_URL: http://harbor-registry:5000
       REGISTRY_CREDENTIAL_USERNAME: harbor_registry_user
       REGISTRY_STORAGE_PROVIDER_NAME: filesystem
       REGISTRY_URL: http://harbor-registry:5000
-      REPLICATION_ADAPTER_WHITELIST: ali-acr,aws-ecr,azure-acr,docker-hub,docker-registry,github-ghcr,google-gcr,harbor,huawei-SWR,jfrog-artifactory,tencent-tcr,volcengine-cr,sftp,harbor-satellite
-      TOKEN_SERVICE_URL: http://harbor-core/service/token
+      REPLICATION_ADAPTER_WHITELIST: ali-acr,aws-ecr,azure-acr,docker-hub,docker-registry,github-ghcr,google-gcr,harbor,huawei-SWR,huggingface,jfrog-artifactory,tencent-tcr,volcengine-cr,sftp,harbor-satellite,npm,npmjs,pypi,pypi-registry,maven,maven-central,cargo,crates-io,go,go-registry,go-sumdb,homebrew,homebrew-registry,debian,deb
+      TOKEN_SERVICE_URL: http://harbor-core:80/service/token
       TRIVY_ADAPTER_URL: http://harbor-trivy:8080
       WITH_TRIVY: "false"
       app.conf: |
@@ -1531,8 +1605,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-core
   2: |
     apiVersion: v1
@@ -1543,8 +1617,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-core
     spec:
       ports:
@@ -1570,8 +1644,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-exporter
     spec:
       ports:
@@ -1588,12 +1662,14 @@
     apiVersion: networking.k8s.io/v1
     kind: Ingress
     metadata:
+      annotations:
+        nginx.ingress.kubernetes.io/proxy-body-size: "0"
       labels:
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor
     spec:
       rules:
@@ -1606,6 +1682,13 @@
                     port:
                       number: 80
                 path: /api/
+                pathType: Prefix
+              - backend:
+                  service:
+                    name: harbor-core
+                    port:
+                      number: 80
+                path: /pkg/
                 pathType: Prefix
               - backend:
                   service:
@@ -1646,15 +1729,17 @@
     apiVersion: v1
     data:
       CACHE_ENABLED: "false"
-      CORE_URL: http://harbor-core
+      CORE_URL: http://harbor-core:80
+      HARBOR_WEBHOOK_EGRESS_ALLOWLIST: ""
+      HARBOR_WEBHOOK_EGRESS_POLICY: block_restricted
       HTTP_PROXY: ""
       HTTPS_PROXY: ""
       LOG_LEVEL: info
       NO_PROXY: harbor-core,harbor-jobservice,harbor-database,harbor-registry,harbor-portal,harbor-trivy,harbor-exporter,127.0.0.1,localhost,.local,.internal
-      REGISTRY_CONTROLLER_URL: http://harbor-registry:8080
+      REGISTRY_CONTROLLER_URL: http://harbor-registry:5000
       REGISTRY_CREDENTIAL_USERNAME: harbor_registry_user
       REGISTRY_URL: http://harbor-registry:5000
-      TOKEN_SERVICE_URL: http://harbor-core/service/token
+      TOKEN_SERVICE_URL: http://harbor-core:80/service/token
     kind: ConfigMap
     metadata:
       labels:
@@ -1662,8 +1747,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-jobservice-env
   6: |
     apiVersion: v1
@@ -1699,8 +1784,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-jobservice
   7: |
     apiVersion: v1
@@ -1711,8 +1796,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-jobservice
     spec:
       ports:
@@ -1751,6 +1836,11 @@
                 root   /usr/share/nginx/html;
                 index  index.html index.htm;
                 include /etc/nginx/mime.types;
+                add_header X-Frame-Options DENY always;
+                add_header Content-Security-Policy "frame-ancestors 'none'" always;
+                add_header X-Content-Type-Options nosniff always;
+                add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+                add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
                 gzip on;
                 gzip_min_length 1000;
                 gzip_proxied expired no-cache no-store private auth;
@@ -1761,8 +1851,37 @@
                 location / {
                     try_files $uri $uri/ /index.html;
                 }
+                # Tab and home screen icons; core decides where they point. Relative
+                # redirects keep the client's host and port. Same as config/portal/nginx.conf.
+                location = /favicon.ico {
+                    absolute_redirect off;
+                    return 302 /api/v2.0/branding/favicon;
+                }
+                location = /favicon-dark.ico {
+                    absolute_redirect off;
+                    return 302 /api/v2.0/branding/favicon?theme=dark;
+                }
+                location = /apple-touch-icon.png {
+                    absolute_redirect off;
+                    return 302 /api/v2.0/branding/favicon;
+                }
+                # Deployment configuration and translations, unlike the hashed bundles
+                location ~ ^/([^/]+\.json$|i18n/) {
+                    try_files $uri $uri/ /index.html;
+                    add_header Cache-Control "no-store" always;
+                    add_header X-Frame-Options DENY always;
+                    add_header Content-Security-Policy "frame-ancestors 'none'" always;
+                    add_header X-Content-Type-Options nosniff always;
+                    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+                    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+                }
                 location = /index.html {
                     add_header Cache-Control "no-store, no-cache, must-revalidate";
+                    add_header X-Frame-Options DENY always;
+                    add_header Content-Security-Policy "frame-ancestors 'none'" always;
+                    add_header X-Content-Type-Options nosniff always;
+                    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+                    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
                 }
             }
         }
@@ -1772,8 +1891,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-portal
   9: |
     apiVersion: v1
@@ -1784,8 +1903,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-portal
     spec:
       ports:
@@ -1847,20 +1966,14 @@
         validation:
           disabled: true
         version: 0.1
-      ctl-config.yml: |
-        ---
-        protocol: "http"
-        port: 8080
-        log_level: info
-        registry_config: "/etc/registry/config.yml"
     kind: ConfigMap
     metadata:
       labels:
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-registry
   11: |
     apiVersion: v1
@@ -1871,8 +1984,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-registry
     spec:
       ports:
@@ -1880,10 +1993,6 @@
           port: 5000
           protocol: TCP
           targetPort: 5000
-        - name: http-controller
-          port: 8080
-          protocol: TCP
-          targetPort: 8080
         - name: http-metrics
           port: 8001
           protocol: TCP
@@ -1895,19 +2004,6 @@
       type: ClusterIP
   12: |
     apiVersion: v1
-    data:
-      _PLACEHOLDER: "true"
-    kind: ConfigMap
-    metadata:
-      labels:
-        app.kubernetes.io/instance: harbor
-        app.kubernetes.io/managed-by: Helm
-        app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
-      name: harbor-registryctl
-  13: |
-    apiVersion: v1
     automountServiceAccountToken: false
     kind: ServiceAccount
     metadata:
@@ -1916,10 +2012,10 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-core
-  14: |
+  13: |
     apiVersion: v1
     automountServiceAccountToken: false
     kind: ServiceAccount
@@ -1929,10 +2025,10 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-exporter
-  15: |
+  14: |
     apiVersion: v1
     automountServiceAccountToken: false
     kind: ServiceAccount
@@ -1942,10 +2038,10 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-jobservice
-  16: |
+  15: |
     apiVersion: v1
     automountServiceAccountToken: false
     kind: ServiceAccount
@@ -1955,10 +2051,10 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-portal
-  17: |
+  16: |
     apiVersion: v1
     automountServiceAccountToken: false
     kind: ServiceAccount
@@ -1968,8 +2064,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-registry
 5. trace (jaeger) + metrics + ServiceMonitor:
   1: |
@@ -1979,11 +2075,13 @@
       CHART_CACHE_DRIVER: redis
       CONFIG_PATH: /etc/core/app.conf
       CORE_LOCAL_URL: http://127.0.0.1:8080
-      CORE_URL: http://harbor-core
+      CORE_URL: http://harbor-core:80
       DATABASE_TYPE: postgresql
       EXT_ENDPOINT: https://harbor.example.com
       GDPR_AUDIT_LOGS: "false"
       GDPR_DELETE_USER: "false"
+      HARBOR_WEBHOOK_EGRESS_ALLOWLIST: ""
+      HARBOR_WEBHOOK_EGRESS_POLICY: block_restricted
       HTTP_PROXY: ""
       HTTPS_PROXY: ""
       JOBSERVICE_URL: http://harbor-jobservice
@@ -1994,7 +2092,7 @@
       METRIC_PORT: "8001"
       METRIC_SUBSYSTEM: core
       NO_PROXY: harbor-core,harbor-jobservice,harbor-database,harbor-registry,harbor-portal,harbor-trivy,harbor-exporter,127.0.0.1,localhost,.local,.internal
-      PERMITTED_REGISTRY_TYPES_FOR_PROXY_CACHE: docker-hub,harbor,azure-acr,ali-acr,aws-ecr,google-gcr,docker-registry,github-ghcr,jfrog-artifactory
+      PERMITTED_REGISTRY_TYPES_FOR_PROXY_CACHE: docker-hub,harbor,azure-acr,ali-acr,aws-ecr,google-gcr,docker-registry,github-ghcr,jfrog-artifactory,huggingface,npm,npmjs,pypi,pypi-registry,maven,maven-central,cargo,crates-io,go,go-registry,go-sumdb,homebrew,homebrew-registry,debian,deb
       PORT: "8080"
       PORTAL_URL: http://harbor-portal
       POSTGRESQL_CONN_MAX_IDLE_TIME: 300s
@@ -2007,12 +2105,12 @@
       POSTGRESQL_SSLMODE: disable
       POSTGRESQL_USERNAME: postgres
       QUOTA_UPDATE_PROVIDER: db
-      REGISTRY_CONTROLLER_URL: http://harbor-registry:8080
+      REGISTRY_CONTROLLER_URL: http://harbor-registry:5000
       REGISTRY_CREDENTIAL_USERNAME: harbor_registry_user
       REGISTRY_STORAGE_PROVIDER_NAME: filesystem
       REGISTRY_URL: http://harbor-registry:5000
-      REPLICATION_ADAPTER_WHITELIST: ali-acr,aws-ecr,azure-acr,docker-hub,docker-registry,github-ghcr,google-gcr,harbor,huawei-SWR,jfrog-artifactory,tencent-tcr,volcengine-cr,sftp,harbor-satellite
-      TOKEN_SERVICE_URL: http://harbor-core/service/token
+      REPLICATION_ADAPTER_WHITELIST: ali-acr,aws-ecr,azure-acr,docker-hub,docker-registry,github-ghcr,google-gcr,harbor,huawei-SWR,huggingface,jfrog-artifactory,tencent-tcr,volcengine-cr,sftp,harbor-satellite,npm,npmjs,pypi,pypi-registry,maven,maven-central,cargo,crates-io,go,go-registry,go-sumdb,homebrew,homebrew-registry,debian,deb
+      TOKEN_SERVICE_URL: http://harbor-core:80/service/token
       TRIVY_ADAPTER_URL: http://harbor-trivy:8080
       WITH_TRIVY: "false"
       app.conf: |
@@ -2029,8 +2127,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-core
   2: |
     apiVersion: v1
@@ -2041,8 +2139,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-core
     spec:
       ports:
@@ -2068,8 +2166,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-exporter
     spec:
       ports:
@@ -2086,12 +2184,14 @@
     apiVersion: networking.k8s.io/v1
     kind: Ingress
     metadata:
+      annotations:
+        nginx.ingress.kubernetes.io/proxy-body-size: "0"
       labels:
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor
     spec:
       rules:
@@ -2104,6 +2204,13 @@
                     port:
                       number: 80
                 path: /api/
+                pathType: Prefix
+              - backend:
+                  service:
+                    name: harbor-core
+                    port:
+                      number: 80
+                path: /pkg/
                 pathType: Prefix
               - backend:
                   service:
@@ -2144,17 +2251,19 @@
     apiVersion: v1
     data:
       CACHE_ENABLED: "false"
-      CORE_URL: http://harbor-core
+      CORE_URL: http://harbor-core:80
+      HARBOR_WEBHOOK_EGRESS_ALLOWLIST: ""
+      HARBOR_WEBHOOK_EGRESS_POLICY: block_restricted
       HTTP_PROXY: ""
       HTTPS_PROXY: ""
       LOG_LEVEL: info
       METRIC_NAMESPACE: harbor
       METRIC_SUBSYSTEM: jobservice
       NO_PROXY: harbor-core,harbor-jobservice,harbor-database,harbor-registry,harbor-portal,harbor-trivy,harbor-exporter,127.0.0.1,localhost,.local,.internal
-      REGISTRY_CONTROLLER_URL: http://harbor-registry:8080
+      REGISTRY_CONTROLLER_URL: http://harbor-registry:5000
       REGISTRY_CREDENTIAL_USERNAME: harbor_registry_user
       REGISTRY_URL: http://harbor-registry:5000
-      TOKEN_SERVICE_URL: http://harbor-core/service/token
+      TOKEN_SERVICE_URL: http://harbor-core:80/service/token
       TRACE_ENABLED: "true"
       TRACE_JAEGER_ENDPOINT: http://jaeger-collector.observability:14268/api/traces
       TRACE_NAMESPACE: harbor-traces
@@ -2167,8 +2276,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-jobservice-env
   6: |
     apiVersion: v1
@@ -2208,8 +2317,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-jobservice
   7: |
     apiVersion: v1
@@ -2220,8 +2329,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-jobservice
     spec:
       ports:
@@ -2260,6 +2369,11 @@
                 root   /usr/share/nginx/html;
                 index  index.html index.htm;
                 include /etc/nginx/mime.types;
+                add_header X-Frame-Options DENY always;
+                add_header Content-Security-Policy "frame-ancestors 'none'" always;
+                add_header X-Content-Type-Options nosniff always;
+                add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+                add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
                 gzip on;
                 gzip_min_length 1000;
                 gzip_proxied expired no-cache no-store private auth;
@@ -2270,8 +2384,37 @@
                 location / {
                     try_files $uri $uri/ /index.html;
                 }
+                # Tab and home screen icons; core decides where they point. Relative
+                # redirects keep the client's host and port. Same as config/portal/nginx.conf.
+                location = /favicon.ico {
+                    absolute_redirect off;
+                    return 302 /api/v2.0/branding/favicon;
+                }
+                location = /favicon-dark.ico {
+                    absolute_redirect off;
+                    return 302 /api/v2.0/branding/favicon?theme=dark;
+                }
+                location = /apple-touch-icon.png {
+                    absolute_redirect off;
+                    return 302 /api/v2.0/branding/favicon;
+                }
+                # Deployment configuration and translations, unlike the hashed bundles
+                location ~ ^/([^/]+\.json$|i18n/) {
+                    try_files $uri $uri/ /index.html;
+                    add_header Cache-Control "no-store" always;
+                    add_header X-Frame-Options DENY always;
+                    add_header Content-Security-Policy "frame-ancestors 'none'" always;
+                    add_header X-Content-Type-Options nosniff always;
+                    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+                    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+                }
                 location = /index.html {
                     add_header Cache-Control "no-store, no-cache, must-revalidate";
+                    add_header X-Frame-Options DENY always;
+                    add_header Content-Security-Policy "frame-ancestors 'none'" always;
+                    add_header X-Content-Type-Options nosniff always;
+                    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+                    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
                 }
             }
         }
@@ -2281,8 +2424,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-portal
   9: |
     apiVersion: v1
@@ -2293,8 +2436,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-portal
     spec:
       ports:
@@ -2359,20 +2502,14 @@
         validation:
           disabled: true
         version: 0.1
-      ctl-config.yml: |
-        ---
-        protocol: "http"
-        port: 8080
-        log_level: info
-        registry_config: "/etc/registry/config.yml"
     kind: ConfigMap
     metadata:
       labels:
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-registry
   11: |
     apiVersion: v1
@@ -2383,8 +2520,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-registry
     spec:
       ports:
@@ -2392,10 +2529,6 @@
           port: 5000
           protocol: TCP
           targetPort: 5000
-        - name: http-controller
-          port: 8080
-          protocol: TCP
-          targetPort: 8080
         - name: http-metrics
           port: 8001
           protocol: TCP
@@ -2407,24 +2540,6 @@
       type: ClusterIP
   12: |
     apiVersion: v1
-    data:
-      _PLACEHOLDER: "true"
-      TRACE_ENABLED: "true"
-      TRACE_JAEGER_ENDPOINT: http://jaeger-collector.observability:14268/api/traces
-      TRACE_NAMESPACE: harbor-traces
-      TRACE_SAMPLE_RATE: "0.5"
-      TRACE_SERVICE_NAME: harbor-registryctl
-    kind: ConfigMap
-    metadata:
-      labels:
-        app.kubernetes.io/instance: harbor
-        app.kubernetes.io/managed-by: Helm
-        app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
-      name: harbor-registryctl
-  13: |
-    apiVersion: v1
     automountServiceAccountToken: false
     kind: ServiceAccount
     metadata:
@@ -2433,10 +2548,10 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-core
-  14: |
+  13: |
     apiVersion: v1
     automountServiceAccountToken: false
     kind: ServiceAccount
@@ -2446,10 +2561,10 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-exporter
-  15: |
+  14: |
     apiVersion: v1
     automountServiceAccountToken: false
     kind: ServiceAccount
@@ -2459,10 +2574,10 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-jobservice
-  16: |
+  15: |
     apiVersion: v1
     automountServiceAccountToken: false
     kind: ServiceAccount
@@ -2472,10 +2587,10 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-portal
-  17: |
+  16: |
     apiVersion: v1
     automountServiceAccountToken: false
     kind: ServiceAccount
@@ -2485,10 +2600,10 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-registry
-  18: |
+  17: |
     apiVersion: monitoring.coreos.com/v1
     kind: ServiceMonitor
     metadata:
@@ -2496,8 +2611,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
         release: prometheus
       name: harbor
     spec:
@@ -2530,17 +2645,19 @@
       CHART_CACHE_DRIVER: redis
       CONFIG_PATH: /etc/core/app.conf
       CORE_LOCAL_URL: http://127.0.0.1:8080
-      CORE_URL: http://harbor-core
+      CORE_URL: http://harbor-core:80
       DATABASE_TYPE: postgresql
       EXT_ENDPOINT: https://harbor.example.com
       GDPR_AUDIT_LOGS: "false"
       GDPR_DELETE_USER: "false"
+      HARBOR_WEBHOOK_EGRESS_ALLOWLIST: ""
+      HARBOR_WEBHOOK_EGRESS_POLICY: block_restricted
       HTTP_PROXY: ""
       HTTPS_PROXY: ""
       JOBSERVICE_URL: http://harbor-jobservice
       LOG_LEVEL: info
       NO_PROXY: harbor-core,harbor-jobservice,harbor-database,harbor-registry,harbor-portal,harbor-trivy,harbor-exporter,127.0.0.1,localhost,.local,.internal
-      PERMITTED_REGISTRY_TYPES_FOR_PROXY_CACHE: docker-hub,harbor,azure-acr,ali-acr,aws-ecr,google-gcr,docker-registry,github-ghcr,jfrog-artifactory
+      PERMITTED_REGISTRY_TYPES_FOR_PROXY_CACHE: docker-hub,harbor,azure-acr,ali-acr,aws-ecr,google-gcr,docker-registry,github-ghcr,jfrog-artifactory,huggingface,npm,npmjs,pypi,pypi-registry,maven,maven-central,cargo,crates-io,go,go-registry,go-sumdb,homebrew,homebrew-registry,debian,deb
       PORT: "8080"
       PORTAL_URL: http://harbor-portal
       POSTGRESQL_CONN_MAX_IDLE_TIME: 300s
@@ -2553,12 +2670,12 @@
       POSTGRESQL_SSLMODE: disable
       POSTGRESQL_USERNAME: postgres
       QUOTA_UPDATE_PROVIDER: db
-      REGISTRY_CONTROLLER_URL: http://harbor-registry:8080
+      REGISTRY_CONTROLLER_URL: http://harbor-registry:5000
       REGISTRY_CREDENTIAL_USERNAME: harbor_registry_user
       REGISTRY_STORAGE_PROVIDER_NAME: filesystem
       REGISTRY_URL: http://harbor-registry:5000
-      REPLICATION_ADAPTER_WHITELIST: ali-acr,aws-ecr,azure-acr,docker-hub,docker-registry,github-ghcr,google-gcr,harbor,huawei-SWR,jfrog-artifactory,tencent-tcr,volcengine-cr,sftp,harbor-satellite
-      TOKEN_SERVICE_URL: http://harbor-core/service/token
+      REPLICATION_ADAPTER_WHITELIST: ali-acr,aws-ecr,azure-acr,docker-hub,docker-registry,github-ghcr,google-gcr,harbor,huawei-SWR,huggingface,jfrog-artifactory,tencent-tcr,volcengine-cr,sftp,harbor-satellite,npm,npmjs,pypi,pypi-registry,maven,maven-central,cargo,crates-io,go,go-registry,go-sumdb,homebrew,homebrew-registry,debian,deb
+      TOKEN_SERVICE_URL: http://harbor-core:80/service/token
       TRIVY_ADAPTER_URL: http://harbor-trivy:8080
       WITH_TRIVY: "false"
       app.conf: |
@@ -2575,8 +2692,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-core
   2: |
     apiVersion: v1
@@ -2587,8 +2704,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-core
     spec:
       ports:
@@ -2614,8 +2731,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-exporter
     spec:
       ports:
@@ -2632,12 +2749,14 @@
     apiVersion: networking.k8s.io/v1
     kind: Ingress
     metadata:
+      annotations:
+        nginx.ingress.kubernetes.io/proxy-body-size: "0"
       labels:
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor
     spec:
       rules:
@@ -2650,6 +2769,13 @@
                     port:
                       number: 80
                 path: /api/
+                pathType: Prefix
+              - backend:
+                  service:
+                    name: harbor-core
+                    port:
+                      number: 80
+                path: /pkg/
                 pathType: Prefix
               - backend:
                   service:
@@ -2701,6 +2827,13 @@
                     name: harbor-core
                     port:
                       number: 80
+                path: /pkg/
+                pathType: Prefix
+              - backend:
+                  service:
+                    name: harbor-core
+                    port:
+                      number: 80
                 path: /service/
                 pathType: Prefix
               - backend:
@@ -2746,6 +2879,13 @@
                     name: harbor-core
                     port:
                       number: 80
+                path: /pkg/
+                pathType: Prefix
+              - backend:
+                  service:
+                    name: harbor-core
+                    port:
+                      number: 80
                 path: /service/
                 pathType: Prefix
               - backend:
@@ -2780,15 +2920,17 @@
     apiVersion: v1
     data:
       CACHE_ENABLED: "false"
-      CORE_URL: http://harbor-core
+      CORE_URL: http://harbor-core:80
+      HARBOR_WEBHOOK_EGRESS_ALLOWLIST: ""
+      HARBOR_WEBHOOK_EGRESS_POLICY: block_restricted
       HTTP_PROXY: ""
       HTTPS_PROXY: ""
       LOG_LEVEL: info
       NO_PROXY: harbor-core,harbor-jobservice,harbor-database,harbor-registry,harbor-portal,harbor-trivy,harbor-exporter,127.0.0.1,localhost,.local,.internal
-      REGISTRY_CONTROLLER_URL: http://harbor-registry:8080
+      REGISTRY_CONTROLLER_URL: http://harbor-registry:5000
       REGISTRY_CREDENTIAL_USERNAME: harbor_registry_user
       REGISTRY_URL: http://harbor-registry:5000
-      TOKEN_SERVICE_URL: http://harbor-core/service/token
+      TOKEN_SERVICE_URL: http://harbor-core:80/service/token
     kind: ConfigMap
     metadata:
       labels:
@@ -2796,8 +2938,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-jobservice-env
   6: |
     apiVersion: v1
@@ -2833,8 +2975,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-jobservice
   7: |
     apiVersion: v1
@@ -2845,8 +2987,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-jobservice
     spec:
       ports:
@@ -2885,6 +3027,11 @@
                 root   /usr/share/nginx/html;
                 index  index.html index.htm;
                 include /etc/nginx/mime.types;
+                add_header X-Frame-Options DENY always;
+                add_header Content-Security-Policy "frame-ancestors 'none'" always;
+                add_header X-Content-Type-Options nosniff always;
+                add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+                add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
                 gzip on;
                 gzip_min_length 1000;
                 gzip_proxied expired no-cache no-store private auth;
@@ -2895,8 +3042,37 @@
                 location / {
                     try_files $uri $uri/ /index.html;
                 }
+                # Tab and home screen icons; core decides where they point. Relative
+                # redirects keep the client's host and port. Same as config/portal/nginx.conf.
+                location = /favicon.ico {
+                    absolute_redirect off;
+                    return 302 /api/v2.0/branding/favicon;
+                }
+                location = /favicon-dark.ico {
+                    absolute_redirect off;
+                    return 302 /api/v2.0/branding/favicon?theme=dark;
+                }
+                location = /apple-touch-icon.png {
+                    absolute_redirect off;
+                    return 302 /api/v2.0/branding/favicon;
+                }
+                # Deployment configuration and translations, unlike the hashed bundles
+                location ~ ^/([^/]+\.json$|i18n/) {
+                    try_files $uri $uri/ /index.html;
+                    add_header Cache-Control "no-store" always;
+                    add_header X-Frame-Options DENY always;
+                    add_header Content-Security-Policy "frame-ancestors 'none'" always;
+                    add_header X-Content-Type-Options nosniff always;
+                    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+                    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+                }
                 location = /index.html {
                     add_header Cache-Control "no-store, no-cache, must-revalidate";
+                    add_header X-Frame-Options DENY always;
+                    add_header Content-Security-Policy "frame-ancestors 'none'" always;
+                    add_header X-Content-Type-Options nosniff always;
+                    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+                    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
                 }
             }
         }
@@ -2906,8 +3082,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-portal
   9: |
     apiVersion: v1
@@ -2918,8 +3094,585 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
+      name: harbor-portal
+    spec:
+      ports:
+        - name: http
+          port: 80
+          protocol: TCP
+          targetPort: 8080
+      selector:
+        app.kubernetes.io/component: portal
+        app.kubernetes.io/instance: harbor
+        app.kubernetes.io/name: harbor
+      type: ClusterIP
+  10: |
+    apiVersion: v1
+    data:
+      config.yml: |
+        auth:
+          htpasswd:
+            path: /etc/registry/passwd
+            realm: harbor-registry-basic-realm
+        compatibility:
+          schema1:
+            enabled: true
+        http:
+          addr: :5000
+          debug:
+            addr: localhost:5001
+        log:
+          fields:
+            service: registry
+          level: info
+        redis:
+          addrs:
+          - valkey:6379
+          db: 2
+          dialtimeout: 10s
+          enableTLS: false
+          pool:
+            idletimeout: 60s
+            maxactive: 500
+            maxidle: 100
+          readtimeout: 10s
+          writetimeout: 10s
+        storage:
+          cache:
+            layerinfo: redis
+          delete:
+            enabled: true
+          filesystem:
+            rootdirectory: /storage
+          maintenance:
+            uploadpurging:
+              age: 168h
+              dryrun: false
+              enabled: true
+              interval: 24h
+          redirect:
+            disable: false
+        validation:
+          disabled: true
+        version: 0.1
+    kind: ConfigMap
+    metadata:
+      labels:
+        app.kubernetes.io/instance: harbor
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: harbor
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
+      name: harbor-registry
+  11: |
+    apiVersion: v1
+    kind: Service
+    metadata:
+      labels:
+        app.kubernetes.io/component: registry
+        app.kubernetes.io/instance: harbor
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: harbor
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
+      name: harbor-registry
+    spec:
+      ports:
+        - name: http-registry
+          port: 5000
+          protocol: TCP
+          targetPort: 5000
+        - name: http-metrics
+          port: 8001
+          protocol: TCP
+          targetPort: 8001
+      selector:
+        app.kubernetes.io/component: registry
+        app.kubernetes.io/instance: harbor
+        app.kubernetes.io/name: harbor
+      type: ClusterIP
+  12: |
+    apiVersion: v1
+    automountServiceAccountToken: false
+    kind: ServiceAccount
+    metadata:
+      labels:
+        app.kubernetes.io/component: core
+        app.kubernetes.io/instance: harbor
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: harbor
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
+      name: harbor-core
+  13: |
+    apiVersion: v1
+    automountServiceAccountToken: false
+    kind: ServiceAccount
+    metadata:
+      labels:
+        app.kubernetes.io/component: exporter
+        app.kubernetes.io/instance: harbor
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: harbor
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
+      name: harbor-exporter
+  14: |
+    apiVersion: v1
+    automountServiceAccountToken: false
+    kind: ServiceAccount
+    metadata:
+      labels:
+        app.kubernetes.io/component: jobservice
+        app.kubernetes.io/instance: harbor
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: harbor
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
+      name: harbor-jobservice
+  15: |
+    apiVersion: v1
+    automountServiceAccountToken: false
+    kind: ServiceAccount
+    metadata:
+      labels:
+        app.kubernetes.io/component: portal
+        app.kubernetes.io/instance: harbor
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: harbor
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
+      name: harbor-portal
+  16: |
+    apiVersion: v1
+    automountServiceAccountToken: false
+    kind: ServiceAccount
+    metadata:
+      labels:
+        app.kubernetes.io/component: registry
+        app.kubernetes.io/instance: harbor
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: harbor
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
+      name: harbor-registry
+  17: |
+    apiVersion: cert-manager.io/v1
+    kind: Certificate
+    metadata:
+      labels:
+        app.kubernetes.io/instance: harbor
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: harbor
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
+      name: harbor-harbor-example-com-b9096314
+    spec:
+      dnsNames:
+        - harbor.example.com
+      duration: 2160h
+      issuerRef:
+        kind: ClusterIssuer
+        name: letsencrypt-prod
+      renewBefore: 360h
+      secretName: harbor-harbor-example-com-b9096314-tls
+  18: |
+    apiVersion: cert-manager.io/v1
+    kind: Certificate
+    metadata:
+      labels:
+        app.kubernetes.io/instance: harbor
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: harbor
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
+      name: harbor-notary-example-com-a2fd2ccd
+    spec:
+      dnsNames:
+        - notary.example.com
+      duration: 2160h
+      issuerRef:
+        kind: ClusterIssuer
+        name: letsencrypt-prod
+      renewBefore: 360h
+      secretName: harbor-notary-example-com-a2fd2ccd-tls
+  19: |
+    apiVersion: cert-manager.io/v1
+    kind: Certificate
+    metadata:
+      labels:
+        app.kubernetes.io/instance: harbor
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: harbor
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
+      name: harbor-wildcard-harbor-example-com-2f089bf5
+    spec:
+      dnsNames:
+        - '*.harbor.example.com'
+      duration: 2160h
+      issuerRef:
+        kind: ClusterIssuer
+        name: letsencrypt-prod
+      renewBefore: 360h
+      secretName: harbor-wildcard-harbor-example-com-2f089bf5-tls
+7. image.source=upstream — registryctl sidecar wiring:
+  1: |
+    apiVersion: v1
+    data:
+      CACHE_ENABLED: "false"
+      CHART_CACHE_DRIVER: redis
+      CONFIG_PATH: /etc/core/app.conf
+      CORE_LOCAL_URL: http://127.0.0.1:8080
+      CORE_URL: http://harbor-core:80
+      DATABASE_TYPE: postgresql
+      EXT_ENDPOINT: https://harbor.example.com
+      GDPR_AUDIT_LOGS: "false"
+      GDPR_DELETE_USER: "false"
+      HARBOR_WEBHOOK_EGRESS_ALLOWLIST: ""
+      HARBOR_WEBHOOK_EGRESS_POLICY: block_restricted
+      HTTP_PROXY: ""
+      HTTPS_PROXY: ""
+      JOBSERVICE_URL: http://harbor-jobservice
+      LOG_LEVEL: info
+      NO_PROXY: harbor-core,harbor-jobservice,harbor-database,harbor-registry,harbor-portal,harbor-trivy,harbor-exporter,127.0.0.1,localhost,.local,.internal
+      PERMITTED_REGISTRY_TYPES_FOR_PROXY_CACHE: docker-hub,harbor,azure-acr,ali-acr,aws-ecr,google-gcr,docker-registry,github-ghcr,jfrog-artifactory,huggingface,npm,npmjs,pypi,pypi-registry,maven,maven-central,cargo,crates-io,go,go-registry,go-sumdb,homebrew,homebrew-registry,debian,deb
+      PORT: "8080"
+      PORTAL_URL: http://harbor-portal
+      POSTGRESQL_CONN_MAX_IDLE_TIME: 300s
+      POSTGRESQL_CONN_MAX_LIFETIME: 30m
+      POSTGRESQL_DATABASE: registry
+      POSTGRESQL_HOST: postgres.example.com
+      POSTGRESQL_MAX_OPEN_CONNS: "100"
+      POSTGRESQL_MIN_CONNS: "2"
+      POSTGRESQL_PORT: "5432"
+      POSTGRESQL_SSLMODE: disable
+      POSTGRESQL_USERNAME: postgres
+      QUOTA_UPDATE_PROVIDER: db
+      REGISTRY_CONTROLLER_URL: http://harbor-registry:8080
+      REGISTRY_CREDENTIAL_USERNAME: harbor_registry_user
+      REGISTRY_STORAGE_PROVIDER_NAME: filesystem
+      REGISTRY_URL: http://harbor-registry:5000
+      REPLICATION_ADAPTER_WHITELIST: ali-acr,aws-ecr,azure-acr,docker-hub,docker-registry,github-ghcr,google-gcr,harbor,huawei-SWR,huggingface,jfrog-artifactory,tencent-tcr,volcengine-cr,sftp,harbor-satellite,npm,npmjs,pypi,pypi-registry,maven,maven-central,cargo,crates-io,go,go-registry,go-sumdb,homebrew,homebrew-registry,debian,deb
+      TOKEN_SERVICE_URL: http://harbor-core:80/service/token
+      TRIVY_ADAPTER_URL: http://harbor-trivy:8080
+      WITH_TRIVY: "false"
+      app.conf: |
+        appname = Harbor
+        runmode = prod
+        enablegzip = true
+
+        [prod]
+        httpport = 8080
+    kind: ConfigMap
+    metadata:
+      labels:
+        app.kubernetes.io/component: core
+        app.kubernetes.io/instance: harbor
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: harbor
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
+      name: harbor-core
+  2: |
+    apiVersion: v1
+    kind: Service
+    metadata:
+      labels:
+        app.kubernetes.io/component: core
+        app.kubernetes.io/instance: harbor
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: harbor
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
+      name: harbor-core
+    spec:
+      ports:
+        - name: http-web
+          port: 80
+          protocol: TCP
+          targetPort: 8080
+        - name: http-metrics
+          port: 8001
+          protocol: TCP
+          targetPort: 8001
+      selector:
+        app.kubernetes.io/component: core
+        app.kubernetes.io/instance: harbor
+        app.kubernetes.io/name: harbor
+      type: ClusterIP
+  3: |
+    apiVersion: v1
+    kind: Service
+    metadata:
+      labels:
+        app.kubernetes.io/component: exporter
+        app.kubernetes.io/instance: harbor
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: harbor
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
+      name: harbor-exporter
+    spec:
+      ports:
+        - name: http-metrics
+          port: 8001
+          protocol: TCP
+          targetPort: 8001
+      selector:
+        app.kubernetes.io/component: exporter
+        app.kubernetes.io/instance: harbor
+        app.kubernetes.io/name: harbor
+      type: ClusterIP
+  4: |
+    apiVersion: networking.k8s.io/v1
+    kind: Ingress
+    metadata:
+      annotations:
+        nginx.ingress.kubernetes.io/proxy-body-size: "0"
+      labels:
+        app.kubernetes.io/instance: harbor
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: harbor
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
+      name: harbor
+    spec:
+      rules:
+        - host: harbor.example.com
+          http:
+            paths:
+              - backend:
+                  service:
+                    name: harbor-core
+                    port:
+                      number: 80
+                path: /api/
+                pathType: Prefix
+              - backend:
+                  service:
+                    name: harbor-core
+                    port:
+                      number: 80
+                path: /pkg/
+                pathType: Prefix
+              - backend:
+                  service:
+                    name: harbor-core
+                    port:
+                      number: 80
+                path: /service/
+                pathType: Prefix
+              - backend:
+                  service:
+                    name: harbor-core
+                    port:
+                      number: 80
+                path: /v2/
+                pathType: Prefix
+              - backend:
+                  service:
+                    name: harbor-core
+                    port:
+                      number: 80
+                path: /chartrepo/
+                pathType: Prefix
+              - backend:
+                  service:
+                    name: harbor-core
+                    port:
+                      number: 80
+                path: /c/
+                pathType: Prefix
+              - backend:
+                  service:
+                    name: harbor-portal
+                    port:
+                      number: 80
+                path: /
+                pathType: Prefix
+  5: |
+    apiVersion: v1
+    data:
+      CACHE_ENABLED: "false"
+      CORE_URL: http://harbor-core:80
+      HARBOR_WEBHOOK_EGRESS_ALLOWLIST: ""
+      HARBOR_WEBHOOK_EGRESS_POLICY: block_restricted
+      HTTP_PROXY: ""
+      HTTPS_PROXY: ""
+      LOG_LEVEL: info
+      NO_PROXY: harbor-core,harbor-jobservice,harbor-database,harbor-registry,harbor-portal,harbor-trivy,harbor-exporter,127.0.0.1,localhost,.local,.internal
+      REGISTRY_CONTROLLER_URL: http://harbor-registry:8080
+      REGISTRY_CREDENTIAL_USERNAME: harbor_registry_user
+      REGISTRY_URL: http://harbor-registry:5000
+      TOKEN_SERVICE_URL: http://harbor-core:80/service/token
+    kind: ConfigMap
+    metadata:
+      labels:
+        app.kubernetes.io/component: jobservice
+        app.kubernetes.io/instance: harbor
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: harbor
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
+      name: harbor-jobservice-env
+  6: |
+    apiVersion: v1
+    data:
+      config.yml: |
+        job_loggers:
+        - level: INFO
+          name: FILE
+          settings:
+            base_dir: /var/log/jobs
+          sweeper:
+            duration: 14
+            settings:
+              work_dir: /var/log/jobs
+        loggers:
+        - level: INFO
+          name: STD_OUTPUT
+        port: 8080
+        protocol: http
+        reaper:
+          max_dangling_hours: 168
+          max_update_hours: 24
+        worker_pool:
+          backend: redis
+          redis_pool:
+            idle_timeout_second: 3600
+            namespace: harbor_job_service_namespace
+            redis_url: redis://valkey:6379/1
+          workers: 4
+    kind: ConfigMap
+    metadata:
+      labels:
+        app.kubernetes.io/instance: harbor
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: harbor
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
+      name: harbor-jobservice
+  7: |
+    apiVersion: v1
+    kind: Service
+    metadata:
+      labels:
+        app.kubernetes.io/component: jobservice
+        app.kubernetes.io/instance: harbor
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: harbor
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
+      name: harbor-jobservice
+    spec:
+      ports:
+        - name: http-jobservice
+          port: 80
+          protocol: TCP
+          targetPort: 8080
+        - name: http-metrics
+          port: 8001
+          protocol: TCP
+          targetPort: 8001
+      selector:
+        app.kubernetes.io/component: jobservice
+        app.kubernetes.io/instance: harbor
+        app.kubernetes.io/name: harbor
+      type: ClusterIP
+  8: |
+    apiVersion: v1
+    data:
+      nginx.conf: |
+        worker_processes auto;
+        pid /tmp/nginx.pid;
+        events {
+            worker_connections  1024;
+        }
+        http {
+            client_body_temp_path /tmp/client_body_temp;
+            proxy_temp_path /tmp/proxy_temp;
+            fastcgi_temp_path /tmp/fastcgi_temp;
+            uwsgi_temp_path /tmp/uwsgi_temp;
+            scgi_temp_path /tmp/scgi_temp;
+            server {
+                listen 8080;
+                listen [::]:8080;
+                server_name  localhost;
+                root   /usr/share/nginx/html;
+                index  index.html index.htm;
+                include /etc/nginx/mime.types;
+                add_header X-Frame-Options DENY always;
+                add_header Content-Security-Policy "frame-ancestors 'none'" always;
+                add_header X-Content-Type-Options nosniff always;
+                add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+                add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+                gzip on;
+                gzip_min_length 1000;
+                gzip_proxied expired no-cache no-store private auth;
+                gzip_types text/plain text/css application/json application/javascript application/x-javascript text/xml application/xml application/xml+rss text/javascript;
+                location /devcenter-api-2.0 {
+                    try_files $uri $uri/ /swagger-ui-index.html;
+                }
+                location / {
+                    try_files $uri $uri/ /index.html;
+                }
+                # Tab and home screen icons; core decides where they point. Relative
+                # redirects keep the client's host and port. Same as config/portal/nginx.conf.
+                location = /favicon.ico {
+                    absolute_redirect off;
+                    return 302 /api/v2.0/branding/favicon;
+                }
+                location = /favicon-dark.ico {
+                    absolute_redirect off;
+                    return 302 /api/v2.0/branding/favicon?theme=dark;
+                }
+                location = /apple-touch-icon.png {
+                    absolute_redirect off;
+                    return 302 /api/v2.0/branding/favicon;
+                }
+                # Deployment configuration and translations, unlike the hashed bundles
+                location ~ ^/([^/]+\.json$|i18n/) {
+                    try_files $uri $uri/ /index.html;
+                    add_header Cache-Control "no-store" always;
+                    add_header X-Frame-Options DENY always;
+                    add_header Content-Security-Policy "frame-ancestors 'none'" always;
+                    add_header X-Content-Type-Options nosniff always;
+                    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+                    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+                }
+                location = /index.html {
+                    add_header Cache-Control "no-store, no-cache, must-revalidate";
+                    add_header X-Frame-Options DENY always;
+                    add_header Content-Security-Policy "frame-ancestors 'none'" always;
+                    add_header X-Content-Type-Options nosniff always;
+                    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+                    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+                }
+            }
+        }
+    kind: ConfigMap
+    metadata:
+      labels:
+        app.kubernetes.io/instance: harbor
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: harbor
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
+      name: harbor-portal
+  9: |
+    apiVersion: v1
+    kind: Service
+    metadata:
+      labels:
+        app.kubernetes.io/component: portal
+        app.kubernetes.io/instance: harbor
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: harbor
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-portal
     spec:
       ports:
@@ -2993,8 +3746,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-registry
   11: |
     apiVersion: v1
@@ -3005,8 +3758,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-registry
     spec:
       ports:
@@ -3037,8 +3790,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-registryctl
   13: |
     apiVersion: v1
@@ -3050,8 +3803,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-core
   14: |
     apiVersion: v1
@@ -3063,8 +3816,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-exporter
   15: |
     apiVersion: v1
@@ -3076,8 +3829,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-jobservice
   16: |
     apiVersion: v1
@@ -3089,8 +3842,8 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-portal
   17: |
     apiVersion: v1
@@ -3102,66 +3855,6 @@
         app.kubernetes.io/instance: harbor
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
+        app.kubernetes.io/version: v9.9.9-test
+        helm.sh/chart: harbor-9.9.9-test
       name: harbor-registry
-  18: |
-    apiVersion: cert-manager.io/v1
-    kind: Certificate
-    metadata:
-      labels:
-        app.kubernetes.io/instance: harbor
-        app.kubernetes.io/managed-by: Helm
-        app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
-      name: harbor-harbor-example-com-b9096314
-    spec:
-      dnsNames:
-        - harbor.example.com
-      duration: 2160h
-      issuerRef:
-        kind: ClusterIssuer
-        name: letsencrypt-prod
-      renewBefore: 360h
-      secretName: harbor-harbor-example-com-b9096314-tls
-  19: |
-    apiVersion: cert-manager.io/v1
-    kind: Certificate
-    metadata:
-      labels:
-        app.kubernetes.io/instance: harbor
-        app.kubernetes.io/managed-by: Helm
-        app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
-      name: harbor-notary-example-com-a2fd2ccd
-    spec:
-      dnsNames:
-        - notary.example.com
-      duration: 2160h
-      issuerRef:
-        kind: ClusterIssuer
-        name: letsencrypt-prod
-      renewBefore: 360h
-      secretName: harbor-notary-example-com-a2fd2ccd-tls
-  20: |
-    apiVersion: cert-manager.io/v1
-    kind: Certificate
-    metadata:
-      labels:
-        app.kubernetes.io/instance: harbor
-        app.kubernetes.io/managed-by: Helm
-        app.kubernetes.io/name: harbor
-        app.kubernetes.io/version: v2.15.0
-        helm.sh/chart: harbor-2.0.0
-      name: harbor-wildcard-harbor-example-com-2f089bf5
-    spec:
-      dnsNames:
-        - '*.harbor.example.com'
-      duration: 2160h
-      issuerRef:
-        kind: ClusterIssuer
-        name: letsencrypt-prod
-      renewBefore: 360h
-      secretName: harbor-wildcard-harbor-example-com-2f089bf5-tls

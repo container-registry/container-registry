@@ -11,6 +11,7 @@ on:
       # Go tests don't consume deploy/.
       - "deploy/chart/**"
       - "deploy/compose/**"
+  merge_group:
   push:
     branches: [main, "release-[0-9]*.[0-9]*"]
     paths-ignore:
@@ -20,8 +21,7 @@ on:
       - "deploy/chart/**"
       - "deploy/compose/**"
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: test-${{ github.event.pull_request.number || github.ref }}
@@ -29,11 +29,42 @@ concurrency:
 
 jobs:
   # --------------------------------------------------------------------------
+  # Taskfile-level guard tests — seconds, no toolchain
+  # --------------------------------------------------------------------------
+  test-taskfiles:
+    name: Taskfile Tests
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: $/.github/actions/setup-task
+        with:
+          version: 3.49.1
+
+      # notify:test builds and checks the card with jq. Hosted images ship
+      # it; a runner without it gets it here.
+      - name: Install jq
+        run: |
+          if ! command -v jq >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y jq
+          fi
+
+      - name: Run Taskfile tests
+        run: task test:taskfiles
+
+  # --------------------------------------------------------------------------
   # Pure unit tests — no external services, full parallelism
   # --------------------------------------------------------------------------
   test-unit:
     name: Unit Tests (pure)
     runs-on: ubuntu-26.04
+    permissions:
+      contents: read
     env:
       CGO_ENABLED: "1"
       RACE_FLAGS: -race
@@ -61,12 +92,42 @@ jobs:
       - name: Run pure unit tests
         run: task test:unit:pure RACE_FLAGS="${RACE_FLAGS}" TEST_FLAGS=-count=1
 
+      - name: Fuzz cache durations and quota serialization
+        run: task test:fuzz
+
+  # --------------------------------------------------------------------------
+  # Distribution patches — tests of the patched registry tree
+  # --------------------------------------------------------------------------
+  test-distribution-patches:
+    name: Distribution Patch Tests
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: $/.github/actions/setup-go-cached
+        with:
+          go-version-file: src/go.mod
+          go-sum-path: src/go.sum
+
+      - uses: $/.github/actions/setup-task
+        with:
+          version: 3.49.1
+
+      - name: Run patched Distribution tests
+        run: task test:distribution-patches
+
   # --------------------------------------------------------------------------
   # DB-dependent unit tests — need PostgreSQL + Redis, run serially
   # --------------------------------------------------------------------------
   test-db:
     name: Unit Tests (DB ${{ matrix.shard_name }})
     runs-on: ubuntu-26.04
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -114,7 +175,7 @@ jobs:
           # hardcodes localhost for postgres; they all respect POSTGRESQL_HOST.
           docker run -d --name "${PREFIX}-postgres" \
             -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=root123 -e POSTGRES_DB=registry \
-            -p 0:5432 postgres:16-alpine
+            -p 0:5432 postgres:19-alpine
           # Resolve postgres host: shared DinD uses its service FQDN, local Docker uses localhost
           if [ -n "$DOCKER_HOST" ] && echo "$DOCKER_HOST" | grep -qv localhost; then
             PG_HOST=$(echo "$DOCKER_HOST" | sed 's|tcp://||;s|:.*||')
@@ -178,6 +239,8 @@ jobs:
   go-mod-tidy:
     name: go.mod / go.sum tidy
     runs-on: ubuntu-26.04
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

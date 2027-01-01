@@ -19,6 +19,7 @@ import (
 
 	"github.com/stretchr/testify/suite"
 
+	"github.com/goharbor/harbor/src/lib/errors"
 	"github.com/goharbor/harbor/src/pkg/reg/dao"
 	"github.com/goharbor/harbor/src/pkg/reg/model"
 	"github.com/goharbor/harbor/src/testing/mock"
@@ -69,6 +70,15 @@ func (m *managerTestSuite) TestGet() {
 	m.dao.AssertExpectations(m.T())
 }
 
+func (m *managerTestSuite) TestSigningKeysRoundTrip() {
+	d, err := toDaoModel(&model.Registry{SigningKeys: "keys"})
+	m.Require().Nil(err)
+	m.Equal("keys", d.SigningKeys)
+	r, err := fromDaoModel(d)
+	m.Require().Nil(err)
+	m.Equal("keys", r.SigningKeys)
+}
+
 func (m *managerTestSuite) TestCreate() {
 	mock.OnAnything(m.dao, "Create").Return(int64(1), nil)
 	_, err := m.mgr.Create(nil, &model.Registry{})
@@ -88,6 +98,11 @@ func (m *managerTestSuite) TestUpdate() {
 	err := m.mgr.Update(nil, &model.Registry{})
 	m.Require().Nil(err)
 	m.dao.AssertExpectations(m.T())
+}
+
+func (m *managerTestSuite) TestCreateAdapterUnknownType() {
+	_, err := m.mgr.CreateAdapter(nil, &model.Registry{Type: "unknown"})
+	m.True(errors.IsErr(err, errors.BadRequestCode))
 }
 
 func TestManager(t *testing.T) {

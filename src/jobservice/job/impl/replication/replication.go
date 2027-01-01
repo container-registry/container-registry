@@ -43,6 +43,8 @@ import (
 	_ "github.com/goharbor/harbor/src/pkg/reg/adapter/harbor"
 	// import harborSatellite adapter
 	_ "github.com/goharbor/harbor/src/pkg/reg/adapter/harborsatellite"
+	// import huggingface adapter
+	_ "github.com/goharbor/harbor/src/pkg/reg/adapter/huggingface"
 	// import huawei adapter
 	_ "github.com/goharbor/harbor/src/pkg/reg/adapter/huawei"
 	// import jfrog adapter
@@ -60,6 +62,11 @@ import (
 
 // Replication implements the job interface
 type Replication struct{}
+
+// EventReplication implements the job interface for event-based replication
+type EventReplication struct {
+	Replication
+}
 
 // MaxFails returns that how many times this job can fail
 func (r *Replication) MaxFails() uint {

@@ -109,6 +109,7 @@ func (c *controllerTestSuite) SetupTest() {
 
 func (c *controllerTestSuite) setupRepoMgr() {
 	c.repoMgr = &repotesting.Manager{}
+	c.repoMgr.On("HoldForPush", mock.Anything, mock.Anything).Return(nil).Maybe()
 	c.ctl.repoMgr = c.repoMgr
 }
 
@@ -163,6 +164,7 @@ func (c *controllerTestSuite) setupProCtl() {
 }
 
 func (c *controllerTestSuite) TestAssembleArtifact() {
+	c.setupArtMgr()
 	c.setupTagCtl()
 	c.setupLabelMgr()
 	c.setupAccMgr()
@@ -217,7 +219,226 @@ func (c *controllerTestSuite) TestAssembleArtifact() {
 	c.Contains(artifact.Tags, tg)
 	c.Contains(artifact.Labels, lb)
 	c.Contains(artifact.Accessories, acc)
+	c.Empty(artifact.InheritedAccessories)
+	// the inherited accessories are opt-in, so no parent lookup may happen for this option
+	c.artMgr.AssertNotCalled(c.T(), "ListReferences", mock.Anything, mock.Anything)
 	// TODO check other fields of option
+}
+
+// cosignAcc builds a cosign signature accessory whose subject is subDigest
+func accOfType(id, artID int64, subDigest, accType string) accessorymodel.Accessory {
+	return &basemodel.Default{
+		Data: accessorymodel.AccessoryData{
+			ID:                id,
+			ArtifactID:        artID,
+			SubArtifactDigest: subDigest,
+			Type:              accType,
+		},
+	}
+}
+
+func cosignAcc(id, artID int64, subDigest string) accessorymodel.Accessory {
+	return accOfType(id, artID, subDigest, accessorymodel.TypeCosignSignature)
+}
+
+func notationAcc(id, artID int64, subDigest string) accessorymodel.Accessory {
+	return accOfType(id, artID, subDigest, accessorymodel.TypeNotationSignature)
+}
+
+// subjectArtifactID matches an accessory query listing the accessories of the given artifact
+func subjectArtifactID(id int64) any {
+	return mock.MatchedBy(func(query *q.Query) bool {
+		return query != nil && query.Keywords["SubjectArtifactID"] == id
+	})
+}
+
+func (c *controllerTestSuite) TestPopulateInheritedAccessoriesNoParent() {
+	c.setupArtMgr()
+	c.setupAccMgr()
+
+	c.artMgr.On("ListReferences", mock.Anything, mock.Anything).Return([]*artifact.Reference{}, nil)
+
+	art := &Artifact{Artifact: artifact.Artifact{ID: 1}}
+	c.ctl.populateInheritedAccessories(nil, art)
+
+	c.Empty(art.InheritedAccessories)
+	// an artifact that no index references must cost nothing beyond the reference lookup
+	c.accMgr.AssertNotCalled(c.T(), "List", mock.Anything, mock.Anything)
+}
+
+func (c *controllerTestSuite) TestPopulateInheritedAccessoriesFromParent() {
+	c.setupArtMgr()
+	c.setupAccMgr()
+
+	c.artMgr.On("ListReferences", mock.Anything, mock.Anything).Return([]*artifact.Reference{
+		{ParentID: 10, ChildID: 1},
+	}, nil)
+	parentSig := cosignAcc(1, 100, "sha256:parent")
+	c.accMgr.On("List", mock.Anything, subjectArtifactID(int64(10))).
+		Return([]accessorymodel.Accessory{parentSig}, nil)
+
+	// Accessories is set but empty: the artifact carries no signature of its own
+	art := &Artifact{Artifact: artifact.Artifact{ID: 1}, Accessories: []accessorymodel.Accessory{}}
+	c.ctl.populateInheritedAccessories(nil, art)
+
+	c.Require().Len(art.InheritedAccessories, 1)
+	c.Equal(parentSig, art.InheritedAccessories[0])
+	// the inherited entry keeps the parent as its subject, so it stays distinguishable
+	c.Equal("sha256:parent", art.InheritedAccessories[0].GetData().SubArtifactDigest)
+	// and it is never merged into the artifact's own accessories
+	c.Empty(art.Accessories)
+}
+
+func (c *controllerTestSuite) TestPopulateInheritedAccessoriesOwnSignature() {
+	c.setupArtMgr()
+	c.setupAccMgr()
+
+	c.artMgr.On("ListReferences", mock.Anything, mock.Anything).Return([]*artifact.Reference{
+		{ParentID: 10, ChildID: 1},
+	}, nil)
+
+	// the artifact is signed in its own right, so there is nothing to inherit
+	art := &Artifact{
+		Artifact:    artifact.Artifact{ID: 1},
+		Accessories: []accessorymodel.Accessory{cosignAcc(1, 100, "sha256:child")},
+	}
+	c.ctl.populateInheritedAccessories(nil, art)
+
+	c.Empty(art.InheritedAccessories)
+	c.accMgr.AssertNotCalled(c.T(), "List", mock.Anything, subjectArtifactID(int64(10)))
+}
+
+func (c *controllerTestSuite) TestPopulateInheritedAccessoriesNotationFromParent() {
+	c.setupArtMgr()
+	c.setupAccMgr()
+
+	c.artMgr.On("ListReferences", mock.Anything, mock.Anything).Return([]*artifact.Reference{
+		{ParentID: 10, ChildID: 1},
+	}, nil)
+	parentSig := notationAcc(1, 100, "sha256:parent")
+	c.accMgr.On("List", mock.Anything, subjectArtifactID(int64(10))).
+		Return([]accessorymodel.Accessory{parentSig}, nil)
+
+	// notation signs a single digest just as cosign does, so an index signed with it leaves
+	// its children unsigned in exactly the same way
+	art := &Artifact{Artifact: artifact.Artifact{ID: 1}, Accessories: []accessorymodel.Accessory{}}
+	c.ctl.populateInheritedAccessories(nil, art)
+
+	c.Require().Len(art.InheritedAccessories, 1)
+	c.Equal(parentSig, art.InheritedAccessories[0])
+}
+
+func (c *controllerTestSuite) TestPopulateInheritedAccessoriesOwnNotationSignature() {
+	c.setupArtMgr()
+	c.setupAccMgr()
+
+	c.artMgr.On("ListReferences", mock.Anything, mock.Anything).Return([]*artifact.Reference{
+		{ParentID: 10, ChildID: 1},
+	}, nil)
+
+	// a signature of either kind makes the artifact signed in its own right: inheriting the
+	// parent's cosign signature on top of it would attach an inherited entry to an artifact
+	// that is directly signed
+	art := &Artifact{
+		Artifact:    artifact.Artifact{ID: 1},
+		Accessories: []accessorymodel.Accessory{notationAcc(1, 100, "sha256:child")},
+	}
+	c.ctl.populateInheritedAccessories(nil, art)
+
+	c.Empty(art.InheritedAccessories)
+	c.accMgr.AssertNotCalled(c.T(), "List", mock.Anything, subjectArtifactID(int64(10)))
+}
+
+func (c *controllerTestSuite) TestPopulateInheritedAccessoriesNonSignatureParent() {
+	c.setupArtMgr()
+	c.setupAccMgr()
+
+	c.artMgr.On("ListReferences", mock.Anything, mock.Anything).Return([]*artifact.Reference{
+		{ParentID: 10, ChildID: 1},
+	}, nil)
+	// an SBOM on the index describes the index alone and says nothing about its children,
+	// so only signatures are inherited
+	c.accMgr.On("List", mock.Anything, subjectArtifactID(int64(10))).
+		Return([]accessorymodel.Accessory{
+			accOfType(1, 100, "sha256:parent", accessorymodel.TypeHarborSBOM),
+		}, nil)
+
+	art := &Artifact{Artifact: artifact.Artifact{ID: 1}, Accessories: []accessorymodel.Accessory{}}
+	c.ctl.populateInheritedAccessories(nil, art)
+
+	c.Empty(art.InheritedAccessories)
+}
+
+func (c *controllerTestSuite) TestPopulateInheritedAccessoriesMultipleParents() {
+	c.setupArtMgr()
+	c.setupAccMgr()
+
+	c.artMgr.On("ListReferences", mock.Anything, mock.Anything).Return([]*artifact.Reference{
+		{ParentID: 10, ChildID: 1},
+		{ParentID: 20, ChildID: 1},
+	}, nil)
+	c.accMgr.On("List", mock.Anything, subjectArtifactID(int64(10))).
+		Return([]accessorymodel.Accessory{cosignAcc(1, 100, "sha256:parent1")}, nil)
+	c.accMgr.On("List", mock.Anything, subjectArtifactID(int64(20))).
+		Return([]accessorymodel.Accessory{cosignAcc(2, 200, "sha256:parent2")}, nil)
+
+	art := &Artifact{Artifact: artifact.Artifact{ID: 1}, Accessories: []accessorymodel.Accessory{}}
+	c.ctl.populateInheritedAccessories(nil, art)
+
+	// a child can sit in more than one index, and every signing index counts
+	c.Require().Len(art.InheritedAccessories, 2)
+	c.Equal("sha256:parent1", art.InheritedAccessories[0].GetData().SubArtifactDigest)
+	c.Equal("sha256:parent2", art.InheritedAccessories[1].GetData().SubArtifactDigest)
+}
+
+func (c *controllerTestSuite) TestPopulateInheritedAccessoriesUnsignedParent() {
+	c.setupArtMgr()
+	c.setupAccMgr()
+
+	c.artMgr.On("ListReferences", mock.Anything, mock.Anything).Return([]*artifact.Reference{
+		{ParentID: 10, ChildID: 1},
+	}, nil)
+	c.accMgr.On("List", mock.Anything, subjectArtifactID(int64(10))).
+		Return([]accessorymodel.Accessory{}, nil)
+
+	art := &Artifact{Artifact: artifact.Artifact{ID: 1}, Accessories: []accessorymodel.Accessory{}}
+	c.ctl.populateInheritedAccessories(nil, art)
+
+	c.Empty(art.InheritedAccessories)
+}
+
+func (c *controllerTestSuite) TestPopulateInheritedAccessoriesWithoutOwnAccessories() {
+	c.setupArtMgr()
+	c.setupAccMgr()
+
+	c.artMgr.On("ListReferences", mock.Anything, mock.Anything).Return([]*artifact.Reference{
+		{ParentID: 10, ChildID: 1},
+	}, nil)
+	// Accessories is nil because the caller did not ask for them, so the artifact's own
+	// accessories have to be resolved before deciding whether anything is inherited
+	c.accMgr.On("List", mock.Anything, subjectArtifactID(int64(1))).
+		Return([]accessorymodel.Accessory{}, nil)
+	c.accMgr.On("List", mock.Anything, subjectArtifactID(int64(10))).
+		Return([]accessorymodel.Accessory{cosignAcc(1, 100, "sha256:parent")}, nil)
+
+	art := &Artifact{Artifact: artifact.Artifact{ID: 1}}
+	c.ctl.populateInheritedAccessories(nil, art)
+
+	c.Require().Len(art.InheritedAccessories, 1)
+	c.accMgr.AssertCalled(c.T(), "List", mock.Anything, subjectArtifactID(int64(1)))
+}
+
+func (c *controllerTestSuite) TestPopulateInheritedAccessoriesListReferencesError() {
+	c.setupArtMgr()
+
+	c.artMgr.On("ListReferences", mock.Anything, mock.Anything).
+		Return(nil, errors.New("failed to list references"))
+
+	art := &Artifact{Artifact: artifact.Artifact{ID: 1}}
+	c.ctl.populateInheritedAccessories(nil, art)
+
+	// a failed lookup degrades to "nothing inherited" rather than failing the request
+	c.Empty(art.InheritedAccessories)
 }
 
 func (c *controllerTestSuite) TestPopulateIcon() {
@@ -826,6 +1047,95 @@ func (c *controllerTestSuite) TestCopy() {
 	c.accMgr.On("Ensure", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
 	_, err := c.ctl.Copy(orm.NewContext(nil, &ormtesting.FakeOrmer{}), "library/hello-world", "latest", "library/hello-world2")
 	c.Require().Nil(err)
+}
+
+func (c *controllerTestSuite) TestCopyIndexWithExistingChild() {
+	const srcRepo, dstRepo = "library/app", "prod/app"
+	const indexDigest = "sha256:0000000000000000000000000000000000000000000000000000000000000001"
+	const childDigest = "sha256:0000000000000000000000000000000000000000000000000000000000000002"
+	const signature = "sha256:0000000000000000000000000000000000000000000000000000000000000003"
+	const oldAttestation = "sha256:0000000000000000000000000000000000000000000000000000000000000004"
+	const attestation = "sha256:0000000000000000000000000000000000000000000000000000000000000005"
+	ids := map[string]int64{indexDigest: 1, childDigest: 2, signature: 3, oldAttestation: 4, attestation: 5}
+
+	cases := []struct {
+		name    string
+		accType string
+		// attestations of the source child, the last one is missing in the target
+		attestations []string
+	}{
+		{"child exists without attestation", accessorymodel.TypeInTotoAttestation, []string{attestation}},
+		{"child exists without attestation, subject form", accessorymodel.TypeSubject, []string{attestation}},
+		{"rebuild with new provenance", accessorymodel.TypeInTotoAttestation, []string{oldAttestation, attestation}},
+		{"rebuild with new provenance, subject form", accessorymodel.TypeSubject, []string{oldAttestation, attestation}},
+	}
+	for _, tc := range cases {
+		c.Run(tc.name, func() {
+			c.SetupTest()
+			c.setupArtMgr()
+			c.setupProCtl()
+			c.setupRepoMgr()
+			c.setupTagCtl()
+			c.setupAccMgr()
+			c.setupRegCli()
+
+			target := map[string]bool{childDigest: true, oldAttestation: len(tc.attestations) > 1}
+			c.artMgr.On("GetByDigest", mock.Anything, mock.Anything, mock.Anything).Return(
+				func(_ context.Context, repository, dgst string) (*artifact.Artifact, error) {
+					art := &artifact.Artifact{ID: ids[dgst], Digest: dgst, RepositoryName: repository}
+					if repository == dstRepo {
+						if !target[dgst] {
+							return nil, errors.NotFoundError(nil)
+						}
+						art.ID += 100
+					}
+					if dgst == indexDigest {
+						art.References = []*artifact.Reference{{ChildID: ids[childDigest], ChildDigest: childDigest}}
+					}
+					return art, nil
+				})
+			c.artMgr.On("Create", mock.Anything, mock.Anything).Return(
+				func(_ context.Context, art *artifact.Artifact) (int64, error) {
+					target[art.Digest] = true
+					return ids[art.Digest] + 100, nil
+				})
+			// like the index abstractor, refuse an index whose attestation is missing
+			c.ctl.abstractor = stubAbstractor{fn: func(_ context.Context, art *artifact.Artifact) error {
+				if art.Digest == indexDigest && !target[attestation] {
+					return errors.NotFoundError(nil)
+				}
+				return nil
+			}}
+			c.accMgr.On("List", mock.Anything, mock.Anything).Return(
+				func(_ context.Context, query *q.Query) ([]accessorymodel.Accessory, error) {
+					if query.Keywords["SubjectArtifactID"] != ids[childDigest] {
+						return nil, nil
+					}
+					accs := []accessorymodel.Accessory{&basemodel.Default{Data: accessorymodel.AccessoryData{
+						ArtifactID: ids[signature], Digest: signature, Type: accessorymodel.TypeCosignSignature}}}
+					for _, dgst := range tc.attestations {
+						accs = append(accs, &basemodel.Default{Data: accessorymodel.AccessoryData{
+							ArtifactID: ids[dgst], Digest: dgst, Size: 10, Type: tc.accType}})
+					}
+					return accs, nil
+				})
+			c.accMgr.On("Ensure", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
+			c.proCtl.On("GetByName", mock.Anything, mock.Anything).Return(&projectModel.Project{ProjectID: 1, Name: "prod"}, nil)
+			c.repoMgr.On("GetByName", mock.Anything, mock.Anything).Return(&repomodel.RepoRecord{RepositoryID: 1, Name: dstRepo}, nil)
+			c.repoMgr.On("Touch", mock.Anything, mock.Anything).Return(nil)
+			c.tagCtl.On("List").Return([]*tag.Tag{{Tag: model_tag.Tag{ID: 1, Name: "v1"}}}, nil)
+			c.tagCtl.On("Ensure").Return(int64(1), nil)
+			c.regCli.On("Copy", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
+
+			_, err := c.ctl.Copy(orm.NewContext(nil, &ormtesting.FakeOrmer{}), srcRepo, indexDigest, dstRepo)
+			c.Require().NoError(err)
+			c.accMgr.AssertCalled(c.T(), "Ensure", mock.Anything, childDigest, dstRepo, ids[childDigest]+100, ids[attestation]+100, int64(10), attestation, tc.accType)
+			c.False(target[signature])
+			c.regCli.AssertNotCalled(c.T(), "Copy", srcRepo, signature, dstRepo, signature, false)
+			// only the index gets its tag
+			c.tagCtl.AssertNumberOfCalls(c.T(), "Ensure", 1)
+		})
+	}
 }
 
 func (c *controllerTestSuite) TestUpdatePullTime() {

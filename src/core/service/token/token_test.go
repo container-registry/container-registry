@@ -24,8 +24,6 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-	"path"
-	"runtime"
 	"slices"
 	"testing"
 
@@ -35,6 +33,7 @@ import (
 
 	"github.com/goharbor/harbor/src/common/rbac"
 	"github.com/goharbor/harbor/src/common/rbac/project"
+	"github.com/goharbor/harbor/src/common/rbac/system"
 	"github.com/goharbor/harbor/src/common/security"
 	"github.com/goharbor/harbor/src/common/utils/test"
 	"github.com/goharbor/harbor/src/lib/config"
@@ -105,11 +104,7 @@ func TestGetResourceActions(t *testing.T) {
 }
 
 func getKeyAndCertPath() (string, string) {
-	_, f, _, ok := runtime.Caller(0)
-	if !ok {
-		panic("Failed to get current directory")
-	}
-	return path.Join(path.Dir(f), "test/private_key.pem"), path.Join(path.Dir(f), "test/root.crt")
+	return "test/private_key.pem", "test/root.crt"
 }
 
 func getPublicKey(crtPath string) (*rsa.PublicKey, error) {
@@ -289,6 +284,24 @@ func TestFilterAccess(t *testing.T) {
 	}), a3, nil, registryFilterMap)
 	assert.Nil(t, err, "Unexpected error: %v", err)
 	assert.Equal(t, ra2, *a3[0], "Mismatch after registry filter Map")
+
+	a4 := GetResourceActions(s)
+	err = filterAccess(ctx(&fakeSecurityContext{
+		rcActions: map[rbac.Resource][]rbac.Action{
+			system.NewNamespace().Resource(rbac.ResourceCatalog): {rbac.ActionRead},
+		},
+	}), a4, nil, registryFilterMap)
+	assert.Nil(t, err, "Unexpected error: %v", err)
+	assert.Equal(t, ra1, *a4[0], "catalog:read holder should get registry:catalog:*")
+
+	a5 := GetResourceActions(s)
+	err = filterAccess(ctx(&fakeSecurityContext{
+		rcActions: map[rbac.Resource][]rbac.Action{
+			system.NewNamespace().Resource(rbac.ResourceUser): {rbac.ActionRead},
+		},
+	}), a5, nil, registryFilterMap)
+	assert.Nil(t, err, "Unexpected error: %v", err)
+	assert.Equal(t, ra2, *a5[0], "only catalog:read grants registry:catalog:*")
 }
 
 func TestParseScopes(t *testing.T) {

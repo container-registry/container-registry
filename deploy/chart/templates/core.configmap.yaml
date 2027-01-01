@@ -1,3 +1,7 @@
+{{- $coreConfigEnv := "" }}
+{{- if .Values.core.config }}
+{{- $coreConfigEnv = include "harbor.toEnvVars" (dict "values" .Values.core.config "prefix" "" "isSecret" false) }}
+{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -30,15 +34,16 @@ data:
   TRIVY_ADAPTER_URL: {{ include "harbor.trivy.url" . | quote }}
   REGISTRY_STORAGE_PROVIDER_NAME: {{ include "harbor.registry.storageType" . | quote }}
   CONFIG_PATH: "/etc/core/app.conf"
-  REGISTRY_CONTROLLER_URL: {{ include "harbor.registryctl.url" . }}
+  REGISTRY_CONTROLLER_URL: {{ include "harbor.registryController.url" . | quote }}
   REGISTRY_CREDENTIAL_USERNAME: "{{ .Values.registry.credentials.username }}"
   {{- if has "core" .Values.proxy.components }}
   HTTP_PROXY: "{{ .Values.proxy.httpProxy }}"
   HTTPS_PROXY: "{{ .Values.proxy.httpsProxy }}"
   NO_PROXY: {{ include "harbor.noProxy" . }}
   {{- end }}
-  PERMITTED_REGISTRY_TYPES_FOR_PROXY_CACHE: "docker-hub,harbor,azure-acr,ali-acr,aws-ecr,google-gcr,docker-registry,github-ghcr,jfrog-artifactory"
-  REPLICATION_ADAPTER_WHITELIST: "ali-acr,aws-ecr,azure-acr,docker-hub,docker-registry,github-ghcr,google-gcr,harbor,huawei-SWR,jfrog-artifactory,tencent-tcr,volcengine-cr,sftp,harbor-satellite"
+  {{- include "harbor.webhookEgressEnv" . | nindent 2 }}
+  PERMITTED_REGISTRY_TYPES_FOR_PROXY_CACHE: "docker-hub,harbor,azure-acr,ali-acr,aws-ecr,google-gcr,docker-registry,github-ghcr,jfrog-artifactory,huggingface,npm,npmjs,pypi,pypi-registry,maven,maven-central,cargo,crates-io,go,go-registry,go-sumdb,homebrew,homebrew-registry,debian,deb"
+  REPLICATION_ADAPTER_WHITELIST: "ali-acr,aws-ecr,azure-acr,docker-hub,docker-registry,github-ghcr,google-gcr,harbor,huawei-SWR,huggingface,jfrog-artifactory,tencent-tcr,volcengine-cr,sftp,harbor-satellite,npm,npmjs,pypi,pypi-registry,maven,maven-central,cargo,crates-io,go,go-registry,go-sumdb,homebrew,homebrew-registry,debian,deb"
   {{- if .Values.metrics.enabled}}
   METRIC_ENABLE: "true"
   METRIC_PATH: {{ include "harbor.metrics.path" . | quote }}
@@ -74,6 +79,18 @@ data:
   {{- if .Values.core.configureUserSettings }}
   CONFIG_OVERWRITE_JSON: {{ .Values.core.configureUserSettings | quote }}
   {{- end }}
+  {{- if not (kindIs "invalid" .Values.core.defaultProjectName) }}
+  {{- $inExtraEnv := false }}
+  {{- range .Values.core.extraEnv }}{{ if eq .name "DEFAULT_PROJECT_NAME" }}{{ $inExtraEnv = true }}{{ end }}{{ end }}
+  {{- $coreSecretEnv := "" }}
+  {{- if .Values.core.secret }}
+  {{- $coreSecretEnv = include "harbor.toEnvVars" (dict "values" .Values.core.secret "prefix" "" "isSecret" false) }}
+  {{- end }}
+  {{- if or $inExtraEnv (regexMatch "(?m)^DEFAULT_PROJECT_NAME:" (print $coreConfigEnv "\n" $coreSecretEnv)) }}
+  {{- fail "set core.defaultProjectName or DEFAULT_PROJECT_NAME in core.config/core.secret/core.extraEnv, not both" }}
+  {{- end }}
+  DEFAULT_PROJECT_NAME: {{ .Values.core.defaultProjectName | quote }}
+  {{- end }}
   {{- if .Values.core.quotaUpdateProvider }}
   QUOTA_UPDATE_PROVIDER: {{ .Values.core.quotaUpdateProvider | quote }}
   {{- end }}
@@ -86,6 +103,6 @@ data:
   {{- end }}
 
   # Config via toEnvVars
-  {{- if .Values.core.config }}
-  {{- include "harbor.toEnvVars" (dict "values" .Values.core.config "prefix" "" "isSecret" false) | nindent 2 }}
+  {{- if $coreConfigEnv }}
+  {{- $coreConfigEnv | nindent 2 }}
   {{- end }}

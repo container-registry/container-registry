@@ -15,6 +15,11 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { RouterTestingModule } from '@angular/router/testing';
 import { BrowserAnimationsModule } from '@angular/platform-browser/animations';
 import { SessionService } from '../../shared/services/session.service';
+import {
+    Bookmark,
+    BookmarkService,
+    BOOKMARKS_FEATURE_KEY,
+} from '../../shared/services/bookmark.service';
 import { CUSTOM_ELEMENTS_SCHEMA, NO_ERRORS_SCHEMA } from '@angular/core';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { SearchTriggerService } from '../../shared/components/global-search/search-trigger.service';
@@ -34,7 +39,9 @@ import { AccountSettingsModalComponent } from '../account-settings/account-setti
 import { PreferenceSettingsComponent } from '../preference-settings/preference-settings.component';
 import { InlineAlertComponent } from '../../shared/components/inline-alert/inline-alert.component';
 import { ScannerService } from '../../../../ng-swagger-gen/services/scanner.service';
+import { PasswordChangeRequiredService } from '../../services/password-change-required.service';
 import { UserService } from '../../../../ng-swagger-gen/services/user.service';
+import { FEEDBACK_FORM_URL } from './feedback.config';
 
 // Mocks
 const fakeSessionService = {
@@ -97,6 +104,12 @@ const fakedUserService = {
     },
 };
 
+// Feature gates the fake does not define stay off.
+const appConfigService = {
+    featureEnabled: (key: string) => false,
+    ...fakeAppConfigService,
+};
+
 describe('HarborShellComponent', () => {
     let component: HarborShellComponent;
     let fixture: ComponentFixture<HarborShellComponent>;
@@ -125,7 +138,7 @@ describe('HarborShellComponent', () => {
                     provide: SearchTriggerService,
                     useValue: fakeSearchTriggerService,
                 },
-                { provide: AppConfigService, useValue: fakeAppConfigService },
+                { provide: AppConfigService, useValue: appConfigService },
                 {
                     provide: MessageHandlerService,
                     useValue: mockMessageHandlerService,
@@ -163,6 +176,31 @@ describe('HarborShellComponent', () => {
 
     it('should create', () => {
         expect(component).toBeTruthy();
+    });
+
+    it('links to the feedback form in a new tab', () => {
+        const link: HTMLAnchorElement = fixture.nativeElement.querySelector(
+            `a[href="${FEEDBACK_FORM_URL}"]`
+        );
+        expect(link.target).toBe('_blank');
+        expect(link.rel).toBe('noopener noreferrer');
+        expect(link.title).toBe('SIDE_NAV.FEEDBACK');
+        expect(link.getAttribute('aria-label')).toBe('SIDE_NAV.FEEDBACK');
+        expect(link.querySelector('clr-icon').getAttribute('shape')).toBe(
+            'chat-bubble'
+        );
+    });
+
+    it('should not open the forced dialog after the session ended', async () => {
+        const service = TestBed.inject(PasswordChangeRequiredService);
+        const openForced = spyOn(component.pwdSetting, 'openForced');
+        service.required$.next(true);
+        service.reset();
+        await new Promise(resolve => setTimeout(resolve));
+        expect(openForced).not.toHaveBeenCalled();
+        service.required$.next(true);
+        await new Promise(resolve => setTimeout(resolve));
+        expect(openForced).toHaveBeenCalledTimes(1);
     });
 
     it('should open users profile', async () => {
@@ -203,5 +241,81 @@ describe('HarborShellComponent', () => {
         const aboutVersionEl =
             fixture.nativeElement.querySelector('.about-version');
         expect(aboutVersionEl).toBeTruthy();
+    });
+
+    // The fake is shared by every test, so the bookmarks gate is stubbed per test.
+    async function withBookmarksFeature(
+        on: boolean,
+        check: () => Promise<void>
+    ): Promise<void> {
+        const appConfig = TestBed.inject(AppConfigService);
+        const featureEnabled = appConfig.featureEnabled;
+        appConfig.featureEnabled = (key: string) =>
+            key === BOOKMARKS_FEATURE_KEY
+                ? on
+                : !!featureEnabled?.call(appConfig, key);
+        try {
+            await check();
+        } finally {
+            appConfig.featureEnabled = featureEnabled;
+        }
+    }
+
+    it('shows the bookmarks group only when bookmarks exist', async () => {
+        await withBookmarksFeature(true, async () => {
+            const bookmarkService = TestBed.inject(BookmarkService);
+            fixture.detectChanges();
+            expect(
+                fixture.nativeElement.querySelector('.sidebar-bookmarks')
+            ).toBeNull();
+            spyOn(bookmarkService, 'load').and.returnValue(true);
+            spyOnProperty(bookmarkService, 'bookmarks', 'get').and.returnValue([
+                {} as Bookmark,
+            ]);
+            fixture.detectChanges();
+            await fixture.whenStable();
+            expect(
+                fixture.nativeElement.querySelector('.sidebar-bookmarks')
+            ).toBeTruthy();
+        });
+    });
+
+    it('hides the bookmarks group while the bookmarks feature is off', async () => {
+        await withBookmarksFeature(false, async () => {
+            const bookmarkService = TestBed.inject(BookmarkService);
+            spyOn(bookmarkService, 'load').and.returnValue(true);
+            spyOnProperty(bookmarkService, 'bookmarks', 'get').and.returnValue([
+                {} as Bookmark,
+            ]);
+            fixture.detectChanges();
+            await fixture.whenStable();
+            expect(
+                fixture.nativeElement.querySelector('.sidebar-bookmarks')
+            ).toBeNull();
+        });
+    });
+
+    it('should show model sync only when the feature is enabled', () => {
+        const appConfigService = TestBed.inject(AppConfigService);
+        const featureEnabled = spyOn(appConfigService, 'featureEnabled');
+        featureEnabled.and.returnValue(false);
+        expect(component.modelSyncEnabled).toBeFalse();
+
+        featureEnabled.and.callFake(key => key === 'enable_model_sync');
+        expect(component.modelSyncEnabled).toBeTrue();
+    });
+
+    it('opens the what is new panel from the keyboard', () => {
+        fixture.detectChanges();
+        const native: HTMLElement = fixture.nativeElement;
+        const open = jasmine.createSpy('open');
+        (native.querySelector('whats-new') as any).open = open;
+        const entry: HTMLElement = native
+            .querySelector('clr-icon[shape="compass"]')
+            .closest('a');
+        expect(entry.getAttribute('tabindex')).toBe('0');
+        entry.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+        entry.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }));
+        expect(open).toHaveBeenCalledTimes(2);
     });
 });

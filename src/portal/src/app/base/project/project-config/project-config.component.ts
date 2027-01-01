@@ -13,8 +13,13 @@
 // limitations under the License.
 import { Component, OnInit } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
-import { SessionService } from '../../../shared/services/session.service';
+import { CommonRoutes } from 'src/app/shared/entities/shared.const';
 import { SessionUser } from '../../../shared/entities/session-user';
+import { SessionService } from '../../../shared/services/session.service';
+import {
+    UserPermissionService,
+    USERSTATICPERMISSION,
+} from '../../../shared/services';
 import { Project } from '../project';
 
 @Component({
@@ -31,7 +36,8 @@ export class ProjectConfigComponent implements OnInit {
     constructor(
         private route: ActivatedRoute,
         private router: Router,
-        private session: SessionService
+        private session: SessionService,
+        private userPermissionService: UserPermissionService
     ) {}
 
     ngOnInit() {
@@ -46,5 +52,17 @@ export class ProjectConfigComponent implements OnInit {
                 this.isProxyCacheProject = true;
             }
         }
+        // The page is for whoever may read the configuration, whatever role grants it.
+        this.userPermissionService
+            .getPermission(
+                this.projectId,
+                USERSTATICPERMISSION.CONFIGURATION.KEY,
+                USERSTATICPERMISSION.CONFIGURATION.VALUE.READ
+            )
+            .subscribe(canRead => {
+                if (!canRead) {
+                    this.router.navigate([CommonRoutes.HARBOR_DEFAULT]);
+                }
+            });
     }
 }

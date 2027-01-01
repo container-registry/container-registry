@@ -16,6 +16,7 @@ package commonevent
 
 import (
 	"context"
+	"net/url"
 	"regexp"
 	"sync"
 
@@ -29,6 +30,12 @@ type Resolver interface {
 	PreCheck(ctx context.Context, url string, method string) (bool, string)
 }
 
+// Snapshotter is implemented by resolvers that need state from before the
+// request is handled, such as the values an update overwrites.
+type Snapshotter interface {
+	Snapshot(ctx context.Context, payload string) any
+}
+
 var urlResolvers = map[string]Resolver{}
 
 var mu = &sync.Mutex{}
@@ -40,9 +47,23 @@ func RegisterResolver(urlPattern string, resolver Resolver) {
 	mu.Unlock()
 }
 
-// Resolvers get map of resolvers
+// UnregisterResolver removes the resolver registered for a URL pattern
+func UnregisterResolver(urlPattern string) {
+	mu.Lock()
+	delete(urlResolvers, urlPattern)
+	mu.Unlock()
+}
+
+// Resolvers returns a snapshot of the registered resolvers, safe to range over
+// while resolvers are registered or unregistered concurrently
 func Resolvers() map[string]Resolver {
-	return urlResolvers
+	mu.Lock()
+	defer mu.Unlock()
+	snapshot := make(map[string]Resolver, len(urlResolvers))
+	for urlPattern, resolver := range urlResolvers {
+		snapshot[urlPattern] = resolver
+	}
+	return snapshot
 }
 
 // Metadata the raw data of event
@@ -72,35 +93,71 @@ type Metadata struct {
 	ResourceName string
 	// Payload request payload
 	Payload string
+	// Before is what the resolver's Snapshot captured before the request ran
+	Before any
 }
 
 // Resolve parse the audit information from CommonEventMetadata
 func (c *Metadata) Resolve(event *event.Event) error {
-	for url, r := range Resolvers() {
-		p := regexp.MustCompile(url)
-		if p.MatchString(c.RequestURL) {
-			if err := r.Resolve(c, event); err != nil {
-				return err
-			}
-			// stamp the request's client IP/User-Agent onto the resolved event
-			// here rather than in every resolver, so it's captured uniformly
-			if common, ok := event.Data.(*eventmodel.CommonEvent); ok {
-				common.SourceIP = c.IPAddress
-				common.UserAgent = c.UserAgent
-			}
-			return nil
-		}
+	resolver, metadata, ok := c.resolver()
+	if !ok {
+		return nil
+	}
+	if err := resolver.Resolve(metadata, event); err != nil {
+		return err
+	}
+	// stamp the request's client IP/User-Agent onto the resolved event
+	// here rather than in every resolver, so it's captured uniformly
+	if common, ok := event.Data.(*eventmodel.CommonEvent); ok {
+		common.SourceIP = c.IPAddress
+		common.UserAgent = c.UserAgent
 	}
 	return nil
 }
 
 // PreCheck check if current event is matched and return the prefetched resource name when it is delete operation
 func (c *Metadata) PreCheckMetadata() (bool, string) {
-	for urlPattern, r := range Resolvers() {
-		p := regexp.MustCompile(urlPattern)
-		if p.MatchString(c.RequestURL) {
-			return r.PreCheck(c.Ctx, c.RequestURL, c.RequestMethod)
-		}
+	resolver, metadata, ok := c.resolver()
+	if ok {
+		return resolver.PreCheck(metadata.Ctx, metadata.RequestURL, metadata.RequestMethod)
 	}
 	return false, ""
+}
+
+// Snapshot lets the matched resolver capture state before the request is handled.
+func (c *Metadata) Snapshot(payload string) {
+	resolver, metadata, ok := c.resolver()
+	if !ok {
+		return
+	}
+	if s, ok := resolver.(Snapshotter); ok {
+		c.Before = s.Snapshot(metadata.Ctx, payload)
+	}
+}
+
+func (c *Metadata) resolver() (Resolver, *Metadata, bool) {
+	metadata := *c
+	if requestURL, err := url.Parse(c.RequestURL); err == nil {
+		metadata.RequestURL = requestURL.Path
+	}
+
+	for urlPattern, resolver := range Resolvers() {
+		match := patternRegexp(urlPattern).FindStringIndex(metadata.RequestURL)
+		if match != nil && match[0] == 0 && match[1] == len(metadata.RequestURL) {
+			return resolver, &metadata, true
+		}
+	}
+	return nil, &metadata, false
+}
+
+// compiledPatterns caches resolver URL patterns; the log middleware matches
+// every request against all of them.
+var compiledPatterns sync.Map
+
+func patternRegexp(urlPattern string) *regexp.Regexp {
+	if re, ok := compiledPatterns.Load(urlPattern); ok {
+		return re.(*regexp.Regexp)
+	}
+	re, _ := compiledPatterns.LoadOrStore(urlPattern, regexp.MustCompile(urlPattern))
+	return re.(*regexp.Regexp)
 }

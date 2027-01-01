@@ -14,7 +14,7 @@ data:
   TOKEN_SERVICE_URL: {{ include "harbor.token.service.url" . | quote }}
   REGISTRY_CREDENTIAL_USERNAME: "{{ .Values.registry.credentials.username }}"
   REGISTRY_URL: {{ include "harbor.registry.url" . | quote }}
-  REGISTRY_CONTROLLER_URL: {{ include "harbor.registryctl.url" . | quote }}
+  REGISTRY_CONTROLLER_URL: {{ include "harbor.registryController.url" . | quote }}
 
   # Redis configuration. The _REDIS_URL_* values live as explicit env on
   # the Deployment, NOT here: they embed $(REDIS_PASSWORD) when Redis
@@ -32,6 +32,7 @@ data:
   HTTPS_PROXY: "{{ .Values.proxy.httpsProxy }}"
   NO_PROXY: "{{ template "harbor.noProxy" . }}"
   {{- end }}
+  {{- include "harbor.webhookEgressEnv" . | nindent 2 }}
   {{- if .Values.metrics.enabled}}
   METRIC_NAMESPACE: harbor
   METRIC_SUBSYSTEM: jobservice

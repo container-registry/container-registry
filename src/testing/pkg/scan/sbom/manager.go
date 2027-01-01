@@ -15,6 +15,24 @@ type Manager struct {
 	mock.Mock
 }
 
+// ClearReportData provides a mock function with given fields: ctx, uuid, old
+func (_m *Manager) ClearReportData(ctx context.Context, uuid string, old string) error {
+	ret := _m.Called(ctx, uuid, old)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ClearReportData")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, string) error); ok {
+		r0 = rf(ctx, uuid, old)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
 // Create provides a mock function with given fields: ctx, r
 func (_m *Manager) Create(ctx context.Context, r *model.Report) (string, error) {
 	ret := _m.Called(ctx, r)

@@ -15,12 +15,14 @@
 package artifact
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
 	"github.com/docker/distribution/manifest/manifestlist"
 	v1 "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 
 	"github.com/goharbor/harbor/src/pkg/artifact/dao"
@@ -99,6 +101,65 @@ func (m *modelTestSuite) TestArtifactTo() {
 	assert.Equal(t, art.PullTime, dbArt.PullTime)
 	assert.Equal(t, `{"attr1":"value1"}`, dbArt.ExtraAttrs)
 	assert.Equal(t, `{"anno1":"value1"}`, dbArt.Annotations)
+}
+
+func (m *modelTestSuite) TestStoredTextIsNotHTMLEscaped() {
+	const text = `sh -c "a && b > c < d"`
+	dbArt := (&Artifact{ExtraAttrs: map[string]any{"cmd": text}, Annotations: map[string]string{"<k>": text}}).To()
+	m.Equal(`{"cmd":"sh -c \"a && b > c < d\""}`, dbArt.ExtraAttrs)
+	m.Equal(`{"<k>":"sh -c \"a && b > c < d\""}`, dbArt.Annotations)
+
+	dbRef := (&Reference{
+		Platform:    &v1.Platform{OS: "linux", Architecture: "<a&b>"},
+		URLs:        []string{"https://example.com/?a=1&b=2"},
+		Annotations: map[string]string{"k": "<v>"},
+	}).To()
+	m.Equal(`{"architecture":"<a&b>","os":"linux"}`, dbRef.Platform)
+	m.Equal(`["https://example.com/?a=1&b=2"]`, dbRef.URLs)
+	m.Equal(`{"k":"<v>"}`, dbRef.Annotations)
+}
+
+// TestStoredTextReadsBack: new rows and rows stored with HTML escaping give the same values.
+func (m *modelTestSuite) TestStoredTextReadsBack() {
+	for name, text := range map[string]string{
+		"html":            `<a href="x?b=1&c=2">'</a>`,
+		"escape as text":  `\u003c is not <`,
+		"line separators": "a\u2028b\u2029c\r\n\t",
+		"trailing break":  "a\n",
+		"control, astral": "\x00\x1f\x7f \U0001F433 \ufffd",
+		"invalid UTF-8":   "a\xffb\xc3",
+	} {
+		m.Run(name, func() {
+			t := m.T()
+			art := &Artifact{
+				ExtraAttrs:  map[string]any{text: text, "nested": map[string]any{"list": []any{text, 1.5, true, nil}}},
+				Annotations: map[string]string{text: text},
+			}
+			ref := &Reference{URLs: []string{text}, Annotations: map[string]string{text: text}, Platform: &v1.Platform{OS: text}}
+			escaped := func(v any) string {
+				b, err := json.Marshal(v)
+				require.NoError(t, err)
+				return string(b)
+			}
+			oldArt, newArt := &Artifact{}, &Artifact{}
+			oldArt.From(&dao.Artifact{ExtraAttrs: escaped(art.ExtraAttrs), Annotations: escaped(art.Annotations)})
+			newArt.From(art.To())
+			assert.Equal(t, oldArt, newArt)
+
+			oldRef, newRef := &Reference{}, &Reference{}
+			oldRef.From(&dao.ArtifactReference{URLs: escaped(ref.URLs), Annotations: escaped(ref.Annotations), Platform: escaped(ref.Platform)})
+			newRef.From(ref.To())
+			assert.Equal(t, oldRef, newRef)
+
+			if name == "invalid UTF-8" { // each bad byte is read back as U+FFFD, with or without the escaping
+				assert.Equal(t, map[string]string{"a\ufffdb\ufffd": "a\ufffdb\ufffd"}, newArt.Annotations)
+				return
+			}
+			assert.Equal(t, art.ExtraAttrs, newArt.ExtraAttrs)
+			assert.Equal(t, art.Annotations, newArt.Annotations)
+			assert.Equal(t, ref, newRef)
+		})
+	}
 }
 
 func (m *modelTestSuite) TestIsImageIndex() {

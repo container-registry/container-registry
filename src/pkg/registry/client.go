@@ -16,13 +16,16 @@ package registry
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/docker/distribution"
 	"github.com/docker/distribution/manifest/manifestlist"
@@ -39,6 +42,7 @@ import (
 	"github.com/goharbor/harbor/src/lib/errors"
 	"github.com/goharbor/harbor/src/lib/log"
 	"github.com/goharbor/harbor/src/pkg/registry/auth"
+	"github.com/goharbor/harbor/src/pkg/registry/auth/bearer"
 	"github.com/goharbor/harbor/src/pkg/registry/interceptor"
 	"github.com/goharbor/harbor/src/pkg/registry/interceptor/readonly"
 )
@@ -61,6 +65,19 @@ var (
 	}
 )
 
+// InvalidManifestError means the registry answered, but with content that is not a valid manifest of its media type.
+type InvalidManifestError struct {
+	MediaType string
+	Err       error
+}
+
+func (e *InvalidManifestError) Error() string { return e.Err.Error() }
+
+func (e *InvalidManifestError) Unwrap() error { return e.Err }
+
+// blobIdleTimeout is how long a pulled blob may go without new data before the pull is given up
+const blobIdleTimeout = 5 * time.Minute
+
 // Client defines the methods that a registry client should implements
 type Client interface {
 	// Ping the base API endpoint "/v2/"
@@ -79,10 +96,15 @@ type Client interface {
 	DeleteManifest(repository, reference string) (err error)
 	// BlobExist checks the existence of the specified blob
 	BlobExist(repository, digest string) (exist bool, err error)
+	// BlobSize asks for the size of the specified blob with HEAD, it is 0 when the answer does not tell it
+	BlobSize(repository, digest string) (size int64, err error)
 	// PullBlob pulls the specified blob. The caller must close the returned "blob"
 	PullBlob(repository, digest string) (size int64, blob io.ReadCloser, err error)
 	// PullBlobChunk pulls the specified blob, but by chunked
 	PullBlobChunk(repository, digest string, blobSize, start, end int64) (size int64, blob io.ReadCloser, err error)
+	// PullBlobRange pulls the part of the blob named by the Range header value byteRange. contentRange is the
+	// Content-Range of the answer, empty when the registry ignored the range and sent the whole blob
+	PullBlobRange(repository, digest, byteRange string) (size int64, contentRange string, blob io.ReadCloser, err error)
 	// PushBlob pushes the specified blob
 	PushBlob(repository, digest string, size int64, blob io.Reader) error
 	// PushBlobChunk pushes the specified blob, but by chunked
@@ -131,6 +153,7 @@ func NewClientWithAuthorizer(url string, authorizer lib.Authorizer, insecure boo
 			Transport: transport,
 			Timeout:   config.RegistryHTTPClientTimeout(),
 		},
+		blobIdleTimeout: blobIdleTimeout,
 	}
 }
 
@@ -139,6 +162,8 @@ type client struct {
 	authorizer   lib.Authorizer
 	interceptors []interceptor.Interceptor
 	client       *http.Client
+
+	blobIdleTimeout time.Duration
 }
 
 func (c *client) Ping() error {
@@ -164,14 +189,13 @@ func (c *client) Catalog() ([]string, error) {
 		}
 		repositories = append(repositories, repos...)
 
-		url = next
 		// no next page, end the loop
-		if len(url) == 0 {
+		if len(next) == 0 {
 			break
 		}
-		// relative URL
-		if !strings.Contains(url, "://") {
-			url = c.url + url
+		url, err = nextPageURL(c.url, next)
+		if err != nil {
+			return nil, err
 		}
 	}
 	return repositories, nil
@@ -211,14 +235,13 @@ func (c *client) ListTags(repository string) ([]string, error) {
 		}
 		tags = append(tags, tgs...)
 
-		url = next
 		// no next page, end the loop
-		if len(url) == 0 {
+		if len(next) == 0 {
 			break
 		}
-		// relative URL
-		if !strings.Contains(url, "://") {
-			url = c.url + url
+		url, err = nextPageURL(c.url, next)
+		if err != nil {
+			return nil, err
 		}
 	}
 	return tags, nil
@@ -295,7 +318,7 @@ func (c *client) PullManifest(repository, reference string, acceptedMediaTypes .
 	mediaType := resp.Header.Get("Content-Type")
 	manifest, _, err := distribution.UnmarshalManifest(mediaType, payload)
 	if err != nil {
-		return nil, "", err
+		return nil, "", &InvalidManifestError{MediaType: mediaType, Err: err}
 	}
 	digest := resp.Header.Get("Docker-Content-Digest")
 	return manifest, digest, nil
@@ -358,6 +381,20 @@ func (c *client) BlobExist(repository, digest string) (bool, error) {
 	return true, nil
 }
 
+func (c *client) BlobSize(repository, digest string) (int64, error) {
+	req, err := http.NewRequest(http.MethodHead, buildBlobURL(c.url, repository, digest), nil)
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Accept-Encoding", "identity")
+	resp, err := c.do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	return max(resp.ContentLength, 0), nil
+}
+
 func (c *client) PullBlob(repository, digest string) (int64, io.ReadCloser, error) {
 	req, err := http.NewRequest(http.MethodGet, buildBlobURL(c.url, repository, digest), nil)
 	if err != nil {
@@ -365,7 +402,7 @@ func (c *client) PullBlob(repository, digest string) (int64, io.ReadCloser, erro
 	}
 
 	req.Header.Add("Accept-Encoding", "identity")
-	resp, err := c.do(req)
+	resp, err := c.doBlob(req)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -412,6 +449,49 @@ func (c *client) PullBlobChunk(repository, digest string, _ int64, start, end in
 	return size, resp.Body, nil
 }
 
+func (c *client) PullBlobRange(repository, digest, byteRange string) (int64, string, io.ReadCloser, error) {
+	req, err := http.NewRequest(http.MethodGet, buildBlobURL(c.url, repository, digest), nil)
+	if err != nil {
+		return 0, "", nil, err
+	}
+	req.Header.Set("Accept-Encoding", "identity")
+	req.Header.Set("Range", byteRange)
+	resp, err := c.doBlob(req)
+	if err != nil {
+		return 0, "", nil, err
+	}
+	if resp.StatusCode != http.StatusPartialContent {
+		return max(resp.ContentLength, 0), "", resp.Body, nil
+	}
+	contentRange := resp.Header.Get("Content-Range")
+	size, err := contentRangeSize(contentRange)
+	// a chunked answer has no Content-Length
+	if err == nil && resp.ContentLength >= 0 && resp.ContentLength != size {
+		err = errors.Errorf("Content-Range %q does not match Content-Length %d", contentRange, resp.ContentLength)
+	}
+	if err != nil {
+		resp.Body.Close()
+		return 0, "", nil, errors.Wrapf(err, "partial content of blob %s", digest)
+	}
+	return size, contentRange, resp.Body, nil
+}
+
+// at most 18 digits, so every number fits an int64
+var contentRangePattern = regexp.MustCompile(`^(?i:bytes) (\d{1,18})-(\d{1,18})/(\d{1,18}|\*)$`)
+
+// contentRangeSize returns the length of the part named by a Content-Range such as "bytes 4-9/10".
+func contentRangeSize(contentRange string) (int64, error) {
+	if m := contentRangePattern.FindStringSubmatch(contentRange); m != nil {
+		first, _ := strconv.ParseInt(m[1], 10, 64)
+		last, _ := strconv.ParseInt(m[2], 10, 64)
+		total, _ := strconv.ParseInt(m[3], 10, 64)
+		if first <= last && (last < total || m[3] == "*") {
+			return last - first + 1, nil
+		}
+	}
+	return 0, errors.Errorf("missing or invalid Content-Range %q", contentRange)
+}
+
 func (c *client) PushBlob(repository, digest string, size int64, blob io.Reader) error {
 	location, _, err := c.initiateBlobUpload(repository)
 	if err != nil {
@@ -433,7 +513,7 @@ func (c *client) PushBlobChunk(repository, digest string, blobSize int64, chunk 
 
 	// the range is from 0 to (blobSize-1), so (end == blobSize-1) means it is last chunk
 	lastChunk := end == blobSize-1
-	url, err := buildChunkBlobUploadURL(c.url, location, digest, lastChunk)
+	url, err := buildChunkBlobUploadURL(location, digest, lastChunk)
 	if err != nil {
 		return location, end, err
 	}
@@ -463,7 +543,11 @@ func (c *client) PushBlobChunk(repository, digest string, blobSize int64, chunk 
 
 	defer resp.Body.Close()
 	// return the location for next chunk upload
-	return resp.Header.Get("Location"), end, nil
+	next, err := c.uploadLocation(req, resp)
+	if err != nil {
+		return location, end, err
+	}
+	return next, end, nil
 }
 
 func (c *client) getUploadStatus(location string) (string, int64, error) {
@@ -484,7 +568,11 @@ func (c *client) getUploadStatus(location string) (string, int64, error) {
 		return location, -1, err
 	}
 
-	return resp.Header.Get("Location"), end, nil
+	next, err := c.uploadLocation(req, resp)
+	if err != nil {
+		return location, -1, err
+	}
+	return next, end, nil
 }
 
 func parseContentRange(cr string) (int64, int64, error) {
@@ -515,11 +603,34 @@ func (c *client) initiateBlobUpload(repository string) (string, string, error) {
 		return "", "", err
 	}
 	defer resp.Body.Close()
-	return resp.Header.Get("Location"), resp.Header.Get("Docker-Upload-UUID"), nil
+	location, err := c.uploadLocation(req, resp)
+	if err != nil {
+		return "", "", err
+	}
+	return location, resp.Header.Get("Docker-Upload-UUID"), nil
+}
+
+// uploadLocation returns the upload Location header of resp resolved to an absolute URL, see
+// resolveUploadLocation. The origin is the URL the request was sent to; when the HTTP client followed
+// redirects, the final request URL is used so that relative values resolve against the URL that
+// actually answered. A redirect that moved to a different origin is rejected.
+func (c *client) uploadLocation(req *http.Request, resp *http.Response) (string, error) {
+	location := resp.Header.Get("Location")
+	if location == "" {
+		return "", nil
+	}
+	origin := req.URL
+	if resp.Request != nil && resp.Request.URL != nil {
+		if !sameRegistryOrigin(origin, resp.Request.URL) {
+			return "", fmt.Errorf("registry upload response redirected to a different origin than %q", redactUploadLocation(origin))
+		}
+		origin = resp.Request.URL
+	}
+	return resolveUploadLocation(c.url, origin, location)
 }
 
 func (c *client) monolithicBlobUpload(location, digest string, size int64, data io.Reader) error {
-	url, err := buildMonolithicBlobUploadURL(c.url, location, digest)
+	url, err := buildMonolithicBlobUploadURL(location, digest)
 	if err != nil {
 		return err
 	}
@@ -633,6 +744,60 @@ func (c *client) Do(req *http.Request) (*http.Response, error) {
 	return c.do(req)
 }
 
+// doBlob is do for a blob body: the client timeout covers the request up to the response headers only,
+// the body may take any time as long as data keeps coming
+func (c *client) doBlob(req *http.Request) (*http.Response, error) {
+	ctx, cancel := context.WithCancelCause(req.Context())
+	timer := time.AfterFunc(c.client.Timeout, func() {
+		cancel(fmt.Errorf("no response from the registry within %s", c.client.Timeout))
+	})
+	defer timer.Stop()
+
+	stream := *c
+	stream.client = &http.Client{Transport: c.client.Transport}
+	resp, err := stream.do(req.WithContext(ctx))
+	if err != nil {
+		cancel(nil)
+		return nil, err
+	}
+	resp.Body = &idleTimeoutBody{ReadCloser: resp.Body, timeout: c.blobIdleTimeout, cancel: cancel}
+	return resp, nil
+}
+
+// idleTimeoutBody cancels the request when a single Read waits longer than timeout for data
+type idleTimeoutBody struct {
+	io.ReadCloser
+	timeout time.Duration
+	cancel  context.CancelCauseFunc
+}
+
+func (b *idleTimeoutBody) Read(p []byte) (int, error) {
+	timer := time.AfterFunc(b.timeout, func() {
+		b.cancel(fmt.Errorf("no data from the registry for %s", b.timeout))
+	})
+	defer timer.Stop()
+	return b.ReadCloser.Read(p)
+}
+
+func (b *idleTimeoutBody) Close() error {
+	defer b.cancel(nil)
+	return b.ReadCloser.Close()
+}
+
+// sameHost compares host and port. Letter case and the default port of the scheme make no difference.
+func sameHost(a, b *url.URL) bool {
+	return strings.EqualFold(a.Hostname(), b.Hostname()) && explicitPort(a) == explicitPort(b)
+}
+
+// explicitPort returns the port, or empty for the default port of the scheme
+func explicitPort(u *url.URL) string {
+	port := u.Port()
+	if (u.Scheme == "https" && port == "443") || (u.Scheme == "http" && port == "80") {
+		return ""
+	}
+	return port
+}
+
 func (c *client) do(req *http.Request) (*http.Response, error) {
 	for _, interceptor := range c.interceptors {
 		if err := interceptor.Intercept(req); err != nil {
@@ -646,6 +811,18 @@ func (c *client) do(req *http.Request) (*http.Response, error) {
 	}
 	utils.SetUserAgentHeader(req)
 	resp, err := c.client.Do(req) // nolint:gosec // G704: registry clients intentionally call administrator-configured registry endpoints
+	// the registry, not a redirect target, refused a cached token: try once more with a new one
+	drop, cached := req.Context().Value(bearer.DropTokenKey{}).(func())
+	if cached && err == nil && resp.StatusCode == http.StatusUnauthorized && resp.Request.Response == nil &&
+		(req.Body == nil || req.Body == http.NoBody) && (req.Method == http.MethodGet || req.Method == http.MethodHead) {
+		resp.Body.Close()
+		drop()
+		req.Header.Del("Authorization")
+		if err = c.authorizer.Modify(req); err != nil {
+			return nil, err
+		}
+		resp, err = c.client.Do(req) // nolint:gosec // G704: registry clients intentionally call administrator-configured registry endpoints
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -665,9 +842,14 @@ func (c *client) do(req *http.Request) (*http.Response, error) {
 			code = errors.NotFoundCode
 		case http.StatusTooManyRequests:
 			code = errors.RateLimitCode
+		case http.StatusRequestedRangeNotSatisfiable:
+			code = errors.RangeNotSatisfiableCode
 		}
 		return nil, errors.New(nil).WithCode(code).
-			WithMessagef("http status code: %d, body: %s", resp.StatusCode, string(body))
+			WithUpstreamRedirected(!sameHost(resp.Request.URL, req.URL)).
+			WithMessagef("http status code: %d, body: %s", resp.StatusCode, string(body)).
+			WithRetryAfter(resp.Header.Get("Retry-After")).
+			WithUpstreamStatus(resp.StatusCode)
 	}
 	return resp, nil
 }
@@ -721,6 +903,30 @@ func next(link string) string {
 	return ""
 }
 
+// nextPageURL builds the URL of the next page from a registry-provided Link value exactly as
+// before (relative values are appended to the endpoint, absolute values are used as is) and
+// rejects the result unless it stays on the endpoint's origin with the endpoint's userinfo.
+// The Link value is controlled by the remote registry, and some adapters' authorizers attach
+// credentials to every request regardless of host, so following it elsewhere leaks them.
+func nextPageURL(endpoint, link string) (string, error) {
+	next := link
+	if !strings.Contains(next, "://") {
+		next = endpoint + next
+	}
+	base, err := url.Parse(endpoint)
+	if err != nil {
+		return "", err
+	}
+	u, err := url.Parse(next)
+	if err != nil {
+		return "", err
+	}
+	if u.User.String() != base.User.String() || !commonhttp.SameOrigin(base, u) {
+		return "", fmt.Errorf("pagination Link %q leaves the registry origin %q", commonhttp.RedactedURL(u), commonhttp.RedactedURL(base))
+	}
+	return next, nil
+}
+
 func buildPingURL(endpoint string) string {
 	return fmt.Sprintf("%s/v2/", endpoint)
 }
@@ -757,34 +963,122 @@ func buildReferrersURL(endpoint, repository, digest, rawQuery string) string {
 	return url
 }
 
-func buildChunkBlobUploadURL(endpoint, location, digest string, lastChunk bool) (string, error) {
-	url, err := url.Parse(location)
+func buildChunkBlobUploadURL(location, digest string, lastChunk bool) (string, error) {
+	u, err := parseUploadLocation(location)
 	if err != nil {
 		return "", err
 	}
-	q := url.Query()
+	q := u.Query()
 	if lastChunk {
 		q.Set("digest", digest)
 	}
-	url.RawQuery = q.Encode()
-	if url.IsAbs() {
-		return url.String(), nil
-	}
-	// the "relativeurls" is enabled in registry
-	return endpoint + url.String(), nil
+	u.RawQuery = q.Encode()
+	return u.String(), nil
 }
 
-func buildMonolithicBlobUploadURL(endpoint, location, digest string) (string, error) {
-	url, err := url.Parse(location)
+func buildMonolithicBlobUploadURL(location, digest string) (string, error) {
+	u, err := parseUploadLocation(location)
 	if err != nil {
 		return "", err
 	}
-	q := url.Query()
+	q := u.Query()
 	q.Set("digest", digest)
-	url.RawQuery = q.Encode()
-	if url.IsAbs() {
-		return url.String(), nil
+	u.RawQuery = q.Encode()
+	return u.String(), nil
+}
+
+// parseUploadLocation parses an upload location already resolved by resolveUploadLocation and only
+// re-checks that it is a plain absolute URL.
+func parseUploadLocation(location string) (*url.URL, error) {
+	if location == "" {
+		return nil, errors.New(nil).WithMessage("empty registry upload Location")
 	}
-	// the "relativeurls" is enabled in registry
-	return endpoint + url.String(), nil
+	u, err := url.Parse(location)
+	if err != nil {
+		return nil, uploadLocationParseError(err)
+	}
+	if u.User != nil {
+		return nil, fmt.Errorf("registry upload Location must not contain userinfo: %q", redactUploadLocation(u))
+	}
+	if !u.IsAbs() || u.Host == "" {
+		return nil, fmt.Errorf("registry upload Location must be an absolute URL: %q", redactUploadLocation(u))
+	}
+	return u, nil
+}
+
+// resolveUploadLocation resolves the upload Location header returned by the registry to an absolute
+// URL and makes sure it stays on the same origin (scheme, host, port) as the request that produced it.
+//
+// origin is the URL of that request after the authorizer ran, not the configured endpoint: some
+// adapters (e.g. AWS ECR, configured with api.ecr.<region> but served from <account>.dkr.ecr.<region>)
+// rewrite the request host, and the Location then follows the rewritten host.
+//
+// Root-relative values ("/v2/...", distribution's relativeurls mode) are appended to the endpoint so
+// that a path prefix the registry is served under is preserved.
+func resolveUploadLocation(endpoint string, origin *url.URL, location string) (string, error) {
+	ref, err := url.Parse(location)
+	if err != nil {
+		return "", uploadLocationParseError(err)
+	}
+	// userinfo has no legitimate use in an upload Location and makes the host ambiguous.
+	if ref.User != nil {
+		return "", fmt.Errorf("registry upload Location must not contain userinfo: %q", redactUploadLocation(ref))
+	}
+	// "//host/..." is a network-path reference and is resolved against origin below.
+	if ref.Scheme == "" && ref.Host == "" && strings.HasPrefix(location, "/") && !strings.HasPrefix(location, "//") {
+		u, err := url.Parse(endpoint + location)
+		if err != nil {
+			return "", uploadLocationParseError(err)
+		}
+		return u.String(), nil
+	}
+	if origin == nil {
+		if origin, err = url.Parse(endpoint); err != nil {
+			return "", err
+		}
+	}
+	next := origin.ResolveReference(ref)
+	if !sameRegistryOrigin(origin, next) {
+		return "", fmt.Errorf("registry upload Location %q resolves to a different origin than %q", redactUploadLocation(next), redactUploadLocation(origin))
+	}
+	return next.String(), nil
+}
+
+// redactUploadLocation renders a Location for error messages without userinfo, query or fragment,
+// since registries may put credentials or signed upload tokens there and callers log these errors.
+func redactUploadLocation(u *url.URL) string {
+	r := *u
+	r.User = nil
+	r.RawQuery = ""
+	r.ForceQuery = false
+	r.Fragment = ""
+	r.RawFragment = ""
+	return r.String()
+}
+
+// uploadLocationParseError drops the Location from a parse error, which quotes it verbatim.
+func uploadLocationParseError(err error) error {
+	if urlErr, ok := err.(*url.Error); ok {
+		err = urlErr.Err
+	}
+	return fmt.Errorf("registry upload Location is not a valid URL: %w", err)
+}
+
+func sameRegistryOrigin(a, b *url.URL) bool {
+	return strings.EqualFold(a.Scheme, b.Scheme) &&
+		strings.EqualFold(a.Hostname(), b.Hostname()) &&
+		effectiveRegistryPort(a) == effectiveRegistryPort(b)
+}
+
+func effectiveRegistryPort(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "https":
+		return "443"
+	case "http":
+		return "80"
+	}
+	return ""
 }

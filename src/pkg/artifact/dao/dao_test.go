@@ -205,6 +205,27 @@ func (d *daoTestSuite) TestCount() {
 	d.True(total > 1)
 }
 
+func (d *daoTestSuite) TestListKeyset() {
+	// child02 is untagged and referenced by the parent, so the base filter hides it on every page.
+	page := func(after int64) []int64 {
+		query := &q.Query{PageSize: 1, Sorts: []*q.Sort{q.NewSort("ID", false)}, Keywords: map[string]any{}}
+		if after > 0 {
+			query.Keywords["id__gt"] = after
+		}
+		artifacts, err := d.dao.List(d.ctx, query)
+		d.Require().Nil(err)
+		var ids []int64
+		for _, art := range artifacts {
+			ids = append(ids, art.ID)
+		}
+		return ids
+	}
+
+	d.Equal([]int64{d.childArt01ID}, page(d.parentArtID))
+	d.Empty(page(d.childArt01ID))
+	d.Equal([]int64{d.parentArtID}, page(d.parentArtID-1))
+}
+
 func (d *daoTestSuite) TestList() {
 	// query by repository ID: both tagged and untagged artifacts
 	artifacts, err := d.dao.List(d.ctx, &q.Query{
@@ -491,9 +512,7 @@ func (d *daoTestSuite) TestListWithLatest() {
 	id, err := d.dao.Create(d.ctx, art)
 	d.Require().Nil(err)
 
-	time.Sleep(1 * time.Second)
-	now = time.Now()
-
+	now1 := now.Add(1 * time.Second)
 	art2 := &Artifact{
 		Type:              "IMAGE",
 		MediaType:         v1.MediaTypeImageConfig,
@@ -502,16 +521,14 @@ func (d *daoTestSuite) TestListWithLatest() {
 		RepositoryID:      1235,
 		RepositoryName:    "library2/hello-world2",
 		Digest:            "digest",
-		PushTime:          now,
-		PullTime:          now,
+		PushTime:          now1,
+		PullTime:          now1,
 		Annotations:       `{"anno1":"value1"}`,
 	}
 	id1, err := d.dao.Create(d.ctx, art2)
 	d.Require().Nil(err)
 
-	time.Sleep(1 * time.Second)
-	now = time.Now()
-
+	now2 := now.Add(2 * time.Second)
 	art3 := &Artifact{
 		Type:              "IMAGE",
 		MediaType:         v1.MediaTypeImageConfig,
@@ -520,8 +537,8 @@ func (d *daoTestSuite) TestListWithLatest() {
 		RepositoryID:      1235,
 		RepositoryName:    "library2/hello-world2",
 		Digest:            "digest2",
-		PushTime:          now,
-		PullTime:          now,
+		PushTime:          now2,
+		PullTime:          now2,
 		Annotations:       `{"anno1":"value1"}`,
 	}
 	id2, err := d.dao.Create(d.ctx, art3)

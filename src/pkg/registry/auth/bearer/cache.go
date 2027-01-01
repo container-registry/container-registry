@@ -15,6 +15,7 @@
 package bearer
 
 import (
+	"maps"
 	"strings"
 	"sync"
 	"time"
@@ -84,6 +85,13 @@ func (c *cache) set(scopes []*scope, token *token) {
 	c.cache[c.key(scopes)] = token
 }
 
+// drop removes this very token, not one that has replaced it since
+func (c *cache) drop(rejected *token) {
+	c.Lock()
+	defer c.Unlock()
+	maps.DeleteFunc(c.cache, func(_ string, t *token) bool { return t == rejected })
+}
+
 func (c *cache) key(scopes []*scope) string {
 	var strs []string
 	for _, scope := range scopes {
@@ -94,12 +102,6 @@ func (c *cache) key(scopes []*scope) string {
 
 // return whether the token is expired or not and the expired time
 func (c *cache) expired(token *token) (bool, time.Time) {
-	// check time whether empty
-	if len(token.IssuedAt) == 0 {
-		log.Warning("token issued time is empty, return expired to refresh token")
-		return true, time.Time{}
-	}
-
 	issueAt, err := time.Parse(time.RFC3339, token.IssuedAt)
 	if err != nil {
 		log.Errorf("failed to parse the issued at time of token %s: %v", token.IssuedAt, err)

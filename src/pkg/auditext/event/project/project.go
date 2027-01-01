@@ -28,6 +28,7 @@ import (
 	"github.com/goharbor/harbor/src/controller/project"
 	"github.com/goharbor/harbor/src/lib/config"
 	"github.com/goharbor/harbor/src/lib/orm"
+	"github.com/goharbor/harbor/src/pkg/auditext/fact"
 	"github.com/goharbor/harbor/src/pkg/notifier/event"
 	"github.com/goharbor/harbor/src/pkg/project/models"
 )
@@ -62,10 +63,7 @@ func (r *resolver) Resolve(ce *commonevent.Metadata, evt *event.Event) error {
 		return fmt.Errorf("failed to parse project name or ID from URL: %s", ce.RequestURL)
 	}
 
-	ctx := ce.Ctx
-	if _, err := orm.FromContext(ctx); err == nil {
-		ctx = orm.Clone(ctx)
-	}
+	ctx := orm.ReuseContext(ce.Ctx)
 
 	proj, err := getProject(ctx, projStr, ce.IsResourceName)
 	if err != nil {
@@ -79,7 +77,7 @@ func (r *resolver) Resolve(ce *commonevent.Metadata, evt *event.Event) error {
 	e.ResourceName = proj.Name
 	e.ProjectID = proj.ProjectID
 	e.OccurAt = time.Now()
-	e.OperationDescription = fmt.Sprintf("update project: %s", proj.Name)
+	e.Describe(fact.Text{}.Lit("update project: ").Fact("project.name", proj.Name))
 
 	if ce.ResponseCode == http.StatusOK {
 		e.IsSuccessful = true

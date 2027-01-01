@@ -5,7 +5,7 @@
 
 services:
   postgresql:
-    image: ${REGISTRY_ADDRESS:-docker.io}/${REGISTRY_PROJECT:-library}/postgres:18-alpine
+    image: ${REGISTRY_ADDRESS:-docker.io}/${REGISTRY_PROJECT:-library}/postgres:19-alpine
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: root123
@@ -19,7 +19,7 @@ services:
       retries: 15
       start_period: 5s
     volumes:
-      - harbor-postgres-18-data:/var/lib/postgresql
+      - harbor-postgres-19-data:/var/lib/postgresql
       - ../make/migrations:/migrations
 
   redis:
@@ -35,17 +35,36 @@ services:
     volumes:
       - harbor-redis-data:/data
 
+  # One-shot, no dependents (Podman won't start them once it exits); mkdir keeps Podman from re-owning an empty volume.
+  registry-init:
+    image: alpine:${ALPINE_VERSION}
+    user: "0:0"
+    volumes:
+      - harbor-registry-data:/var/lib/registry
+    entrypoint: ["sh", "-c", "mkdir -p /var/lib/registry/docker && chown -R ${DEV_UID:-1000}:${DEV_GID:-1000} /var/lib/registry"]
+    restart: "no"
+
+  # Patched registry binary (patches/distribution), built by `task dev:up` / `task dev:infra:up`.
+  # It also serves the GC delete API under /api/registry.
   registry:
-    image: distribution/distribution:latest
+    image: alpine:${ALPINE_VERSION}
+    user: "${DEV_UID:-1000}:${DEV_GID:-1000}"
+    entrypoint: ["/usr/local/bin/registry", "serve", "/etc/registry/config.yml"]
     environment:
       OTEL_TRACES_EXPORTER: none
       OTEL_SDK_DISABLED: "true"
       REGISTRY_STORAGE_DELETE_ENABLED: "false"
+      JOBSERVICE_SECRET: devenv-secret-do-not-use-in-production
+      REGISTRY_REDIS_DB: "2"
     ports:
       - "${PORT_REGISTRY:-50000}:5000"
     volumes:
       - harbor-registry-data:/var/lib/registry
       - ../config/registry.yml:/etc/registry/config.yml:ro
+      - ../bin/linux-${DEV_ARCH:?run through task dev:*}/registry:/usr/local/bin/registry:ro
+    depends_on:
+      redis:
+        condition: service_healthy
 
   # Core API - starts with: docker compose --profile core up
   core:
@@ -61,6 +80,9 @@ services:
         DEV_GID: ${DEV_GID:-1000}
     profiles: [core]
     user: "${DEV_CONTAINER_USER:-harbor}"
+    # Podman defines this name already; Docker on Linux needs it mapped.
+    extra_hosts:
+      - "host.containers.internal:host-gateway"
     volumes:
       - ..:/app
       - ${HOST_GOMODCACHE:?}:/go/pkg/mod
@@ -84,7 +106,6 @@ services:
       _REDIS_URL_REG: redis://redis:6379/2
       # Registry
       REGISTRY_URL: http://registry:5000
-      REGISTRY_CONTROLLER_URL: http://registryctl:8080
       REGISTRY_CREDENTIAL_USERNAME: ""
       REGISTRY_CREDENTIAL_PASSWORD: ""
       # Core settings
@@ -99,20 +120,22 @@ services:
       HARBOR_GIT_COMMIT: ${HARBOR_GIT_COMMIT:-unknown}
       # Token signing key
       TOKEN_PRIVATE_KEY_PATH: devenv/token_service_key.pem
+      # Encrypts password settings; without it OIDC onboarding fails
+      KEY_PATH: devenv/secret_key
       # JobService
       JOBSERVICE_URL: http://jobservice:8888
       CORE_SECRET: devenv-secret-do-not-use-in-production
       JOBSERVICE_SECRET: devenv-secret-do-not-use-in-production
-      # Portal (dev server on port 4200, not Nginx on 8080)
-      PORTAL_URL: http://portal:4200
+      # Host port: dev:up runs ng serve on the host; the portal profile publishes it too
+      PORTAL_URL: http://host.containers.internal:${PORT_PORTAL:-4200}
       # Trivy scanner
       TRIVY_ADAPTER_URL: http://trivy-adapter:8080
       WITH_TRIVY: "true"
       HEALTHCHECK_PORT: "8080"
       HEALTHCHECK_ENDPOINT: /api/v2.0/ping
       # Proxy cache and replication
-      PERMITTED_REGISTRY_TYPES_FOR_PROXY_CACHE: docker-hub,harbor,azure-acr,ali-acr,aws-ecr,google-gcr,docker-registry,github-ghcr,jfrog-artifactory
-      REPLICATION_ADAPTER_WHITELIST: ali-acr,aws-ecr,azure-acr,docker-hub,docker-registry,github-ghcr,google-gcr,harbor,huawei-SWR,jfrog-artifactory,tencent-tcr,volcengine-cr
+      PERMITTED_REGISTRY_TYPES_FOR_PROXY_CACHE: docker-hub,harbor,azure-acr,ali-acr,aws-ecr,google-gcr,docker-registry,github-ghcr,jfrog-artifactory,huggingface,npm,npmjs,pypi,pypi-registry,maven,maven-central,cargo,crates-io,go,go-registry,go-sumdb,homebrew,homebrew-registry,debian,deb
+      REPLICATION_ADAPTER_WHITELIST: ali-acr,aws-ecr,azure-acr,docker-hub,docker-registry,github-ghcr,google-gcr,harbor,huawei-SWR,huggingface,jfrog-artifactory,tencent-tcr,volcengine-cr,npm,npmjs,pypi,pypi-registry,maven,maven-central,cargo,crates-io,go,go-registry,go-sumdb,homebrew,homebrew-registry,debian,deb
     command: air -c devenv/air.core.toml
     depends_on:
       postgresql:
@@ -147,11 +170,11 @@ services:
       REDIS_URL: redis://redis:6379
       # Core
       CORE_URL: http://core:8080
+      KEY_PATH: devenv/secret_key
       CORE_SECRET: devenv-secret-do-not-use-in-production
       JOBSERVICE_SECRET: devenv-secret-do-not-use-in-production
       # Registry
       REGISTRY_URL: http://registry:5000
-      REGISTRY_CONTROLLER_URL: http://registryctl:8080
       REGISTRY_CREDENTIAL_USERNAME: ""
       REGISTRY_CREDENTIAL_PASSWORD: ""
       TOKEN_SERVICE_URL: http://core:8080/service/token
@@ -164,44 +187,9 @@ services:
     depends_on:
       - core
 
-  # RegistryCtl - starts with: docker compose --profile registryctl up
-  registryctl:
-    image: harbor-dev-go
-    profiles: [registryctl]
-    user: "${DEV_CONTAINER_USER:-harbor}"
-    volumes:
-      - ..:/app
-      - ${HOST_GOMODCACHE:?}:/go/pkg/mod
-      - ${HOST_GOCACHE:?}:/home/harbor/.cache/go-build
-      - harbor-registry-data:/var/lib/registry
-      - ../config/registry.yml:/etc/registry/config.yml:ro
-    ports:
-      - "${PORT_REGISTRYCTL:-8085}:8080"
-      - "127.0.0.1:${PORT_DEBUG_REGISTRYCTL:-2347}:2347"
-    environment:
-      PORT: "8080"
-      LOG_LEVEL: debug
-      REGISTRY_CONFIG: /etc/registry/config.yml
-      CORE_SECRET: devenv-secret-do-not-use-in-production
-      JOBSERVICE_SECRET: devenv-secret-do-not-use-in-production
-      HEALTHCHECK_PORT: "8080"
-      HEALTHCHECK_ENDPOINT: /api/health
-    command: air -c devenv/air.registryctl.toml
-    depends_on:
-      - registry
-
   # Trivy scanner adapter - starts with: docker compose --profile trivy up
   trivy-adapter:
-    build:
-      context: ..
-      dockerfile: dockerfile/dev.trivy-adapter.dockerfile
-      args:
-        GO_VERSION: ${GO_VERSION}
-        HARBOR_SCANNER_TRIVY_VERSION: ${HARBOR_SCANNER_TRIVY_VERSION}
-        TRIVY_VERSION: ${TRIVY_VERSION}
-        TRIVY_BASE_IMAGE_VERSION: ${TRIVY_BASE_IMAGE_VERSION}
-        ALPINE_VERSION: ${ALPINE_VERSION}
-        LPROBE_VERSION: ${LPROBE_VERSION}
+    image: ${TRIVY_ADAPTER_IMAGE:-8gears.container-registry.com/8gcr/harbor-scanner-trivy}:${TRIVY_ADAPTER_TAG:-${HARBOR_SCANNER_TRIVY_VERSION}}
     profiles: [trivy]
     environment:
       SCANNER_LOG_LEVEL: debug
@@ -255,8 +243,8 @@ services:
       - core
 
 volumes:
-  harbor-postgres-18-data:
-    name: ${PROJECT_PREFIX:-harbor}-postgres-18-data
+  harbor-postgres-19-data:
+    name: ${PROJECT_PREFIX:-harbor}-postgres-19-data
   harbor-redis-data:
     name: ${PROJECT_PREFIX:-harbor}-redis-data
   harbor-registry-data:

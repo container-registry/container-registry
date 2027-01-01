@@ -339,6 +339,13 @@ func (u *usersAPI) SetUserSysAdmin(ctx context.Context, params operation.SetUser
 	if err := u.RequireSystemAccess(ctx, rbac.ActionUpdate, rbac.ResourceUser); err != nil {
 		return u.SendError(ctx, err)
 	}
+	secCtx, err := u.GetSecurityContext(ctx)
+	if err != nil {
+		return u.SendError(ctx, err)
+	}
+	if !secCtx.IsSysAdmin() {
+		return u.SendError(ctx, errors.ForbiddenError(nil))
+	}
 	if err := u.ctl.SetSysAdmin(ctx, id, params.SysadminFlag.SysadminFlag); err != nil {
 		return u.SendError(ctx, err)
 	}
@@ -423,7 +430,8 @@ func (u *usersAPI) requireModifiable(ctx context.Context, id int) error {
 func matchUserID(ctx context.Context, id int) bool {
 	sctx, _ := security.FromContext(ctx)
 	if localSCtx, ok := sctx.(*local.SecurityContext); ok {
-		return localSCtx.User().UserID == id
+		user := localSCtx.User()
+		return user != nil && user.UserID == id
 	}
 	return false
 }
@@ -438,6 +446,10 @@ func requireValidSecret(in string) error {
 	return errors.BadRequestError(nil).WithMessage("the password or secret must be 8-128, inclusively, characters long with at least 1 uppercase letter, 1 lowercase letter and 1 number")
 }
 
+// cliSecretLength is the length of a server generated CLI secret, the same length as the secret generated
+// when an OIDC user is onboarded.
+const cliSecretLength = 32
+
 func getRandomSecret() (string, error) {
 	var cliSecret string
 	options := []retry.Option{
@@ -450,7 +462,7 @@ func getRandomSecret() (string, error) {
 	}
 
 	if err := retry.Retry(func() error {
-		cliSecret = utils.GenerateRandomStringWithLen(9)
+		cliSecret = utils.GenerateRandomStringWithLen(cliSecretLength)
 		if err := requireValidSecret(cliSecret); err != nil {
 			return errors.New(nil).WithMessage("invalid cli secret format")
 		}

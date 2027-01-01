@@ -45,8 +45,14 @@ import (
 )
 
 const (
-	googleEndpoint = "https://accounts.google.com"
+	googleHost = "accounts.google.com"
 )
+
+// IsGoogleEndpoint reports whether authURL points at the Google OIDC host, ignoring host case.
+func IsGoogleEndpoint(authURL string) bool {
+	u, err := url.Parse(authURL)
+	return err == nil && u.Scheme == "https" && strings.EqualFold(u.Hostname(), googleHost)
+}
 
 type claimsProvider interface {
 	Claims(v any) error
@@ -119,6 +125,9 @@ var insecureTransport = &http.Transport{
 type Token struct {
 	oauth2.Token
 	RawIDToken string `json:"id_token,omitempty"`
+	// IDTokenRetained is set when a refresh response omitted the ID token and the previous one was kept, its
+	// claims may predate the current authorization
+	IDTokenRetained bool `json:"id_token_retained,omitempty"`
 }
 
 // UserInfo wraps the information that is extracted via token.  It will be transformed to data object that is persisted
@@ -146,7 +155,7 @@ func getOauthConf(ctx context.Context) (*oauth2.Config, error) {
 	}
 	scopes := make([]string, 0)
 	for _, sc := range setting.Scope {
-		if strings.HasPrefix(p.Endpoint().AuthURL, googleEndpoint) && sc == gooidc.ScopeOfflineAccess {
+		if IsGoogleEndpoint(p.Endpoint().AuthURL) && sc == gooidc.ScopeOfflineAccess {
 			log.Warningf("Dropped unsupported scope: %s ", sc)
 			continue
 		}
@@ -179,7 +188,7 @@ func AuthCodeURL(ctx context.Context, state string, pkceCode pkce.Code) (string,
 	for k, v := range setting.ExtraRedirectParms {
 		options = append(options, oauth2.SetAuthURLParam(k, v))
 	}
-	if strings.HasPrefix(conf.Endpoint.AuthURL, googleEndpoint) { // make sure the refresh token will be returned
+	if IsGoogleEndpoint(conf.Endpoint.AuthURL) { // make sure the refresh token will be returned
 		options = append(options, oauth2.AccessTypeOffline)
 		options = append(options, oauth2.SetAuthURLParam("prompt", "consent"))
 	}
@@ -225,7 +234,6 @@ func VerifyToken(ctx context.Context, rawIDToken string) (*gooidc.IDToken, error
 }
 
 func verifyTokenWithConfig(ctx context.Context, rawIDToken string, conf *gooidc.Config) (*gooidc.IDToken, error) {
-	log.Debugf("Raw ID token for verification: %s", rawIDToken)
 	p, err := provider.get(ctx)
 	if err != nil {
 		return nil, err
@@ -301,6 +309,14 @@ func UserInfoFromToken(ctx context.Context, token *Token) (*UserInfo, error) {
 	if err != nil {
 		log.Warningf("Failed to get userInfo by calling remote userinfo endpoint, error: %v ", err)
 	}
+	return consolidateUserInfo(token, local, remote)
+}
+
+func consolidateUserInfo(token *Token, local, remote *UserInfo) (*UserInfo, error) {
+	if token.IDTokenRetained && local != nil {
+		// groups of a retained ID token may predate the current authorization
+		local.Groups, local.AdminGroupMember, local.hasGroupClaim = nil, false, false
+	}
 	if remote != nil && local != nil {
 		if remote.Subject != local.Subject {
 			return nil, fmt.Errorf("the subject from userinfo: %s does not match the subject from ID token: %s, probably a security attack happened", remote.Subject, local.Subject)
@@ -309,6 +325,9 @@ func UserInfoFromToken(ctx context.Context, token *Token) (*UserInfo, error) {
 	} else if remote != nil && local == nil {
 		return remote, nil
 	} else if local != nil && remote == nil {
+		if token.IDTokenRetained {
+			return nil, fmt.Errorf("failed to get userinfo, the ID token was not reissued with the current access token")
+		}
 		log.Debugf("Fall back to user data from ID token.")
 		return local, nil
 	}
@@ -446,17 +465,18 @@ func groupsFromClaims(gp claimsProvider, k string) ([]string, bool) {
 	return res, false
 }
 
-type populate func(groupNames []string) ([]int, error)
+type populate func(ctx context.Context, groupNames []string) ([]int, error)
 
-func populateGroupsDB(groupNames []string) ([]int, error) {
-	ctx := orm.Context()
+func populateGroupsDB(ctx context.Context, groupNames []string) ([]int, error) {
+	// Reached inside the request transaction on every OIDC-authenticated write (#850).
+	ctx = orm.ReuseContext(ctx)
 	cfg, err := config.OIDCSetting(ctx)
 	if err != nil {
 		log.Errorf("failed to get OIDC config, error: %v", err)
 		return nil, err
 	}
 	log.Debugf("populateGroupsDB, group filter %v", cfg.GroupFilter)
-	return usergroup.Mgr.Populate(orm.Context(), model.UserGroupsFromName(filterGroup(groupNames, cfg.GroupFilter), common.OIDCGroupType))
+	return usergroup.Mgr.Populate(ctx, model.UserGroupsFromName(filterGroup(groupNames, cfg.GroupFilter), common.OIDCGroupType))
 }
 
 // filterGroup filter group with a regular expression filter
@@ -480,8 +500,8 @@ func filterGroup(groupNames []string, filter string) []string {
 }
 
 // InjectGroupsToUser populates the group to DB and inject the group IDs to user model.
-// The third optional param is for UT only.
-func InjectGroupsToUser(info *UserInfo, user *models.User, f ...populate) {
+// The fourth optional param is for UT only.
+func InjectGroupsToUser(ctx context.Context, info *UserInfo, user *models.User, f ...populate) {
 	if info == nil || user == nil {
 		log.Warningf("user info or user model is nil, skip the func")
 		return
@@ -492,7 +512,7 @@ func InjectGroupsToUser(info *UserInfo, user *models.User, f ...populate) {
 	} else {
 		populateGroups = f[0]
 	}
-	if gids, err := populateGroups(info.Groups); err != nil {
+	if gids, err := populateGroups(ctx, info.Groups); err != nil {
 		log.Warningf("failed to get group ID, error: %v, skip populating groups", err)
 	} else {
 		user.GroupIDs = gids

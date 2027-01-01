@@ -18,6 +18,7 @@ import (
 	"context"
 
 	"github.com/goharbor/harbor/src/lib/errors"
+	"github.com/goharbor/harbor/src/lib/orm"
 	"github.com/goharbor/harbor/src/lib/q"
 	"github.com/goharbor/harbor/src/pkg/blob/dao"
 	"github.com/goharbor/harbor/src/pkg/blob/models"
@@ -108,17 +109,30 @@ func (m *manager) CleanupAssociationsForProject(ctx context.Context, projectID i
 		return nil
 	}
 
-	shouldUnassociatedBlobs, err := m.dao.FindBlobsShouldUnassociatedWithProject(ctx, projectID, blobs)
-	if err != nil {
+	candidates, err := m.dao.FindBlobsShouldUnassociatedWithProject(ctx, projectID, blobs)
+	if err != nil || len(candidates) == 0 {
 		return err
 	}
 
-	var blobIDs []int64
-	for _, blob := range shouldUnassociatedBlobs {
-		blobIDs = append(blobIDs, blob.ID)
-	}
+	return orm.WithTransaction(func(ctx context.Context) error {
+		// a push that uses one of these links holds it until it commits
+		locked, err := m.dao.LockProjectBlobs(ctx, projectID, candidates)
+		if err != nil {
+			return err
+		}
+		// only a new query sees the artifact of that push
+		unneeded, err := m.dao.FindBlobsShouldUnassociatedWithProject(ctx, projectID, locked)
+		if err != nil {
+			return err
+		}
 
-	return m.dao.DeleteProjectBlob(ctx, projectID, blobIDs...)
+		var blobIDs []int64
+		for _, blob := range unneeded {
+			blobIDs = append(blobIDs, blob.ID)
+		}
+
+		return m.dao.DeleteProjectBlob(ctx, projectID, blobIDs...)
+	})(orm.SetTransactionOpNameToContext(ctx, "tx-cleanup-project-blob"))
 }
 
 func (m *manager) FindBlobsShouldUnassociatedWithProject(ctx context.Context, projectID int64, blobs []*models.Blob) ([]*models.Blob, error) {

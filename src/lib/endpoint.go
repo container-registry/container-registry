@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/goharbor/harbor/src/common/utils"
 	"github.com/goharbor/harbor/src/lib/errors"
 )
 
@@ -48,5 +49,5 @@ func ValidateURL(s string, allowedSchemes ...string) (string, error) {
 		return "", errors.New(nil).WithCode(errors.BadRequestCode).WithMessagef("invalid scheme: %s", parsedURL.Scheme)
 	}
 	// To avoid SSRF security issue, refer to #3755 for more detail
-	return fmt.Sprintf("%s://%s%s", parsedURL.Scheme, parsedURL.Host, parsedURL.Path), nil
+	return fmt.Sprintf("%s://%s%s", parsedURL.Scheme, utils.LowerHost(parsedURL.Host), parsedURL.Path), nil
 }

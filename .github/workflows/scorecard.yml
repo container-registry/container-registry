@@ -8,18 +8,26 @@ on:
     branches:
       - main
 
-permissions: read-all
+permissions: {}
 
 jobs:
   analysis:
     name: Scorecard Analysis
     # Scheduled runs are reserved for the canonical repository; forks retain push checks.
-    if: github.event_name != 'schedule' || github.repository == 'container-registry/harbor-next'
+    if: github.event_name != 'schedule' || github.repository == 'container-registry/container-registry'
     # Scorecard result publishing requires a single GitHub-hosted Ubuntu runner.
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     permissions:
+      # uploads the SARIF to the code-scanning dashboard
       security-events: write
+      # publishes the result and mints the badge
       id-token: write
+      contents: read
+      # the checks read workflow runs, commits, PRs and check results
+      actions: read
+      issues: read
+      pull-requests: read
+      checks: read
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -27,13 +35,13 @@ jobs:
           persist-credentials: false
 
       - name: Run Scorecard
-        uses: ossf/scorecard-action@2d1146689b8cda280b9bc96326124645441f03bc # v2.4.4
+        uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
         with:
           results_file: results.sarif
           results_format: sarif
           publish_results: true
 
       - name: Upload results to GitHub Security tab
-        uses: github/codeql-action/upload-sarif@cdf488f595d80d6e07e03d4674febd5ab45fa938 # v4.37.9
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: results.sarif

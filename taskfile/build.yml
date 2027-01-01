@@ -28,10 +28,8 @@ tasks:
     deps:
       - task: 'binary:core:{{.PLATFORM}}'
       - task: 'binary:jobservice:{{.PLATFORM}}'
-      - task: 'binary:registryctl:{{.PLATFORM}}'
       - task: 'binary:exporter:{{.PLATFORM}}'
       - task: 'binary:registry:{{.PLATFORM}}'
-      - task: 'binary:trivy-adapter:{{.PLATFORM}}'
 
   # --- Internal Go Build ---
 
@@ -109,24 +107,6 @@ tasks:
           MAIN_PATH: ./jobservice/main.go
           OUTPUT_NAME: jobservice
 
-  binary:registryctl:*:
-    desc: "Build registryctl binary"
-    sources:
-      - src/registryctl/**/*.go
-      - src/pkg/**/*.go
-      - src/lib/**/*.go
-      - src/go.mod
-      - src/go.sum
-    generates:
-      - bin/{{index .MATCH 0}}/registryctl
-    deps: [tidy]
-    cmds:
-      - task: _go-build
-        vars:
-          PLATFORM: '{{index .MATCH 0}}'
-          MAIN_PATH: ./registryctl/main.go
-          OUTPUT_NAME: registryctl
-
   binary:exporter:*:
     desc: "Build harbor-exporter binary"
     sources:
@@ -147,6 +127,13 @@ tasks:
 
   binary:registry:*:
     desc: "Build Distribution registry binary (cross-compiled from source)"
+    # Without sources Task rebuilds on every run, i.e. a fresh clone, vendor
+    # and compile on each `task dev:up`.
+    sources:
+      - versions.env
+      - Taskfile.yml
+      - taskfile/build.yml
+      - patches/distribution/*.patch
     generates:
       - bin/{{index .MATCH 0}}/registry
     vars:
@@ -161,87 +148,20 @@ tasks:
         trap "rm -rf $DIST_DIR" EXIT
         git clone --branch {{.DISTRIBUTION_VERSION}} --depth 1 {{.DISTRIBUTION_SRC}} "$DIST_DIR"
         cd "$DIST_DIR"
-        go mod edit -require golang.org/x/crypto@v0.57.0
-        go mod edit -require golang.org/x/net@v0.59.0
-        go mod edit -require golang.org/x/text@v0.42.0
-        go mod edit -require google.golang.org/grpc@v1.83.2
+        VERSION_STR={{.DISTRIBUTION_VERSION}}
+        {{- range .DISTRIBUTION_PATCHES}}
+        echo "Applying {{.}}"
+        git apply "{{$.ROOT_DIR}}/{{.}}"
+        {{- end}}
+        {{- if .DISTRIBUTION_PATCHES}}
+        VERSION_STR="${VERSION_STR}+patched.{{len .DISTRIBUTION_PATCHES}}"
+        {{- end}}
         go mod tidy -e
         go mod vendor
         REVISION=$(git rev-parse HEAD)
         PKG=github.com/distribution/distribution/v3
-        VERSION_STR={{.DISTRIBUTION_VERSION}}
         LDFLAGS="-X ${PKG}/version.version=${VERSION_STR#v} -X ${PKG}/version.revision=${REVISION} -X ${PKG}/version.mainpkg=${PKG} -s -w"
         CGO_ENABLED=0 GOOS={{.GOOS}} GOARCH={{.GOARCH}} go build -trimpath -ldflags "${LDFLAGS}" -o "{{.ROOT_DIR}}/bin/{{.PLATFORM}}/registry" ./cmd/registry
-
-  binary:lprobe:*:
-    desc: "Build lprobe healthcheck binary"
-    run: once
-    generates:
-      - bin/{{index .MATCH 0}}/lprobe
-    vars:
-      PLATFORM: '{{index .MATCH 0}}'
-      GOOS: '{{index (splitList "-" (index .MATCH 0)) 0}}'
-      GOARCH: '{{index (splitList "-" (index .MATCH 0)) 1}}'
-    cmds:
-      - cmd: mkdir -p bin/{{.PLATFORM}}
-        silent: true
-      - |
-        LPROBE_DIR=$(mktemp -d)
-        trap "rm -rf $LPROBE_DIR" EXIT
-        git clone --branch v{{.LPROBE_VERSION}} --depth 1 https://github.com/fivexl/lprobe.git "$LPROBE_DIR"
-        cd "$LPROBE_DIR"
-        go mod tidy -e
-        CGO_ENABLED=0 GOOS={{.GOOS}} GOARCH={{.GOARCH}} go build -trimpath -o "{{.ROOT_DIR}}/bin/{{.PLATFORM}}/lprobe" .
-
-  binary:trivy:*:
-    desc: "Build Trivy CLI binary"
-    run: once
-    generates:
-      - bin/{{index .MATCH 0}}/trivy
-    vars:
-      PLATFORM: '{{index .MATCH 0}}'
-      GOOS: '{{index (splitList "-" (index .MATCH 0)) 0}}'
-      GOARCH: '{{index (splitList "-" (index .MATCH 0)) 1}}'
-    cmds:
-      - cmd: mkdir -p bin/{{.PLATFORM}}
-        silent: true
-      - |
-        TRIVY_DIR=$(mktemp -d)
-        trap "rm -rf $TRIVY_DIR" EXIT
-        git clone --branch v{{.TRIVY_VERSION}} --depth 1 https://github.com/aquasecurity/trivy.git "$TRIVY_DIR"
-        cd "$TRIVY_DIR"
-        go mod edit -require github.com/containerd/containerd/v2@v2.3.5
-        go mod edit -require golang.org/x/crypto@v0.56.0
-        go mod edit -require google.golang.org/grpc@v1.83.2
-        go mod edit -require github.com/moby/go-archive@v0.3.0
-        go mod tidy -e
-        GOEXPERIMENT=jsonv2 CGO_ENABLED=0 GOOS={{.GOOS}} GOARCH={{.GOARCH}} go build -trimpath \
-          -ldflags "-s -w -X github.com/aquasecurity/trivy/pkg/version/app.ver={{.TRIVY_VERSION}}" \
-          -o "{{.ROOT_DIR}}/bin/{{.PLATFORM}}/trivy" ./cmd/trivy
-        git rev-parse --short=8 HEAD > "{{.ROOT_DIR}}/bin/{{.PLATFORM}}/.trivy-commit"
-
-  binary:trivy-adapter:*:
-    desc: "Build harbor-scanner-trivy binary (cross-compiled from source)"
-    generates:
-      - bin/{{index .MATCH 0}}/scanner-trivy
-    vars:
-      PLATFORM: '{{index .MATCH 0}}'
-      GOOS: '{{index (splitList "-" (index .MATCH 0)) 0}}'
-      GOARCH: '{{index (splitList "-" (index .MATCH 0)) 1}}'
-    cmds:
-      - cmd: mkdir -p bin/{{.PLATFORM}}
-        silent: true
-      - |
-        TRIVY_DIR=$(mktemp -d)
-        trap "rm -rf $TRIVY_DIR" EXIT
-        git clone --branch {{.HARBOR_SCANNER_TRIVY_VERSION}} --depth 1 https://github.com/container-registry/harbor-scanner-trivy.git "$TRIVY_DIR"
-        cd "$TRIVY_DIR"
-        ADAPTER_COMMIT=$(git rev-parse --short=8 HEAD)
-        VERSION_STR={{.HARBOR_SCANNER_TRIVY_VERSION}}
-        LDFLAGS="-s -w -X main.version=${VERSION_STR#v} -X main.commit=${ADAPTER_COMMIT} -X main.date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-        # GOTOOLCHAIN=auto: the adapter's go.mod may require a newer patch
-        # toolchain than Harbor's pinned Go (CI runs GOTOOLCHAIN=local).
-        GOTOOLCHAIN=auto CGO_ENABLED=0 GOOS={{.GOOS}} GOARCH={{.GOARCH}} go build -trimpath -ldflags "${LDFLAGS}" -o "{{.ROOT_DIR}}/bin/{{.PLATFORM}}/scanner-trivy" cmd/scanner-trivy/main.go
 
   # --- API Generation ---
 

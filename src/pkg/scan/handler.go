@@ -60,10 +60,18 @@ type ReportHandler interface {
 	URLParameter(sr *v1.ScanRequest) (string, error)
 	// Update update the report data in the database by UUID
 	Update(ctx context.Context, uuid string, report string) error
-	// MakePlaceHolder make the report place holder, if exist, delete it and create a new one
+	// MakePlaceHolder make the report place holder, if exist, reuse it
 	MakePlaceHolder(ctx context.Context, art *artifact.Artifact, r *scanner.Registration) (rps []*scan.Report, err error)
 	// GetPlaceHolder get the report place holder
 	GetPlaceHolder(ctx context.Context, artRepo string, artDigest string, scannerUUID string, mimeType string) (rp *scan.Report, err error)
 	// GetSummary get the summary of the report
 	GetSummary(ctx context.Context, ar *artifact.Artifact, mimeTypes []string) (map[string]any, error)
+}
+
+// Replacer is implemented by a handler whose old result is deleted once a new job is taken, not updated in place.
+type Replacer interface {
+	// OldResult returns the function that deletes the result the artifact has now
+	OldResult(ctx context.Context, art *artifact.Artifact, rps []*scan.Report) (func(ctx context.Context) error, error)
+	// DeletePlaceHolder deletes the report place holder by UUID
+	DeletePlaceHolder(ctx context.Context, uuid string) error
 }

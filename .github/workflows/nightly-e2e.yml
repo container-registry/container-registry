@@ -1,0 +1,267 @@
+name: E2E
+
+# The end-to-end suite, run against a published image set.
+#
+# The suite does not live in this repository. It lives on the `dev` overlay
+# branch in container-registry/8gcr-ee, alongside the taskfile that drives it,
+# and it is brought here the same way the commercial patches are: octopused
+# onto this commit by `task apply-patches`. A run therefore stands in the
+# megamerge the images under test were built from — main, the declared
+# commercial patches, and the overlay on top.
+#
+# The published tag's own tree is no substitute. A nightly's tag sits on the
+# throwaway `nightly` branch, which carries neither the commercial patches
+# (applied when the images are built, never committed) nor the suite.
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Published tag to test (for example v2.16.0-beta)
+        required: true
+        type: string
+      channel:
+        description: nightly or release
+        required: true
+        type: string
+      suite:
+        # images: the @smoke gate a release gets. nightly: every scenario the
+        # compose stack can serve, in a parallel and a serial lane.
+        description: e2e task to run, images or nightly
+        required: false
+        default: images
+        type: string
+      godog_tags:
+        description: Optional godog tag expression (images only)
+        required: false
+        type: string
+      registry_address:
+        required: false
+        type: string
+      registry_project:
+        required: false
+        type: string
+    outputs:
+      scenarios_total:
+        value: ${{ jobs.report.outputs.scenarios_total }}
+      scenarios_passed:
+        value: ${{ jobs.report.outputs.scenarios_passed }}
+      scenarios_failed:
+        value: ${{ jobs.report.outputs.scenarios_failed }}
+    secrets:
+      # Reads the commercial patch branches and the dev overlay out of 8gcr-ee,
+      # the same way the image build reads the patches.
+      SYNC_APP_PRIVATE_KEY:
+        required: true
+      REGISTRY_PASSWORD:
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published tag to test (for example v2.16.0-beta)
+        required: true
+        type: string
+      channel:
+        description: nightly or release
+        required: false
+        default: nightly
+        type: string
+      suite:
+        description: e2e task to run
+        required: false
+        default: images
+        type: choice
+        options: [images, nightly]
+      overlay:
+        # Lets a suite change on an 8gcr-ee branch run against published images
+        # before it reaches dev. Scheduled and release runs always use dev.
+        description: 8gcr-ee overlay branch that carries the suite
+        required: false
+        default: dev
+        type: string
+      godog_tags:
+        description: Optional godog tag expression (images only)
+        required: false
+        type: string
+      registry_address:
+        description: Registry the images were pushed to
+        required: false
+        type: string
+      registry_project:
+        # Preview and branch images land in the PR project, not the release
+        # one. Blank keeps the repository default.
+        description: Registry project that holds the images, for example 8gcr-pr
+        required: false
+        type: string
+
+permissions: {}
+
+concurrency:
+  # One run per tag; a second is only ever a duplicate of the first.
+  group: e2e-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  e2e:
+    name: E2E (${{ inputs.tag }})
+    runs-on: ubuntu-26.04
+    # Image pulls, a full compose stack and the suite itself. The nightly
+    # suite budgets 60 minutes for its parallel lane and 30 for its serial one.
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ inputs.tag }}
+      SUITE: ${{ inputs.suite || 'images' }}
+      OVERLAY: ${{ inputs.overlay || 'dev' }}
+      GODOG_TAGS: ${{ inputs.godog_tags }}
+      REGISTRY_ADDRESS: ${{ inputs.registry_address || vars.REGISTRY_ADDRESS || '8gears.container-registry.com' }}
+      REGISTRY_PROJECT: ${{ inputs.registry_project || vars.REGISTRY_PROJECT || '8gcr' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Full history: the octopus needs a merge base with every branch it
+          # merges, and the predecessor lookup walks the tags.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: $/.github/actions/setup-task
+
+      # The octopus below is driven by jj, which the runner image lacks.
+      - uses: $/.github/actions/setup-jj
+
+      # The suite signs and verifies an artifact; the runner image has no cosign.
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Setup Go
+        uses: $/.github/actions/setup-go-cached
+        with:
+          go-version-file: src/go.mod
+          go-sum-path: src/go.sum
+
+      - name: Validate the tag
+        env:
+          TAG: ${{ inputs.tag }}
+        # The tag reaches an image reference and a Task command line, so
+        # nothing but a release tag may pass.
+        run: task nightly:validate-tag TAG="${TAG}"
+
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.SYNC_APP_ID }}
+          private-key: ${{ secrets.SYNC_APP_PRIVATE_KEY }}
+          owner: container-registry
+          repositories: 8gcr-ee
+          # Reading the patch branches and the overlay is all this needs.
+          permission-contents: read
+
+      - name: Build the megamerge
+        id: megamerge
+        env:
+          PATCHES_TOKEN: ${{ steps.app-token.outputs.token }}
+        # The declared commercial patches plus the dev overlay that carries
+        # the suite. Same task the release build uses; the overlay is the
+        # only difference, and it is never part of a release.
+        # apply-patches checks the branch name with git check-ref-format.
+        run: task apply-patches OVERLAY_BRANCHES="${OVERLAY}"
+
+      - name: Log in to the registry
+        # Verification must not depend on anonymous pull staying open, even
+        # though the project answers unauthenticated today.
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ env.REGISTRY_ADDRESS }}
+          username: ${{ vars.REGISTRY_USERNAME }}
+          password: ${{ secrets.REGISTRY_PASSWORD }}
+
+      - name: Run the suite
+        # e2e:images and e2e:nightly come from the overlay, not from this
+        # repository. E2E_IN_TREE keeps them here instead of cloning the tag.
+        run: |
+          case "${SUITE}" in
+            images|nightly) ;;
+            *) echo "::error::unknown suite '${SUITE}'; want images or nightly"; exit 1 ;;
+          esac
+          task "e2e:${SUITE}" \
+            TAG="${TAG}" \
+            E2E_IN_TREE=true \
+            E2E_TMP_CLONE=. \
+            E2E_IMAGE_REPO="${REGISTRY_ADDRESS}/${REGISTRY_PROJECT}/" \
+            ${GODOG_TAGS:+TAGS="${GODOG_TAGS}"}
+
+      - name: Run the conformance checks
+        # Overlay-defined Go checks with no Harbor stack; nightly only, even after a failed suite.
+        if: ${{ !cancelled() && steps.megamerge.outcome == 'success' && env.SUITE == 'nightly' }}
+        run: task e2e:conformance
+
+      - name: Say that no suite ran
+        # Without the megamerge there is no suite and no working e2e:report.
+        if: ${{ always() && steps.megamerge.outcome != 'success' }}
+        run: |
+          message="The suite did not run on ${TAG}: main, the patch branches and ${OVERLAY} were not merged. See the first failed step."
+          echo "::notice::${message}"
+          echo "${message}" >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Render the report
+        # always(): a failing run is exactly when the report is worth having.
+        if: ${{ always() && steps.megamerge.outcome == 'success' }}
+        run: |
+          task e2e:report \
+            REPORT_TITLE="E2E — ${TAG}" \
+            REPORT_EXTRA="| Images | \`${REGISTRY_ADDRESS}/${REGISTRY_PROJECT}\` @ \`${TAG}\` |"
+
+      - name: Upload the reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-${{ inputs.tag }}
+          path: |
+            reports/html/
+            reports/e2e-cucumber.json
+            reports/e2e-junit-*.xml
+            reports/*.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  report:
+    name: Scenario Counts
+    # Its own job because a reusable workflow does not carry outputs out of a
+    # failed one, and a failed suite is exactly when the counts are wanted.
+    needs: [e2e]
+    if: ${{ always() }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      scenarios_total: ${{ steps.counts.outputs.total }}
+      scenarios_passed: ${{ steps.counts.outputs.passed }}
+      scenarios_failed: ${{ steps.counts.outputs.failed }}
+    steps:
+      - name: Download the reports
+        id: download
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: e2e-${{ inputs.tag }}
+          path: reports
+
+      - name: Count the scenarios
+        id: counts
+        run: |
+          report=reports/e2e-cucumber.json
+          # Absent when the run died before the suite wrote anything. Empty
+          # outputs, not zeroes: "no report" is not "nothing passed".
+          if [ ! -s "${report}" ]; then
+            echo "::notice::no cucumber report; scenario counts unavailable"
+            exit 0
+          fi
+          total=$(jq '[.[].elements[]?] | length' "${report}")
+          failed=$(jq '[.[].elements[]? | select(any(.steps[]?; .result.status != "passed"))] | length' "${report}")
+          echo "total=${total}" >> "$GITHUB_OUTPUT"
+          echo "failed=${failed}" >> "$GITHUB_OUTPUT"
+          echo "passed=$((total - failed))" >> "$GITHUB_OUTPUT"
+          echo "::notice::e2e scenarios: $((total - failed))/${total} passed"

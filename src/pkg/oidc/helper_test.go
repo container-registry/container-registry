@@ -17,6 +17,7 @@
 package oidc
 
 import (
+	"context"
 	"encoding/json"
 	"net/url"
 	"os"
@@ -120,7 +121,7 @@ func TestAuthCodeURL(t *testing.T) {
 
 func TestTestEndpoint(t *testing.T) {
 	c1 := Conn{
-		URL:        googleEndpoint,
+		URL:        "https://" + googleHost,
 		VerifyCert: true,
 	}
 	c2 := Conn{
@@ -547,7 +548,7 @@ func TestInjectGroupsToUser(t *testing.T) {
 	}
 	for _, c := range cases {
 		u := c.old
-		InjectGroupsToUser(c.userInfo, u, mockPopulateGroups)
+		InjectGroupsToUser(context.Background(), c.userInfo, u, mockPopulateGroups)
 		assert.Equal(t, *c.new, *u)
 	}
 }

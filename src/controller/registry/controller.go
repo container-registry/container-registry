@@ -16,7 +16,9 @@ package registry
 
 import (
 	"context"
+	stderrors "errors"
 	"math/rand"
+	neturl "net/url"
 	"strings"
 	"time"
 
@@ -29,6 +31,7 @@ import (
 	"github.com/goharbor/harbor/src/pkg"
 	"github.com/goharbor/harbor/src/pkg/project"
 	"github.com/goharbor/harbor/src/pkg/reg"
+	adp "github.com/goharbor/harbor/src/pkg/reg/adapter"
 	"github.com/goharbor/harbor/src/pkg/reg/model"
 	"github.com/goharbor/harbor/src/pkg/replication"
 )
@@ -53,6 +56,10 @@ type Controller interface {
 	Delete(ctx context.Context, id int64) (err error)
 	// GetInfo returns the basic information and capabilities of the registry
 	GetInfo(ctx context.Context, id int64) (info *model.RegistryInfo, err error)
+	// Preview resolves what copying repository:reference from the registry with the file filter
+	// would produce, without copying. Only registries whose adapter is an adapter.ArtifactResolver
+	// support it, see RegistryInfo.SupportedPreview.
+	Preview(ctx context.Context, id int64, repository, reference string, filter *model.FileFilter) (result *model.ResolveResult, err error)
 	// IsHealthy checks whether the provided registry is healthy or not
 	IsHealthy(ctx context.Context, registry *model.Registry) (healthy bool, err error)
 	// ListRegistryProviderTypes returns all the registered registry provider type
@@ -92,7 +99,9 @@ func (c *controller) validate(ctx context.Context, registry *model.Registry) err
 	if len(registry.Name) > 64 {
 		return errors.New(nil).WithCode(errors.BadRequestCode).WithMessage("the max length of name is 64")
 	}
-	url, err := lib.ValidateURL(registry.URL)
+	// a registry endpoint is only ever spoken to over HTTP; the default scheme
+	// set of ValidateURL also admits ftp/s3/sftp, which net/http cannot dial
+	url, err := lib.ValidateURL(registry.URL, "http", "https")
 	if err != nil {
 		return err
 	}
@@ -170,15 +179,42 @@ func (c *controller) Delete(ctx context.Context, id int64) error {
 }
 
 func (c *controller) IsHealthy(ctx context.Context, registry *model.Registry) (bool, error) {
+	// the Harbor adapter probes /api/version while the adapter is built, so an
+	// unreachable endpoint surfaces from CreateAdapter rather than HealthCheck
 	adapter, err := c.regMgr.CreateAdapter(ctx, registry)
 	if err != nil {
-		return false, err
+		return false, unreachableEndpointError(registry.URL, err)
 	}
 	status, err := adapter.HealthCheck()
 	if err != nil {
-		return false, err
+		return false, unreachableEndpointError(registry.URL, err)
 	}
 	return status == model.Healthy, nil
+}
+
+// unreachableEndpointError maps a transport failure onto a bad request.
+//
+// net/http returns *url.Error for every failure that stops an HTTP exchange
+// from completing, and each one describes the endpoint the caller supplied
+// rather than a fault inside Harbor:
+//
+//   - the host does not resolve, or the connection is refused or times out
+//   - the scheme is one net/http cannot dial
+//   - the TLS handshake fails, including an untrusted or mismatched
+//     certificate, which the caller fixes with insecure or ca_certificate
+//
+// All of them are a 400 deliberately: the caller has to change what it sent.
+// The message keeps the cause verbatim so the specific reason is visible even
+// though the prefix is shared. Every other error is passed through untouched,
+// so a genuine internal failure keeps its own code, as does a registry that
+// answers over HTTP with a status Harbor did not expect.
+func unreachableEndpointError(url string, err error) error {
+	var urlErr *neturl.Error
+	if !stderrors.As(err, &urlErr) {
+		return err
+	}
+	return errors.New(nil).WithCode(errors.BadRequestCode).
+		WithMessagef("failed to reach the registry endpoint %s: %v", url, err)
 }
 
 func (c *controller) GetInfo(ctx context.Context, id int64) (*model.RegistryInfo, error) {
@@ -205,6 +241,7 @@ func (c *controller) GetInfo(ctx context.Context, id int64) (*model.RegistryInfo
 		info.SupportedTriggers = append(info.SupportedTriggers, model.TriggerTypeEventBased)
 	}
 	info = process(info)
+	_, info.SupportedPreview = adapter.(adp.ArtifactResolver)
 	return info, nil
 }
 
@@ -324,6 +361,8 @@ func process(info *model.RegistryInfo) *model.RegistryInfo {
 	})
 	in.SupportedResourceFilters = filters
 	in.SupportedCopyByChunk = info.SupportedCopyByChunk
+	in.SupportedRevisionTag = info.SupportedRevisionTag
+	in.SourceOnly = info.SourceOnly
 
 	return in
 }

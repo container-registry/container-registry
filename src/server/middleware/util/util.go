@@ -17,7 +17,9 @@ package util
 import (
 	"fmt"
 	"net/http"
+	"os"
 	"path"
+	"strconv"
 	"strings"
 
 	"github.com/goharbor/harbor/src/common/api"
@@ -29,6 +31,12 @@ import (
 	"github.com/goharbor/harbor/src/pkg/accessory/model"
 	"github.com/goharbor/harbor/src/pkg/distribution"
 )
+
+// legacySignerPullEnv turns the content-trust signer-pull exemption off. Default (unset/empty)
+// is enabled, so that a cosign or notation client can still pull the unsigned manifest it is
+// about to sign. A malformed value fails closed. Set through the compose variable of the same
+// name, or the equivalent chart value.
+const legacySignerPullEnv = "CONTENT_TRUST_LEGACY_SIGNER_PULL_ENABLED"
 
 // ParseProjectName parse project name from v2 and v2.0 API URL path
 func ParseProjectName(r *http.Request) string {
@@ -62,15 +70,18 @@ func ParseProjectName(r *http.Request) string {
 func SkipPolicyChecking(r *http.Request, projectID, artID int64) (bool, error) {
 	secCtx, ok := security.FromContext(r.Context())
 
-	// 1, scanner pull access can bypass.
-	// 2, cosign/notation pull can bypass, it needs to pull the manifest before pushing the signature.
-	// 3, pull cosign/notation signature can bypass.
+	// Scanner pull is authorised by the scanner-pull RBAC action, which is carried in the
+	// signed bearer token's scope and cannot be forged, so it may bypass the policy.
+	//
+	// The former cosign/notation exemptions here were gated on the request User-Agent, a
+	// fully client-controlled string (CWE-807): any push-capable
+	// principal could skip both the content-trust and the vulnerability-prevention policy by
+	// sending "User-Agent: cosign". They have been removed. A genuinely signed artifact is
+	// still recognised below by its actual signature accessory, not by any client header.
+	// The pull-before-first-signature bootstrap for content-trust is preserved, opt-in only,
+	// by the content-trust middleware via LegacySignerBootstrapPull.
 	if ok && secCtx.Name() == "v2token" {
-		if secCtx.Can(r.Context(), rbac.ActionScannerPull, project.NewNamespace(projectID).Resource(rbac.ResourceRepository)) ||
-			(secCtx.Can(r.Context(), rbac.ActionPush, project.NewNamespace(projectID).Resource(rbac.ResourceRepository)) &&
-				strings.Contains(r.UserAgent(), "cosign")) ||
-			(secCtx.Can(r.Context(), rbac.ActionPush, project.NewNamespace(projectID).Resource(rbac.ResourceRepository)) &&
-				strings.Contains(r.UserAgent(), "notation")) {
+		if secCtx.Can(r.Context(), rbac.ActionScannerPull, project.NewNamespace(projectID).Resource(rbac.ResourceRepository)) {
 			return true, nil
 		}
 	}
@@ -84,4 +95,40 @@ func SkipPolicyChecking(r *http.Request, projectID, artID int64) (bool, error) {
 	}
 
 	return false, nil
+}
+
+// LegacySignerPullEnabled reports whether the legacy, User-Agent-based signer-pull exemption
+// for the content-trust policy is in effect. It is on by default.
+//
+// The exemption exists so a signing client (cosign/notation) can pull an as-yet unsigned
+// subject manifest in order to create its first signature under an enabled content-trust
+// policy, which is how those clients have always worked; enforcing the policy on that pull
+// breaks signing on upgrade. Its only signal is the client-supplied User-Agent, which is
+// spoofable (CWE-807), so an operator who would rather no push-capable principal could read
+// unsigned manifests sets legacySignerPullEnv to false. A malformed value fails closed. The
+// exemption never applies to the vulnerability-prevention policy.
+func LegacySignerPullEnabled() bool {
+	value := strings.TrimSpace(os.Getenv(legacySignerPullEnv))
+	if value == "" {
+		return true
+	}
+	enabled, err := strconv.ParseBool(value)
+	return err == nil && enabled
+}
+
+// LegacySignerBootstrapPull reports whether the request looks like a push-capable signing
+// client fetching a subject manifest before pushing its first signature. The decision
+// includes the client-supplied User-Agent and is therefore spoofable, so callers must gate
+// it behind LegacySignerPullEnabled and must never use it for the vulnerability-prevention
+// policy.
+func LegacySignerBootstrapPull(r *http.Request, projectID int64) bool {
+	secCtx, ok := security.FromContext(r.Context())
+	if !ok || secCtx.Name() != "v2token" {
+		return false
+	}
+	if !secCtx.Can(r.Context(), rbac.ActionPush, project.NewNamespace(projectID).Resource(rbac.ResourceRepository)) {
+		return false
+	}
+	ua := r.UserAgent()
+	return strings.Contains(ua, "cosign") || strings.Contains(ua, "notation")
 }

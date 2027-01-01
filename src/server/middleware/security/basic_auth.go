@@ -59,6 +59,13 @@ func GetClientIP(r *http.Request) string {
 			return truncateRunes(ip.String(), maxClientIPLen)
 		}
 	}
+	if ip := parseIP(r.RemoteAddr); ip != nil {
+		return ip.String()
+	}
+	// net.ParseIP rejects zoned IPv6 such as fe80::1%eth0; keep the host, drop the port
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil && host != "" {
+		return truncateRunes(host, maxClientIPLen)
+	}
 	return truncateRunes(r.RemoteAddr, maxClientIPLen)
 }
 
@@ -98,13 +105,13 @@ func (b *basicAuth) Generate(req *http.Request) security.Context {
 	if !ok {
 		return nil
 	}
-
-	// In OIDC/LDAP/UAA modes only the admin uses basic auth; other principals are
-	// handled by earlier generators (robot, OIDC CLI), so skipping them spares a
-	// useless auth-backend round-trip. Empty mode is treated as DB auth (as in
-	// auth.Login) so a config lookup failure can't lock out basic auth.
+	// In OIDC mode only the admin uses basic auth: users carry CLI secrets and
+	// robots carry JWTs, both resolved by earlier generators, so skipping the
+	// rest spares a useless auth-backend round-trip for credential probes. LDAP
+	// and UAA users have no other way in: their password is their basic auth
+	// for the API and for docker login, so those modes are not skipped.
 	authMode := lib.GetAuthMode(req.Context())
-	if authMode != "" && authMode != common.DBAuth && !auth.IsSuperUser(req.Context(), username) {
+	if authMode == common.OIDCAuth && !auth.IsSuperUser(req.Context(), username) {
 		log.Debugf("basic auth skipped for user %s, auth mode is %s", username, authMode)
 		return nil
 	}

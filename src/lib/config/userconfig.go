@@ -193,6 +193,11 @@ func GDPRSetting(ctx context.Context) (*cfgModels.GDPRSetting, error) {
 	}, nil
 }
 
+// APIDocsEnable returns a bool to indicate whether the API documentation page is served
+func APIDocsEnable(ctx context.Context) bool {
+	return DefaultMgr().Get(ctx, common.APIDocsEnable).GetBool()
+}
+
 // NotificationEnable returns a bool to indicates if notification enabled in harbor
 func NotificationEnable(ctx context.Context) bool {
 	return DefaultMgr().Get(ctx, common.NotificationEnable).GetBool()
@@ -262,6 +267,25 @@ func ScannerSkipUpdatePullTime(ctx context.Context) bool {
 // BannerMessage returns the customized banner message
 func BannerMessage(ctx context.Context) string {
 	return DefaultMgr().Get(ctx, common.BannerMessage).GetString()
+}
+
+// DefaultProjectName returns the project that catches repositories pushed or
+// pulled without a project segment; empty disables the fallback
+func DefaultProjectName(ctx context.Context) string {
+	if DefaultMgr() == nil {
+		return ""
+	}
+	return DefaultMgr().Get(ctx, common.DefaultProjectName).GetString()
+}
+
+// StoredDefaultProjectName reads default_project_name from the database, not this replica's cache
+func StoredDefaultProjectName(ctx context.Context) (string, error) {
+	cfgs, err := GetCfgManager(ctx).GetItemFromDriver(ctx, common.DefaultProjectName)
+	if err != nil {
+		return "", err
+	}
+	name, _ := cfgs[common.DefaultProjectName].(string)
+	return name, nil
 }
 
 // AuditLogEventEnabled returns the audit log enabled setting for a specific event_type, such as delete_user, create_user

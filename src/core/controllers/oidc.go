@@ -16,7 +16,6 @@ package controllers
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -34,6 +33,7 @@ import (
 	"github.com/goharbor/harbor/src/lib/log"
 	"github.com/goharbor/harbor/src/pkg/notification"
 	"github.com/goharbor/harbor/src/pkg/oidc"
+	"github.com/goharbor/harbor/src/server/middleware/session"
 
 	"go.pinniped.dev/pkg/oidcclient/pkce"
 )
@@ -208,7 +208,7 @@ func (oc *OIDCController) Callback() {
 		oc.SendError(err)
 		return
 	}
-	oidc.InjectGroupsToUser(info, u)
+	oidc.InjectGroupsToUser(ctx, info, u)
 	um, err := ctluser.Ctl.Get(ctx, u.UserID, &ctluser.Option{WithOIDCInfo: true})
 	if err != nil {
 		oc.SendError(err)
@@ -254,6 +254,7 @@ func (oc *OIDCController) RedirectLogout() {
 		oc.SendInternalServerError(err)
 		return
 	}
+	session.SecureDestroyedCookie(oc.Ctx.ResponseWriter)
 	if sessionData == nil {
 		log.Warningf("OIDC session token not found.")
 		oc.Controller.Redirect("/account/sign-in", http.StatusFound)
@@ -266,8 +267,8 @@ func (oc *OIDCController) RedirectLogout() {
 		return
 	}
 	if oidcSettings == nil {
-		log.Error("OIDC settings is missing.")
-		oc.SendInternalServerError(fmt.Errorf("OIDC settings is missing"))
+		log.Error("OIDC settings are missing.")
+		oc.SendInternalServerError(fmt.Errorf("OIDC settings are missing"))
 		return
 	}
 	if !oidcSettings.Logout {
@@ -286,17 +287,8 @@ func (oc *OIDCController) RedirectLogout() {
 		oc.SendInternalServerError(err)
 		return
 	}
-	if token.RefreshToken != "" {
-		sessionType, err := getSessionType(token.RefreshToken)
-		if err == nil {
-			// If the session is offline, try best to revoke the refresh token.
-			if strings.ToLower(sessionType) == "offline" && oidc.EndpointsClaims.RevokeURL != "" {
-				if err := oidc.RevokeOIDCRefreshToken(oidc.EndpointsClaims.RevokeURL, token.RefreshToken, oidcSettings.ClientID, oidcSettings.ClientSecret, oidcSettings.VerifyCert); err != nil {
-					log.Warningf("Failed to revoke the offline session: %v", err)
-				}
-			}
-		}
-	}
+	// The refresh token of the session is not revoked: it is the same token stored with the user's CLI secret,
+	// revoking it would invalidate the CLI secret on every UI logout.
 	if token.RawIDToken == "" {
 		log.Warning("Empty ID token for offline session.")
 		oc.Controller.Redirect("/account/sign-in", http.StatusFound)
@@ -344,7 +336,7 @@ func userOnboard(ctx context.Context, oc *OIDCController, info *oidc.UserInfo, u
 		OIDCUserMeta: &oidcUser,
 		Comment:      oidcUserComment,
 	}
-	oidc.InjectGroupsToUser(info, user)
+	oidc.InjectGroupsToUser(ctx, info, user)
 
 	log.Debugf("User created: %v\n", user.Username)
 
@@ -418,25 +410,4 @@ func secretAndToken(tokenBytes []byte) (string, string, error) {
 		return "", "", err
 	}
 	return secret, token, nil
-}
-
-// getSessionType determines if the session is offline by decoding the refresh token or not
-func getSessionType(refreshToken string) (string, error) {
-	parts := strings.Split(refreshToken, ".")
-	if len(parts) != 3 {
-		return "", errors.Errorf("invalid refresh token")
-	}
-	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		return "", errors.Errorf("failed to decode refresh token: %v", err)
-	}
-	var claims map[string]any
-	if err := json.Unmarshal(payload, &claims); err != nil {
-		return "", errors.Errorf("failed to unmarshal refresh token: %v", err)
-	}
-	typ, ok := claims["typ"].(string)
-	if !ok {
-		return "", errors.New("missing 'typ' claim in refresh token")
-	}
-	return typ, nil
 }

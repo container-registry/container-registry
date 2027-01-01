@@ -41,16 +41,19 @@ func NewBuilderForUser(user *models.User, ctl project.Controller) RBACUserBuilde
 			}
 		}
 
-		roles, err := ctl.ListRoles(ctx, p.ProjectID, user)
+		roleIDs, err := ctl.ListRoles(ctx, p.ProjectID, user)
 		if err != nil {
 			log.Errorf("failed to list roles: %v", err)
 			return nil
 		}
 
+		// Every role is a row, so there is nothing to branch on here and
+		// nothing to load: the ids go through, and what they grant is already
+		// in memory.
 		return &rbacUser{
 			project:      p,
 			username:     user.Username,
-			projectRoles: roles,
+			projectRoles: roleIDs,
 		}
 	}
 }
@@ -59,14 +62,16 @@ func NewBuilderForUser(user *models.User, ctl project.Controller) RBACUserBuilde
 func NewBuilderForPolicies(username string, policies []*types.Policy,
 	filters ...func(*proModels.Project, []*types.Policy) []*types.Policy) RBACUserBuilder {
 	return func(_ context.Context, p *proModels.Project) types.RBACUser {
+		// the builder runs once per project, so each one starts from the full list
+		kept := policies
 		for _, filter := range filters {
-			policies = filter(p, policies)
+			kept = filter(p, kept)
 		}
 
 		return &rbacUser{
 			project:  p,
 			username: username,
-			policies: policies,
+			policies: kept,
 		}
 	}
 }
