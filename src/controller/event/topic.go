@@ -360,11 +360,11 @@ func (s *ScanImageEvent) ResolveToAuditLog() (*model.AuditLogExt, error) {
 	if user == "" { // scheduled Scan All
 		user = secret.JobserviceUser
 	}
-	desc := scanText(s.Scanner, s.Artifact.Repository, s.Artifact.Digest)
+	desc := scanText(s.ScanType, s.Scanner, s.Artifact.Repository, s.Artifact.Digest)
 	return &model.AuditLogExt{
 		ProjectID:            s.Artifact.NamespaceID,
 		OpTime:               s.OccurAt,
-		Operation:            "scan",
+		Operation:            "scan", // also for an SBOM: disable and purge lists match scan_artifact
 		Username:             user,
 		ResourceType:         ResourceTypeArtifact,
 		IsSuccessful:         s.EventType == TopicScanningCompleted,
