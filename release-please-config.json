@@ -1,6 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
   "bootstrap-sha": "123fb099df0cc04c99bdb92f01a6da552fafd0fd",
+  "last-release-sha": "2862ead965368458e1192268828f524262cf8122",
   "pull-request-header": "This PR prepares the next release based on conventional commits. On main, .release-please-manifest.json tracks the release version and VERSION is advanced to the following minor development target before the PR is merged.",
   "pull-request-title-pattern": "chore: release ${version}",
   "release-type": "go",
