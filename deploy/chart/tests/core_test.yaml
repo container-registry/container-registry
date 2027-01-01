@@ -15,6 +15,21 @@ templates:
 chart:
   appVersion: v2.17.0
 tests:
+  # A restart during a schema migration leaves the database marked dirty.
+  - it: should give database migrations five minutes before the startup probe fails
+    template: templates/core.deployment.yaml
+    set:
+      externalURL: https://harbor.example.com
+      database.host: postgres.example.com
+      harborAdminPassword: Harbor12345
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.periodSeconds
+          value: 2
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.failureThreshold
+          value: 150
+
   # Pins: image string is composed by chart from image.registry + image.repository + image.tag.
   - it: should compose image from registry + repository + tag
     template: templates/core.deployment.yaml
@@ -331,6 +346,26 @@ tests:
               secretKeyRef:
                 name: core-id
                 key: secret
+
+  # Pins: registry.secret.yaml compares this key to decide whether to keep
+  # the htpasswd line.
+  - it: should render the registry password in the core Secret when core uses an existingSecret
+    template: templates/core.secret.yaml
+    documentIndex: 0
+    set:
+      externalURL: https://harbor.example.com
+      database.host: postgres.example.com
+      harborAdminPassword: Harbor12345
+      core.existingSecret: harbor-core-identity
+      registry.credentials.password: Changed12345
+    asserts:
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-harbor-core
+      - equal:
+          path: data.REGISTRY_CREDENTIAL_PASSWORD
+          value: Changed12345
+          decodeBase64: true
 
   # Pins: existingXsrfSecret must reach the pod as explicit CSRF_KEY env
   # (it suppresses CSRF_KEY in the generated Secret).

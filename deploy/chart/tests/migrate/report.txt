@@ -55,7 +55,7 @@ INFO — mapped automatically (17)
       jobservice.config is the verbatim jobservice config.yml now — Helm deep-merges it over the chart default.
   * trivy.enabled
       -> trivy.enabled
-      Default flipped to false in this chart — kept enabled because your 2.x values had it on.
+      Default flipped to false in this chart — kept enabled because 2.x runs Trivy unless trivy.enabled is false.
   * persistence.imageChartStorage.s3
       -> registry.config.storage.s3
       registry.config is the verbatim distribution config.yml — every s3 field passes through unchanged. For MinIO / Ceph RGW / SeaweedFS also set forcepathstyle true.

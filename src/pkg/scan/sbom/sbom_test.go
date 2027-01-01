@@ -140,7 +140,7 @@ type SBOMTestSuite struct {
 	scannerController *scannerTest.Controller
 }
 
-func (suite *SBOMTestSuite) SetupSuite() {
+func (suite *SBOMTestSuite) SetupTest() {
 	suite.sbomManager = &sbomTest.Manager{}
 	suite.taskMgr = &taskTest.Manager{}
 	suite.artifactCtl = &artifactTest.Controller{}
@@ -213,16 +213,18 @@ func (suite *SBOMTestSuite) TestMakeReportPlaceHolder() {
 			},
 		},
 	}
-	mock.OnAnything(suite.sbomManager, "GetBy").Return([]*sbomModel.Report{{UUID: "uuid"}}, nil).Once()
-	mock.OnAnything(suite.sbomManager, "Create").Return("uuid", nil).Once()
-	mock.OnAnything(suite.sbomManager, "Delete").Return(nil).Once()
+	mock.OnAnything(suite.sbomManager, "GetBy").Return([]*sbomModel.Report{{UUID: "uuid", MimeType: v1.MimeTypeSBOMReport}}, nil).Once()
+	mock.OnAnything(suite.sbomManager, "Update").Return(nil).Once()
 	mock.OnAnything(suite.taskMgr, "ListScanTasksByReportUUID").Return([]*task.Task{{Status: "Success"}}, nil)
 	mock.OnAnything(suite.taskMgr, "IsTaskFinished").Return(true).Once()
 	mock.OnAnything(suite.artifactCtl, "Get").Return(art, nil)
 	mock.OnAnything(suite.artifactCtl, "Delete").Return(nil)
 	rps, err := suite.handler.MakePlaceHolder(ctx, art, r)
 	require.NoError(suite.T(), err)
-	suite.Equal(1, len(rps))
+	suite.Require().Equal(1, len(rps))
+	suite.Equal("uuid", rps[0].UUID, "the existing report must be reused")
+	suite.NotEmpty(rps[0].Status, "an existing report must not count as a new row")
+	suite.artifactCtl.AssertNotCalled(suite.T(), "Delete", mock.Anything, mock.Anything)
 }
 
 func (suite *SBOMTestSuite) TestGetSBOMSummary() {

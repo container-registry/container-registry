@@ -132,7 +132,7 @@ jobs:
 
       # The suite signs and verifies an artifact; the runner image has no cosign.
       - name: Install cosign
-        uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: Setup Go
         uses: $/.github/actions/setup-go-cached
@@ -197,9 +197,17 @@ jobs:
         if: ${{ !cancelled() && steps.megamerge.outcome == 'success' && env.SUITE == 'nightly' }}
         run: task e2e:conformance
 
+      - name: Say that no suite ran
+        # Without the megamerge there is no suite and no working e2e:report.
+        if: ${{ always() && steps.megamerge.outcome != 'success' }}
+        run: |
+          message="The suite did not run on ${TAG}: main, the patch branches and ${OVERLAY} were not merged. See the first failed step."
+          echo "::notice::${message}"
+          echo "${message}" >> "${GITHUB_STEP_SUMMARY}"
+
       - name: Render the report
         # always(): a failing run is exactly when the report is worth having.
-        if: ${{ always() }}
+        if: ${{ always() && steps.megamerge.outcome == 'success' }}
         run: |
           task e2e:report \
             REPORT_TITLE="E2E — ${TAG}" \

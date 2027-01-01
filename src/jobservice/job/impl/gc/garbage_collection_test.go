@@ -20,9 +20,11 @@ import (
 	"bytes"
 	"context"
 	"testing"
+	"time"
 
 	"github.com/docker/distribution/manifest/schema2"
 	"github.com/stretchr/testify/assert"
+	testifymock "github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/suite"
 
 	"github.com/goharbor/harbor/src/pkg/registry/gcclient"
@@ -32,6 +34,7 @@ import (
 	"github.com/goharbor/harbor/src/jobservice/tests"
 	"github.com/goharbor/harbor/src/lib/errors"
 	"github.com/goharbor/harbor/src/lib/log"
+	"github.com/goharbor/harbor/src/lib/q"
 	pkgart "github.com/goharbor/harbor/src/pkg/artifact"
 	"github.com/goharbor/harbor/src/pkg/artifactrash/model"
 	pkg_blob "github.com/goharbor/harbor/src/pkg/blob/models"
@@ -153,6 +156,32 @@ func (suite *gcTestSuite) TestRemoveUntaggedBlobs() {
 	suite.NotPanics(func() {
 		gc.markOrSweepUntaggedBlobs(ctx)
 	})
+}
+
+func (suite *gcTestSuite) TestRemoveUntaggedBlobsWindowIsUTC() {
+	local := time.Local
+	time.Local = time.FixedZone("Asia/Kolkata", 5*60*60+30*60)
+	defer func() { time.Local = local }()
+
+	ctx := &mockjobservice.MockJobContext{}
+	ctx.On("GetLogger").Return(&mockjobservice.MockJobLogger{})
+	ctx.On("OPCommand").Return(job.NilCommand, false)
+	mock.OnAnything(suite.projectCtl, "List").Return([]*proModels.Project{{ProjectID: 1234}}, nil)
+
+	var cutoff string
+	mock.OnAnything(suite.blobMgr, "List").Run(func(args testifymock.Arguments) {
+		cutoff = args.Get(1).(*q.Query).Keywords["update_time"].(*q.Range).Max.(string)
+	}).Return([]*pkg_blob.Blob{}, nil)
+	mock.OnAnything(suite.blobMgr, "CleanupAssociationsForProject").Return(nil)
+
+	gc := &GarbageCollector{blobMgr: suite.blobMgr, timeWindowHours: 2}
+	_, err := gc.markOrSweepUntaggedBlobs(ctx)
+	suite.Require().NoError(err)
+
+	// read the cutoff the way a column without a zone does: the offset is ignored
+	stored, err := time.Parse("2006-01-02T15:04:05", cutoff[:19])
+	suite.Require().NoError(err)
+	suite.WithinDuration(time.Now().Add(-2*time.Hour), stored, time.Minute)
 }
 
 func (suite *gcTestSuite) TestInit() {
