@@ -158,59 +158,203 @@
                     </clr-control-error>
                 </div>
             </div>
-            <!-- access_key -->
-            <clr-input-container>
-                <label>{{ 'DESTINATION.ACCESS_ID' | translate }}</label>
-                <input
-                    autocomplete="off"
-                    clrInput
-                    type="text"
-                    placeholder="Access ID"
-                    id="destination_access_key"
-                    [disabled]="testOngoing"
-                    [readonly]="target.type === 'google-gcr' || !editable"
-                    [(ngModel)]="target.credential.access_key"
-                    size="30"
-                    name="access_key"
-                    #access_key="ngModel" />
-            </clr-input-container>
-            <!-- access_secret -->
-            <div class="clr-form-control">
-                <label for="destination_password" class="clr-control-label">{{
-                    'DESTINATION.ACCESS_SECRET' | translate
-                }}</label>
-                <div class="clr-control-container">
-                    <div class="clr-textarea-wrapper mt-0">
-                        <input
-                            autocomplete="off"
-                            class="clr-input"
-                            *ngIf="isNormalCredential(); else gcr_secret"
-                            type="password"
-                            placeholder="Access Secret"
-                            id="destination_password"
-                            [disabled]="testOngoing"
-                            [readonly]="!editable"
-                            [(ngModel)]="target.credential.access_secret"
-                            size="30"
-                            name="access_secret"
-                            #access_secret="ngModel" />
-                        <ng-template #gcr_secret>
-                            <textarea
+            <ng-container *ngIf="isHelmRepository">
+                <!-- further chart repositories, in search order -->
+                <div class="clr-form-control">
+                    <label class="clr-control-label">{{
+                        'DESTINATION.HELM_REPOSITORIES' | translate
+                    }}</label>
+                    <div class="clr-control-container">
+                        <div
+                            class="helm-repository"
+                            [class.clr-error]="
+                                repositoryUrl.invalid &&
+                                (repositoryUrl.dirty || repositoryUrl.touched)
+                            "
+                            *ngFor="
+                                let repository of target.additional_urls;
+                                let i = index;
+                                let last = last;
+                                trackBy: trackByIndex
+                            ">
+                            <input
                                 autocomplete="off"
+                                class="clr-input"
                                 type="text"
-                                row="3"
-                                placeholder="Json Secret"
-                                class="clr-textarea"
+                                id="helm_repository_{{ i }}"
+                                name="helmRepository{{ i }}"
+                                size="28"
+                                maxlength="256"
+                                placeholder="https://charts.example.com"
+                                required
+                                pattern=".*\S.*"
+                                #repositoryUrl="ngModel"
+                                [(ngModel)]="target.additional_urls[i]"
+                                [disabled]="testOngoing"
+                                [readonly]="!editable"
+                                [attr.aria-label]="
+                                    'DESTINATION.HELM_REPOSITORY_URL'
+                                        | translate : { number: i + 2 }
+                                " />
+                            <button
+                                type="button"
+                                class="btn btn-link btn-icon helm-repository-up"
+                                (click)="moveRepositoryUp(i)"
+                                [disabled]="inProgress || !editable"
+                                [title]="
+                                    'DESTINATION.HELM_REPOSITORY_UP' | translate
+                                "
+                                [attr.aria-label]="
+                                    'DESTINATION.HELM_REPOSITORY_UP' | translate
+                                ">
+                                <clr-icon shape="angle" dir="up"></clr-icon>
+                            </button>
+                            <button
+                                type="button"
+                                class="btn btn-link btn-icon helm-repository-down"
+                                (click)="moveRepositoryUp(i + 1)"
+                                [disabled]="inProgress || !editable || last"
+                                [title]="
+                                    'DESTINATION.HELM_REPOSITORY_DOWN'
+                                        | translate
+                                "
+                                [attr.aria-label]="
+                                    'DESTINATION.HELM_REPOSITORY_DOWN'
+                                        | translate
+                                ">
+                                <clr-icon shape="angle" dir="down"></clr-icon>
+                            </button>
+                            <button
+                                type="button"
+                                class="btn btn-link btn-icon helm-repository-remove"
+                                (click)="removeRepository(i)"
+                                [disabled]="inProgress || !editable"
+                                [title]="
+                                    'DESTINATION.HELM_REPOSITORY_REMOVE'
+                                        | translate
+                                "
+                                [attr.aria-label]="
+                                    'DESTINATION.HELM_REPOSITORY_REMOVE'
+                                        | translate
+                                ">
+                                <clr-icon shape="trash"></clr-icon>
+                            </button>
+                            <clr-control-error
+                                *ngIf="
+                                    repositoryUrl.invalid &&
+                                    (repositoryUrl.dirty ||
+                                        repositoryUrl.touched)
+                                ">
+                                {{ 'DESTINATION.URL_IS_REQUIRED' | translate }}
+                            </clr-control-error>
+                        </div>
+                        <button
+                            type="button"
+                            id="helm_repository_add"
+                            class="btn btn-link btn-sm helm-repository-add"
+                            (click)="addRepository()"
+                            [disabled]="
+                                inProgress ||
+                                !editable ||
+                                repositoryLimitReached
+                            ">
+                            <clr-icon shape="plus"></clr-icon>
+                            {{ 'DESTINATION.HELM_REPOSITORY_ADD' | translate }}
+                        </button>
+                        <span class="clr-subtext">{{
+                            'DESTINATION.HELM_REPOSITORIES_HELPER' | translate
+                        }}</span>
+                    </div>
+                </div>
+                <clr-toggle-container>
+                    <label for="helm_any_public">{{
+                        'DESTINATION.HELM_ANY_PUBLIC' | translate
+                    }}</label>
+                    <clr-toggle-wrapper>
+                        <input
+                            type="checkbox"
+                            clrToggle
+                            id="helm_any_public"
+                            name="anyPublicRepository"
+                            [disabled]="
+                                testOngoing || !editable || target.insecure
+                            "
+                            [(ngModel)]="target.any_public_repository" />
+                    </clr-toggle-wrapper>
+                    <clr-control-helper>{{
+                        'DESTINATION.HELM_ANY_PUBLIC_HELPER' | translate
+                    }}</clr-control-helper>
+                </clr-toggle-container>
+            </ng-container>
+            <ng-container *ngIf="loginAllowed(target); else noLogin">
+                <!-- access_key -->
+                <clr-input-container>
+                    <label>{{ 'DESTINATION.ACCESS_ID' | translate }}</label>
+                    <input
+                        autocomplete="off"
+                        clrInput
+                        type="text"
+                        placeholder="Access ID"
+                        id="destination_access_key"
+                        [disabled]="testOngoing"
+                        [readonly]="target.type === 'google-gcr' || !editable"
+                        [(ngModel)]="target.credential.access_key"
+                        size="30"
+                        name="access_key"
+                        #access_key="ngModel" />
+                </clr-input-container>
+                <!-- access_secret -->
+                <div class="clr-form-control">
+                    <label
+                        for="destination_password"
+                        class="clr-control-label"
+                        >{{ 'DESTINATION.ACCESS_SECRET' | translate }}</label
+                    >
+                    <div class="clr-control-container">
+                        <div class="clr-textarea-wrapper mt-0">
+                            <input
+                                autocomplete="off"
+                                class="clr-input"
+                                *ngIf="isNormalCredential(); else gcr_secret"
+                                type="password"
+                                placeholder="Access Secret"
                                 id="destination_password"
                                 [disabled]="testOngoing"
                                 [readonly]="!editable"
                                 [(ngModel)]="target.credential.access_secret"
+                                size="30"
                                 name="access_secret"
-                                #access_secret="ngModel"></textarea>
-                        </ng-template>
+                                #access_secret="ngModel" />
+                            <ng-template #gcr_secret>
+                                <textarea
+                                    autocomplete="off"
+                                    type="text"
+                                    row="3"
+                                    placeholder="Json Secret"
+                                    class="clr-textarea"
+                                    id="destination_password"
+                                    [disabled]="testOngoing"
+                                    [readonly]="!editable"
+                                    [(ngModel)]="
+                                        target.credential.access_secret
+                                    "
+                                    name="access_secret"
+                                    #access_secret="ngModel"></textarea>
+                            </ng-template>
+                        </div>
                     </div>
                 </div>
-            </div>
+            </ng-container>
+            <ng-template #noLogin>
+                <div class="clr-form-control" id="helm_no_login">
+                    <span class="clr-control-label"></span>
+                    <div class="clr-control-container">
+                        <span class="clr-subtext">{{
+                            'DESTINATION.HELM_NO_LOGIN' | translate
+                        }}</span>
+                    </div>
+                </div>
+            </ng-template>
             <!-- Verify Remote Cert -->
             <clr-checkbox-container>
                 <label
@@ -239,7 +383,11 @@
                         clrCheckbox
                         #insecure
                         id="destination_insecure"
-                        [disabled]="testOngoing || !editable"
+                        [disabled]="
+                            testOngoing ||
+                            !editable ||
+                            target.any_public_repository
+                        "
                         name="insecure"
                         [ngModel]="!target.insecure"
                         (ngModelChange)="setInsecureValue($event)" />
@@ -285,7 +433,9 @@
             type="button"
             class="btn btn-outline"
             (click)="testConnection()"
-            [disabled]="inProgress || targetEndpoint?.errors">
+            [disabled]="
+                inProgress || targetEndpoint?.errors || hasBlankRepository
+            ">
             {{ 'DESTINATION.TEST_CONNECTION' | translate }}
         </button>
         <button

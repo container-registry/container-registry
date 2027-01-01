@@ -809,7 +809,17 @@
         "PLACEHOLDER": "Não há endereços cadastrados",
         "CA_CERTIFICATE": "Certificado CA",
         "CA_CERTIFICATE_TOOLTIP": "Forneça um certificado CA codificado em PEM para confiar em certificados CA adicionais para este registro. O CA personalizado será adicionado ao pool de CA do sistema, permitindo que o Harbor confie em certificados assinados pelo sistema e por assinatura personalizada. Deixe em branco para usar apenas o pool de CA do sistema. Este campo está disponível apenas quando 'Verificar Certificado Remoto' está habilitado.",
-        "CA_CERTIFICATE_HELPER": "Opcional. Cole aqui o certificado CA codificado em PEM para confiar em certificados autoassinados ou de CA privadas para este endpoint. O certificado será adicionado ao pool de CA do sistema, não o substituirá."
+        "CA_CERTIFICATE_HELPER": "Opcional. Cole aqui o certificado CA codificado em PEM para confiar em certificados autoassinados ou de CA privadas para este endpoint. O certificado será adicionado ao pool de CA do sistema, não o substituirá.",
+        "HELM_REPOSITORIES": "More Chart Repositories",
+        "HELM_REPOSITORIES_HELPER": "A short chart name is looked up in the endpoint URL first, then in these repositories from top to bottom. The first one that has the chart is used.",
+        "HELM_REPOSITORY_URL": "Chart repository {{number}}",
+        "HELM_REPOSITORY_ADD": "Add chart repository",
+        "HELM_REPOSITORY_UP": "Move up",
+        "HELM_REPOSITORY_DOWN": "Move down",
+        "HELM_REPOSITORY_REMOVE": "Remove",
+        "HELM_ANY_PUBLIC": "Any Public Repository",
+        "HELM_ANY_PUBLIC_HELPER": "Turning this on needs the permission to edit registries, so use it with care: every user of the project can then make Harbor fetch charts from any public host, by their long name (host/path/chart).",
+        "HELM_NO_LOGIN": "A login is only possible with exactly one chart repository and Any Public Repository off. Saving removes a stored login."
     },
     "REPOSITORY": {
         "BUILD_HISTORY": "Histórico de Build",

@@ -74,6 +74,7 @@ Full list: [release notes](https://github.com/container-registry/container-regis
 * **OIDC support**: Authenticates users via OpenID Connect against an external identity provider, with single sign-on into the portal.
 * **Image deletion & garbage collection**: Delete artifacts and reclaim storage by running garbage collection on dangling manifests and unreferenced blobs.
 * **Image signing & verification**: Released images are signed with keyless [cosign](https://github.com/sigstore/cosign) signatures, see [docs/signature-verification.md](docs/signature-verification.md).
+* **Helm chart repositories as OCI**: A proxy cache project serves charts from classic Helm chart repositories to Helm 3.8 and later as OCI artifacts, see [docs/helm-chart-repositories.md](docs/helm-chart-repositories.md).
 * **Graphical user portal**: Browse, search repositories, and manage projects from the web UI.
 * **Auditing**: All repository operations are tracked through logs.
 * **Grafana dashboards**: A [Harbor metrics dashboard](contrib/grafana-dashboard/README.md) and [Security Hub vulnerability dashboard](contrib/grafana-dashboard/security-hub.md), shippable with the Helm chart.

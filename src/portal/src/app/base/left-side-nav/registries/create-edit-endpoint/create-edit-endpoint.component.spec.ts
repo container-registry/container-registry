@@ -657,4 +657,208 @@ describe('CreateEditEndpointComponent (inline template)', () => {
             expect(comp.target.name).toEqual('target_01');
         });
     });
+
+    describe('Helm chart repository', () => {
+        const stable = 'https://charts.example.com/stable';
+        const team = 'https://charts.example.com/team';
+        const other = 'https://charts.example.org';
+        const query = (selector: string): any =>
+            fixture.nativeElement.querySelector(selector);
+        const render = async () => {
+            fixture.detectChanges();
+            await fixture.whenStable();
+            fixture.detectChanges();
+        };
+        const click = async (selector: string) => {
+            query(selector).click();
+            await render();
+        };
+        const type = async (selector: string, value: string) => {
+            query(selector).value = value;
+            query(selector).dispatchEvent(new Event('input'));
+            await render();
+        };
+        const selectType = async (adapter: string) => {
+            query('#adapter').value = adapter;
+            query('#adapter').dispatchEvent(new Event('change'));
+            await render();
+        };
+        const openNew = async (adapter: string) => {
+            comp.adapterList = ['harbor', 'helm-repository'];
+            comp.openCreateEditTarget(true);
+            await render();
+            await selectType(adapter);
+            await type('#destination_name', 'charts');
+            await type('#destination_url', stable);
+        };
+        const openSaved = async (saved: Partial<Endpoint>) => {
+            spy.and.returnValue(
+                of({
+                    ...mockData,
+                    credential: { access_key: '', type: 'basic' },
+                    type: 'helm-repository',
+                    url: stable,
+                    additional_urls: [],
+                    any_public_repository: false,
+                    ...saved,
+                })
+            );
+            comp.openCreateEditTarget(true, 1);
+            await render();
+        };
+        let create: jasmine.Spy;
+        let update: jasmine.Spy;
+        beforeEach(() => {
+            fixture.debugElement.injector.get(ErrorHandler).info = () => {};
+            create = spyOn(endpointService, 'createEndpoint').and.returnValue(
+                of(null)
+            );
+            update = spyOn(endpointService, 'updateEndpoint').and.returnValue(
+                of(null)
+            );
+        });
+
+        it('should leave the form and the request of other types alone', async () => {
+            await openNew('harbor');
+            expect(query('#helm_repository_add')).toBeNull();
+            expect(query('#helm_any_public')).toBeNull();
+            comp.onSubmit();
+            const sent = create.calls.mostRecent().args[0];
+            expect('additional_urls' in sent).toBeFalse();
+            expect('any_public_repository' in sent).toBeFalse();
+        });
+
+        it('should add, reorder and remove repositories', async () => {
+            await openNew('helm-repository');
+            await click('#helm_repository_add');
+            await type('#helm_repository_0', ` ${team} `);
+            await click('#helm_repository_add');
+            await type('#helm_repository_1', other);
+
+            await click('.helm-repository-down');
+            expect(comp.target.additional_urls[0]).toEqual(other);
+            // the first row changes places with the endpoint URL
+            await click('.helm-repository-up');
+            expect(query('#destination_url').value).toEqual(other);
+            expect(query('#helm_repository_0').value).toEqual(stable);
+
+            await click('#helm_repository_add');
+            await type('#helm_repository_2', 'https://charts.example.net');
+            await click('.helm-repository-remove');
+            expect(query('#helm_repository_0').value.trim()).toEqual(team);
+            expect(query('#helm_repository_2')).toBeNull();
+
+            comp.onSubmit();
+            const sent = create.calls.mostRecent().args[0];
+            expect(sent.url).toEqual(other);
+            expect(sent.additional_urls).toEqual([
+                team,
+                'https://charts.example.net',
+            ]);
+            expect(sent.any_public_repository).toBeFalse();
+        });
+
+        it('should not save or test a blank repository', async () => {
+            await openNew('helm-repository');
+            expect(comp.isValid).toBeTrue();
+            await click('#helm_repository_add');
+            await type('#helm_repository_0', '  ');
+            expect(comp.isValid).toBeFalse();
+            expect(comp.hasBlankRepository).toBeTrue();
+            expect(query('.modal-footer .btn').disabled).toBeTrue();
+        });
+
+        it('should stop at 20 repositories', async () => {
+            await openNew('helm-repository');
+            comp.target.additional_urls = Array(18).fill(team);
+            await render();
+            expect(query('#helm_repository_add').disabled).toBeFalse();
+            await click('#helm_repository_add');
+            expect(query('#helm_repository_add').disabled).toBeTrue();
+        });
+
+        it('should offer and send a login for exactly one repository only', async () => {
+            await openNew('helm-repository');
+            await type('#destination_access_key', 'admin');
+            await type('#destination_password', 'secret');
+            await click('#helm_repository_add');
+            await type('#helm_repository_0', team);
+            expect(query('#destination_access_key')).toBeNull();
+            expect(query('#destination_password')).toBeNull();
+            expect(query('#helm_no_login')).not.toBeNull();
+            const ping = spyOn(endpointService, 'pingEndpoint').and.returnValue(
+                of(null)
+            );
+            comp.testConnection();
+            expect(ping.calls.mostRecent().args[0].access_key).toEqual('');
+            expect(ping.calls.mostRecent().args[0].access_secret).toEqual('');
+            expect(ping.calls.mostRecent().args[0].additional_urls).toEqual([
+                team,
+            ]);
+            await click('.helm-repository-remove');
+            expect(query('#destination_access_key').value).toEqual('admin');
+            await click('#helm_any_public');
+            expect(query('#destination_access_key')).toBeNull();
+
+            comp.onSubmit();
+            expect(create.calls.mostRecent().args[0].credential).toEqual({
+                access_key: '',
+                access_secret: '',
+                type: 'basic',
+            });
+        });
+
+        it('should not combine the switch with an unverified certificate', async () => {
+            await openNew('helm-repository');
+            expect(query('#helm_any_public').checked).toBeFalse();
+            await click('#helm_any_public');
+            expect(query('#destination_insecure').disabled).toBeTrue();
+            await click('#helm_any_public');
+            await click('#destination_insecure');
+            expect(query('#helm_any_public').disabled).toBeTrue();
+        });
+
+        it('should change the type while the login is hidden', async () => {
+            await openNew('helm-repository');
+            await click('#helm_any_public');
+            await selectType('harbor');
+            expect(query('#helm_any_public')).toBeNull();
+            expect(query('#destination_access_key')).not.toBeNull();
+            expect('any_public_repository' in comp.target).toBeFalse();
+        });
+
+        it('should send the whole list and drop the stored login on update', async () => {
+            await openSaved({
+                credential: { access_key: 'admin', type: 'basic' },
+            });
+            await click('#helm_repository_add');
+            await type('#helm_repository_0', team);
+            comp.onSubmit();
+            expect(update.calls.mostRecent().args[1]).toEqual({
+                additional_urls: [team],
+                access_key: '',
+                access_secret: '',
+            });
+        });
+
+        it('should send both fields when the first repository changes', async () => {
+            await openSaved({ additional_urls: [team, other] });
+            expect(comp.getChanges()).toEqual({});
+            await click('.helm-repository-up');
+            comp.onSubmit();
+            expect(update.calls.mostRecent().args[1]).toEqual({
+                url: team,
+                additional_urls: [stable, other],
+            });
+        });
+
+        it('should clear the list on update', async () => {
+            await openSaved({ additional_urls: [team] });
+            await click('.helm-repository-remove');
+            comp.onSubmit();
+            expect(update.calls.mostRecent().args[1]).toEqual({
+                additional_urls: [],
+            });
+        });
+    });
 });
