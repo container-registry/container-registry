@@ -866,6 +866,8 @@
         "REPO_NAME": "映像檔儲存庫",
         "MARKDOWN": "支援使用 Markdown 進行樣式設定",
         "LAST_MODIFIED": "最後修改時間",
+        "LATEST": "Latest",
+        "PUSHED": "Pushed",
         "OVERVIEW_VERSION": "Version",
         "OVERVIEW_LICENSES": "Licenses",
         "OVERVIEW_VENDOR": "Vendor",
@@ -1169,7 +1171,8 @@
             "HIGH": "高",
             "MEDIUM": "中",
             "LOW": "低",
-            "NONE": "無"
+            "NONE": "無",
+            "UNKNOWN": "Unknown"
         },
         "SINGULAR": "個弱點",
         "OVERALL_SEVERITY": "弱點嚴重性：",

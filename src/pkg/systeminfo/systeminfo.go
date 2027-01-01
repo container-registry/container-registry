@@ -16,16 +16,26 @@ package systeminfo
 
 import (
 	"os"
+	"sync"
 
+	"github.com/goharbor/harbor/src/lib/config"
 	"github.com/goharbor/harbor/src/pkg/systeminfo/imagestorage"
 	"github.com/goharbor/harbor/src/pkg/systeminfo/imagestorage/filesystem"
+	regdriver "github.com/goharbor/harbor/src/pkg/systeminfo/imagestorage/registry"
 )
 
-// Init image storage driver
+var initOnce sync.Once
+
+// Init image storage driver: the patched registry measures its own volume
+// (harbor-next #839, theme B); core's local disk is only the fallback.
 func Init() {
-	path := os.Getenv("IMAGE_STORE_PATH")
-	if len(path) == 0 {
-		path = "/data"
-	}
-	imagestorage.GlobalDriver = filesystem.NewDriver(path)
+	initOnce.Do(func() {
+		path := os.Getenv("IMAGE_STORE_PATH")
+		if len(path) == 0 {
+			path = "/data"
+		}
+		local := filesystem.NewDriver(path)
+		url, _ := config.RegistryURL()
+		imagestorage.GlobalDriver = regdriver.NewDriver(regdriver.NewClient(url, config.JobserviceSecret()), local)
+	})
 }

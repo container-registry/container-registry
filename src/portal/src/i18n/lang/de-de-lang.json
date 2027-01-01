@@ -865,6 +865,8 @@
         "REPO_NAME": "Repository",
         "MARKDOWN": "Markdown wird unterstützt",
         "LAST_MODIFIED": "Geändert am",
+        "LATEST": "Latest",
+        "PUSHED": "Pushed",
         "OVERVIEW_VERSION": "Version",
         "OVERVIEW_LICENSES": "Licenses",
         "OVERVIEW_VENDOR": "Vendor",
@@ -1167,7 +1169,8 @@
             "HIGH": "Hoch",
             "MEDIUM": "Mittel",
             "LOW": "Niedrig",
-            "NONE": "Keine"
+            "NONE": "Keine",
+            "UNKNOWN": "Unknown"
         },
         "SINGULAR": "Schwachstelle",
         "OVERALL_SEVERITY": "Schwachstelle Schweregrad:",

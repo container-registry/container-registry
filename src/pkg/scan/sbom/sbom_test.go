@@ -17,6 +17,7 @@ import (
 	accessoryModel "github.com/goharbor/harbor/src/pkg/accessory/model"
 	basemodel "github.com/goharbor/harbor/src/pkg/accessory/model/base"
 	art "github.com/goharbor/harbor/src/pkg/artifact"
+	scanModel "github.com/goharbor/harbor/src/pkg/scan/dao/scan"
 	sbomModel "github.com/goharbor/harbor/src/pkg/scan/sbom/model"
 	htesting "github.com/goharbor/harbor/src/testing"
 	artifactTest "github.com/goharbor/harbor/src/testing/controller/artifact"
@@ -260,6 +261,40 @@ func (suite *SBOMTestSuite) TestGetReportPlaceHolder() {
 	mock.OnAnything(suite.sbomManager, "GetBy").Return(nil, nil).Once()
 	rp, err = suite.handler.GetPlaceHolder(nil, "repo", "digest", "scannerUUID", "mimeType")
 	require.Error(suite.T(), err)
+}
+
+type dummyAccessory struct {
+	accessoryModel.AccessoryData
+}
+
+func (d *dummyAccessory) GetData() accessoryModel.AccessoryData { return d.AccessoryData }
+func (d *dummyAccessory) Kind() string                          { return "" }
+func (d *dummyAccessory) IsSoft() bool                          { return false }
+func (d *dummyAccessory) IsHard() bool                          { return false }
+func (d *dummyAccessory) Display() bool                         { return false }
+
+func (suite *SBOMTestSuite) TestOldResultKeepsExternalSBOM() {
+	artID := int64(1)
+
+	accHarbor := &dummyAccessory{accessoryModel.AccessoryData{Type: accessoryModel.TypeHarborSBOM, ArtifactID: 2}}
+	accExternal := &dummyAccessory{accessoryModel.AccessoryData{Type: accessoryModel.TypeExternalSPDX, ArtifactID: 3}}
+	subject := &artifact.Artifact{
+		Artifact:    art.Artifact{ID: artID},
+		Accessories: []accessoryModel.Accessory{accHarbor, accExternal},
+	}
+
+	mock.OnAnything(suite.sbomManager, "List").Return([]*sbomModel.Report{{UUID: "old-report"}}, nil).Once()
+	mock.OnAnything(suite.artifactCtl, "Get").Return(subject, nil).Once()
+	mock.OnAnything(suite.sbomManager, "ClearReportData").Return(nil).Once()
+	mock.OnAnything(suite.artifactCtl, "Delete").Return(nil).Once()
+
+	cleanup, err := suite.handler.OldResult(context.Background(), &artifact.Artifact{Artifact: art.Artifact{ID: artID}}, []*scanModel.Report{{UUID: "new-report"}})
+	suite.Require().NoError(err)
+	suite.Require().NoError(cleanup(context.Background()))
+
+	suite.artifactCtl.AssertExpectations(suite.T())
+	suite.artifactCtl.AssertNotCalled(suite.T(), "Delete", mock.Anything, int64(3))
+	suite.sbomManager.AssertExpectations(suite.T())
 }
 
 func TestExampleTestSuite(t *testing.T) {
