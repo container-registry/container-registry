@@ -4,7 +4,7 @@ url: https://github.com/container-registry/container-registry
 landingURL: https://github.com/container-registry/container-registry
 isBasedOn: https://github.com/goharbor/harbor
 softwareVersion: 2.17.0 # x-release-please-version
-releaseDate: 2026-08-26
+releaseDate: 2027-01-01
 logo: docs/img/harbor_logo.png
 platforms:
   - linux
