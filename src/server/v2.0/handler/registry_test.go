@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -467,6 +468,60 @@ func (suite *RegistryTestSuite) TestUpdateRegistrySigningKeys() {
 		suite.Equal(stored, reg.SigningKeys, name)
 		suite.regCtl.AssertNotCalled(suite.T(), "Update", testifymock.Anything, testifymock.Anything)
 	}
+}
+
+func (suite *RegistryTestSuite) TestChartRepositories() {
+	yes, helm := true, model.RegistryTypeHelmRepository
+	url, more := "https://a.example.com", []string{"https://b.example.com", "https://c.example.com/x"}
+	has := func(urls []string, anyPublic bool) any {
+		return testifymock.MatchedBy(func(r *model.Registry) bool {
+			return slices.Equal(urls, r.AdditionalURLs) && r.AnyPublicRepository == anyPublic
+		})
+	}
+	setup := func() *model.Registry {
+		suite.SetupTest()
+		suite.allowRequest()
+		reg := &model.Registry{ID: 1, Type: helm, URL: url, AdditionalURLs: more, AnyPublicRepository: true}
+		suite.regCtl.On("Get", mock.Anything, mock.Anything).Return(reg, nil).Maybe()
+		return reg
+	}
+
+	setup()
+	suite.regCtl.On("Create", mock.Anything, has(more, true)).Return(int64(7), nil).Once()
+	res, err := suite.PostJSON("/registries", &models.Registry{Name: "charts", Type: helm, URL: url, AdditionalUrls: more, AnyPublicRepository: &yes})
+	suite.Require().NoError(err)
+	suite.Equal(201, res.StatusCode)
+
+	var got map[string]any
+	res, err = suite.GetJSON("/registries/1", &got)
+	suite.Require().NoError(err)
+	suite.Equal(200, res.StatusCode)
+	suite.Equal([]any{more[0], more[1]}, got["additional_urls"])
+	suite.Equal(true, got["any_public_repository"])
+
+	for name, c := range map[string]struct {
+		body string
+		want any
+	}{
+		"left out keeps both":     {`{"description": "x"}`, has(more, true)},
+		"null keeps both":         {`{"additional_urls": null, "any_public_repository": null}`, has(more, true)},
+		"an empty list clears it": {`{"additional_urls": [], "any_public_repository": false}`, has(nil, false)},
+	} {
+		setup()
+		suite.regCtl.On("Update", mock.Anything, c.want).Return(nil).Once()
+		res, err := suite.Put("/registries/1", strings.NewReader(c.body))
+		suite.Require().NoError(err, name)
+		suite.Equal(200, res.StatusCode, name)
+	}
+
+	setup()
+	suite.regCtl.On("IsHealthy", mock.Anything, has(more, false)).Return(true, nil).Once()
+	res, err = suite.PostJSON("/registries/ping", &models.RegistryPing{Type: &helm, URL: &url, AdditionalUrls: more})
+	suite.Require().NoError(err)
+	suite.Equal(200, res.StatusCode)
+	res, err = suite.PostJSON("/registries/ping", &models.RegistryPing{Type: &helm, URL: &url, AdditionalUrls: []string{url}})
+	suite.Require().NoError(err)
+	suite.Equal(400, res.StatusCode)
 }
 
 func TestRegistryTestSuite(t *testing.T) {

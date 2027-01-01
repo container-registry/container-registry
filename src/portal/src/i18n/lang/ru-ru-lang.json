@@ -2060,7 +2060,17 @@
     "PLACEHOLDER": "Мы не смогли найти ни одного реестра!",
     "CA_CERTIFICATE": "Сертификат CA",
     "CA_CERTIFICATE_TOOLTIP": "Укажите сертификат CA в формате PEM для проверки TLS сертификата реестра. Оставьте пустым для использования системного пула CA. Это поле доступно только при включенной опции 'Проверять удаленный сертификат'.",
-    "CA_CERTIFICATE_HELPER": "Необязательно. Вставьте здесь сертификат CA в формате PEM для доверия самоподписанным или частным сертификатам CA для этого адреса. Если оставить пустым, Harbor будет использовать системный пул CA."
+    "CA_CERTIFICATE_HELPER": "Необязательно. Вставьте здесь сертификат CA в формате PEM для доверия самоподписанным или частным сертификатам CA для этого адреса. Если оставить пустым, Harbor будет использовать системный пул CA.",
+    "HELM_REPOSITORIES": "More Chart Repositories",
+    "HELM_REPOSITORIES_HELPER": "A short chart name is looked up in the endpoint URL first, then in these repositories from top to bottom. The first one that has the chart is used.",
+    "HELM_REPOSITORY_URL": "Chart repository {{number}}",
+    "HELM_REPOSITORY_ADD": "Add chart repository",
+    "HELM_REPOSITORY_UP": "Move up",
+    "HELM_REPOSITORY_DOWN": "Move down",
+    "HELM_REPOSITORY_REMOVE": "Remove",
+    "HELM_ANY_PUBLIC": "Any Public Repository",
+    "HELM_ANY_PUBLIC_HELPER": "Turning this on needs the permission to edit registries, so use it with care: every user of the project can then make Harbor fetch charts from any public host, by their long name (host/path/chart).",
+    "HELM_NO_LOGIN": "A login is only possible with exactly one chart repository and Any Public Repository off. Saving removes a stored login."
   },
   "REPOSITORY": {
     "COPY_DIGEST_ID": "Копировать Хэш",
@@ -2116,6 +2126,7 @@
     "REPO_NAME": "Репозиторий",
     "MARKDOWN": "Поддерживается оформление с помощью Markdown",
     "LAST_MODIFIED": "Время Последнего Изменения",
+    "NO_INFO_READONLY": "No description for this repository.",
     "LATEST": "Latest",
     "PUSHED": "Pushed",
     "OVERVIEW_VERSION": "Version",
@@ -2430,6 +2441,8 @@
     "NO_SCANNER": "НЕТ СКАНЕРА",
     "TRIGGER_STOP_SUCCESS": "Успешно вызвана остановка сканирования",
     "STOP_NOW": "Остановить Сканирование Уязвимостей",
+    "CVSS3_VECTOR": "CVSS v3 vector",
+    "CVSS3_SOURCES": "CVSS v3 score by source",
     "NOT_SCANNED_HELP": "No scan report exists for this artifact yet. Not scanned does not mean it has no vulnerabilities: scan it to find out.",
     "EXPORT_CSV": "Export CSV"
   },

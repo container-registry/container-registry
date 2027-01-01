@@ -25,6 +25,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unicode"
@@ -462,20 +463,25 @@ func newEgressTransport(resolver NetworkResolver, opts ...func(*http.Transport))
 	}
 	upstreamProxy := transport.Proxy
 	withEgressGuard(resolver)(transport)
-	return &pinnedProxyTransport{base: transport, upstreamProxy: upstreamProxy, resolver: resolver}
+	return &pinnedProxyTransport{base: transport, upstreamProxy: upstreamProxy, resolver: resolver, policy: currentEgressPolicy}
 }
 
 type pinnedProxyTransport struct {
 	base          *http.Transport
 	upstreamProxy func(*http.Request) (*url.URL, error)
 	resolver      NetworkResolver
+	policy        func() egressPolicy
 	// tlsTransports holds a clone of base per HTTPS hostname, with ServerName set so the
 	// certificate is verified against the hostname while the tunnel goes to the pinned IP.
 	tlsTransports sync.Map
+	tlsCount      atomic.Int32
 }
 
+// maxPinnedHosts bounds tlsTransports where clients choose the hosts.
+const maxPinnedHosts = 200
+
 func (pinned *pinnedProxyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	policy := currentEgressPolicy()
+	policy := pinned.policy()
 	if pinned.upstreamProxy == nil || policy.level == egressAllowAll {
 		return pinned.base.RoundTrip(req)
 	}
@@ -539,6 +545,10 @@ func (pinned *pinnedProxyTransport) tlsTransport(hostname string) *http.Transpor
 		transport.TLSClientConfig = &tls.Config{}
 	}
 	transport.TLSClientConfig.ServerName = hostname
+	if pinned.tlsCount.Add(1) > maxPinnedHosts { // idle connections of the dropped ones time out
+		pinned.tlsTransports.Clear()
+		pinned.tlsCount.Store(1)
+	}
 	actual, _ := pinned.tlsTransports.LoadOrStore(hostname, transport)
 	return actual.(*http.Transport)
 }
