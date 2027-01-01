@@ -317,6 +317,15 @@
                             [artifact]="artifact"
                             class="fix-width"></app-pull-command>
                     </div>
+                    <div
+                        class="platform-chips"
+                        *ngIf="platformsOf(artifact).length">
+                        <span
+                            class="label"
+                            *ngFor="let platform of platformsOf(artifact)"
+                            >{{ platform }}</span
+                        >
+                    </div>
                 </clr-dg-cell>
                 <clr-dg-cell *ngIf="depth">
                     <div class="cell">
