@@ -18,7 +18,6 @@ package model
 const (
 	NotifyTypeHTTP     = "http"
 	NotifyTypeSlack    = "slack"
-	NotifyTypeMatrix   = "matrix"
 	NotifyTypeTeams    = "teams"
 	NotifyTypeDiscord  = "discord"
 	NotifyTypeTelegram = "telegram"
