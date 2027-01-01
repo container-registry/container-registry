@@ -238,6 +238,21 @@ func TestSharedRemoteFollowsSettings(t *testing.T) {
 	require.Error(t, readBlob(9002), "an unhealthy registry is still refused")
 }
 
+// A slice in the registry makes the settings not comparable with ==.
+func TestSharedRemoteFollowsAListOfChartRepositories(t *testing.T) {
+	u := newFakeUpstream(t)
+	r := u.registry(9003)
+	first, err := sharedAdapter(&r)
+	require.NoError(t, err)
+	again, err := sharedAdapter(&r)
+	require.NoError(t, err)
+	require.True(t, first == again)
+	r.AdditionalURLs = []string{"https://charts.example.com"}
+	changed, err := sharedAdapter(&r)
+	require.NoError(t, err)
+	require.False(t, first == changed, "a changed list needs a new adapter")
+}
+
 func TestSharedRemoteStartsOverAfterRejection(t *testing.T) {
 	u := newFakeUpstream(t)
 	useRegistry(t, func() model.Registry { return u.registry(9003) })

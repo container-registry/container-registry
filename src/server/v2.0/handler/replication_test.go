@@ -15,6 +15,7 @@
 package handler
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -345,4 +346,19 @@ func TestConvertTask(t *testing.T) {
 	assert.Equal(t, "image", result.ResourceType)
 	assert.Equal(t, "source/repo:tag", result.SrcResource)
 	assert.Equal(t, "dest/repo:tag", result.DstResource)
+}
+func TestConvertRegistryFieldsOfChartRepositories(t *testing.T) {
+	other := convertRegistry(&model.Registry{Type: "harbor", URL: "https://a.example.com"})
+	assert.Nil(t, other.AdditionalUrls)
+	assert.Nil(t, other.AnyPublicRepository)
+	raw, err := json.Marshal(other)
+	assert.NoError(t, err)
+	assert.NotContains(t, string(raw), "additional_urls")
+	assert.NotContains(t, string(raw), "any_public_repository")
+
+	charts := convertRegistry(&model.Registry{Type: model.RegistryTypeHelmRepository, URL: "https://a.example.com"})
+	assert.Equal(t, []string{}, charts.AdditionalUrls)
+	if assert.NotNil(t, charts.AnyPublicRepository) {
+		assert.False(t, *charts.AnyPublicRepository)
+	}
 }

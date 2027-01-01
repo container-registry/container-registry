@@ -47,6 +47,8 @@ export interface Endpoint extends Base {
     name: string;
     type: string;
     url: string;
+    additional_urls?: string[];
+    any_public_repository?: boolean;
     status?: string;
 }
 
@@ -59,6 +61,8 @@ export interface PingEndpoint extends Base {
     name: string;
     type: string;
     url: string;
+    additional_urls?: string[];
+    any_public_repository?: boolean;
 }
 
 export interface Filter {
@@ -213,6 +217,7 @@ export interface VulnerabilityItem extends VulnerabilityBase {
     vendor_attributes?: {
         CVSS?: { [key: string]: any };
     };
+    cwe_ids?: string[];
 }
 
 export interface FilesItem {

@@ -37,6 +37,7 @@ export const ADAPTERS_MAP = {
     'harbor-satellite': 'Harbor Satellite',
     huggingface: 'Hugging Face',
     'helm-hub': 'Helm Hub',
+    'helm-repository': 'Helm chart repository',
     'artifact-hub': 'Artifact Hub',
     'huawei-SWR': 'Huawei SWR',
     'jfrog-artifactory': 'JFrog Artifactory',

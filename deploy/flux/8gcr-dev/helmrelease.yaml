@@ -159,7 +159,7 @@ spec:
       # projects.
       extraEnv:
         - name: PERMITTED_REGISTRY_TYPES_FOR_PROXY_CACHE
-          value: "docker-hub,harbor,azure-acr,ali-acr,aws-ecr,google-gcr,docker-registry,github-ghcr,jfrog-artifactory,npm,npmjs,pypi,pypi-registry,maven,maven-central,cargo,crates-io,go,go-registry,go-sumdb,homebrew,homebrew-registry"
+          value: "docker-hub,harbor,azure-acr,ali-acr,aws-ecr,google-gcr,docker-registry,github-ghcr,jfrog-artifactory,npm,npmjs,pypi,pypi-registry,maven,maven-central,cargo,crates-io,go,go-registry,go-sumdb,homebrew,homebrew-registry,helm-repository"
     jobservice:
       image:
         repository: 8gears.container-registry.com/8gcr/harbor-jobservice

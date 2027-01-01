@@ -11,6 +11,7 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+import { SessionService } from 'src/app/shared/services/session.service';
 import { Component, Input, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { forkJoin, Observable, of, Subject, Subscription } from 'rxjs';
 import {
@@ -107,7 +108,13 @@ export class ArtifactTagComponent implements OnInit, OnDestroy {
     tagNameCheckOnGoing = false;
     systemInfo: SystemInfo;
     accessoryType: string;
+    // write actions are hidden, not just disabled, for visitors browsing public projects without login
+    get isAnonymous(): boolean {
+        return !this.session.getCurrentUser();
+    }
+
     constructor(
+        private session: SessionService,
         private operationService: OperationService,
         private artifactService: ArtifactService,
         private translateService: TranslateService,
