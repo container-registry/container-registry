@@ -23,8 +23,13 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strings"
 	"testing"
 
+	beegocontext "github.com/beego/beego/v2/server/web/context"
+	"github.com/docker/distribution"
+	"github.com/docker/distribution/manifest/manifestlist"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -41,10 +46,16 @@ import (
 	libCache "github.com/goharbor/harbor/src/lib/cache"
 	_ "github.com/goharbor/harbor/src/lib/cache/memory"
 	liberrors "github.com/goharbor/harbor/src/lib/errors"
+	"github.com/goharbor/harbor/src/lib/log"
 	"github.com/goharbor/harbor/src/lib/q"
+	"github.com/goharbor/harbor/src/pkg"
+	"github.com/goharbor/harbor/src/pkg/accessory"
+	accModel "github.com/goharbor/harbor/src/pkg/accessory/model"
+	"github.com/goharbor/harbor/src/pkg/artifact"
 	proModels "github.com/goharbor/harbor/src/pkg/project/models"
 	"github.com/goharbor/harbor/src/pkg/reg"
 	"github.com/goharbor/harbor/src/pkg/reg/model"
+	pkgRegistry "github.com/goharbor/harbor/src/pkg/registry"
 	pkgRobot "github.com/goharbor/harbor/src/pkg/robot/model"
 	projecttesting "github.com/goharbor/harbor/src/testing/controller/project"
 	proxytesting "github.com/goharbor/harbor/src/testing/controller/proxy"
@@ -52,7 +63,11 @@ import (
 	robotmock "github.com/goharbor/harbor/src/testing/controller/robot"
 	testingcache "github.com/goharbor/harbor/src/testing/lib/cache"
 	testingmock "github.com/goharbor/harbor/src/testing/mock"
+	accessorytesting "github.com/goharbor/harbor/src/testing/pkg/accessory"
+	accmodeltesting "github.com/goharbor/harbor/src/testing/pkg/accessory/model"
+	artifacttesting "github.com/goharbor/harbor/src/testing/pkg/artifact"
 	regtesting "github.com/goharbor/harbor/src/testing/pkg/reg"
+	pkgregistrytesting "github.com/goharbor/harbor/src/testing/pkg/registry"
 )
 
 func TestIsProxySession(t *testing.T) {
@@ -255,6 +270,56 @@ func TestServeBlob(t *testing.T) {
 		if !bytes.Equal(body, partial) {
 			t.Errorf("body = %d bytes, want the %d streamed bytes with no error payload appended", len(body), len(partial))
 		}
+	})
+}
+
+func TestServeBlobWithoutUpstreamContentLength(t *testing.T) {
+	const dig = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	body := bytes.Repeat([]byte("a"), 8192)
+
+	// get pulls a blob from an upstream that never sends Content-Length and serves it the way core does.
+	get := func(t *testing.T, upstream http.HandlerFunc) (*http.Response, []byte, error) {
+		up := httptest.NewServer(upstream)
+		t.Cleanup(up.Close)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			size, reader, err := pkgRegistry.NewClient(up.URL, "", "", true).PullBlob("library/app", dig)
+			if err != nil {
+				t.Errorf("PullBlob failed: %v", err)
+				return
+			}
+			defer reader.Close()
+			rw := &beegocontext.Response{ResponseWriter: lib.NewResponseRecorder(lib.NewResponseRecorder(w))}
+			if err := serveBlob(rw, reader, size, dig); err != nil {
+				t.Errorf("serveBlob returned error: %v", err)
+			}
+		}))
+		t.Cleanup(srv.Close)
+		resp, err := http.Get(srv.URL)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		got, err := io.ReadAll(resp.Body)
+		return resp, got, err
+	}
+
+	t.Run("whole blob is sent", func(t *testing.T) {
+		resp, got, err := get(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.(http.Flusher).Flush()
+			_, _ = w.Write(body)
+		})
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		require.Equal(t, dig, resp.Header.Get("Docker-Content-Digest"))
+		require.Len(t, got, len(body))
+	})
+
+	t.Run("cut upstream answer does not look complete", func(t *testing.T) {
+		_, got, err := get(t, func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write(body)
+			w.(http.Flusher).Flush()
+			panic(http.ErrAbortHandler)
+		})
+		require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+		require.LessOrEqual(t, len(got), len(body))
 	})
 }
 
@@ -704,7 +769,7 @@ func (s *ProxyReferrerMiddlewareSuite) TestUnhealthyRegistryServesCachedIndex() 
 	testingmock.OnAnything(regMgr, "Get").Return(&model.Registry{ID: 1, Status: "unhealthy"}, nil)
 
 	cached := referrerCache{
-		Content: []byte(`{"schemaVersion":2,"manifests":[{"artifactType":"application/vnd.sbom"}]}`),
+		Content: []byte(`{"schemaVersion":2,"manifests":[{"mediaType":"application/vnd.oci.image.manifest.v1+json","digest":"sha256:01","size":1,"artifactType":"application/vnd.sbom"}]}`),
 		Header:  map[string][]string{"Content-Type": {"application/vnd.oci.image.index.v1+json"}},
 	}
 	key := referrerCacheKey("/v2/testproject/image/referrers/sha256:aaaa")
@@ -750,8 +815,8 @@ func (s *ProxyReferrerGetSuite) SetupTest() {
 	s.art = lib.ArtifactInfo{
 		ProjectName: "proxy-cache",
 		Repository:  "proxy-cache/app",
-		Reference:   "sha256:bbbb",
-		Digest:      "sha256:bbbb",
+		Reference:   "sha256:" + strings.Repeat("b", 64),
+		Digest:      "sha256:" + strings.Repeat("b", 64),
 	}
 }
 
@@ -768,16 +833,157 @@ func (s *ProxyReferrerGetSuite) makeRequest(rawQuery string) *http.Request {
 	return req.WithContext(lib.WithArtifactInfo(req.Context(), s.art))
 }
 
-func (s *ProxyReferrerGetSuite) TestUpstreamNotFound() {
-	healthyReg := &model.Registry{ID: 1, Status: model.Healthy}
-	testingmock.OnAnything(s.registryCtl, "Get").Return(healthyReg, nil)
+// getWithoutUpstreamAPI answers the referrers call with 404 and the fallback tag with the given result.
+func (s *ProxyReferrerGetSuite) getWithoutUpstreamAPI(rawQuery string, tagMani distribution.Manifest, tagErr error) (*httptest.ResponseRecorder, error) {
+	testingmock.OnAnything(s.registryCtl, "Get").Return(&model.Registry{ID: 1, Name: "upstream-hub", Status: model.Healthy}, nil)
 	testingmock.OnAnything(s.mockRemote, "ListReferrers").Return(nil, nil, liberrors.NotFoundError(nil))
+	algorithm, _, _ := strings.Cut(s.art.Reference, ":")
+	s.mockRemote.On("Manifest", "app", algorithm+"-"+strings.Repeat("b", 64)).Return(tagMani, "", tagErr)
 
 	w := httptest.NewRecorder()
-	err := proxyReferrerGet(s.makeRequest(""), w, s.art, s.mockRemote, 1)
+	err := proxyReferrerGet(s.makeRequest(rawQuery), w, s.art, s.mockRemote, 1)
+	return w, err
+}
+
+func (s *ProxyReferrerGetSuite) fallbackIndex() distribution.Manifest {
+	mani, _, err := distribution.UnmarshalManifest(ocispec.MediaTypeImageIndex,
+		[]byte(`{"schemaVersion":2,"manifests":[{"digest":"sha256:01","size":1,"artifactType":"application/vnd.example.signature"},{"digest":"sha256:02","size":2,"artifactType":"application/vnd.example.sbom"}]}`))
+	s.Require().NoError(err)
+	return mani
+}
+
+func (s *ProxyReferrerGetSuite) TestUpstreamNotFoundWithoutReferrers() {
+	w, err := s.getWithoutUpstreamAPI("", nil, liberrors.NotFoundError(nil))
 
 	s.NoError(err)
-	s.Equal(http.StatusNotFound, w.Code)
+	s.Equal(http.StatusOK, w.Code)
+	s.Equal(ocispec.MediaTypeImageIndex, w.Header().Get("Content-Type"))
+	s.Equal("0", w.Header().Get("X-Total-Count"))
+	s.JSONEq(`{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[]}`, w.Body.String())
+}
+
+func (s *ProxyReferrerGetSuite) TestUpstreamNotFoundMergesFallbackTagAndLocal() {
+	s.mockLocalReferrer()
+	w, err := s.getWithoutUpstreamAPI("", s.fallbackIndex(), nil)
+
+	s.NoError(err)
+	s.Equal(http.StatusOK, w.Code)
+	s.Equal(ocispec.MediaTypeImageIndex, w.Header().Get("Content-Type"))
+	s.Equal("3", w.Header().Get("X-Total-Count"))
+	var gotIndex ocispec.Index
+	s.Require().NoError(json.Unmarshal(w.Body.Bytes(), &gotIndex))
+	s.Require().Len(gotIndex.Manifests, 3)
+	s.Equal("application/vnd.example.signature", gotIndex.Manifests[0].ArtifactType)
+	s.Equal("application/vnd.goharbor.harbor.sbom.v1", gotIndex.Manifests[2].ArtifactType)
+}
+
+func (s *ProxyReferrerGetSuite) TestUpstreamNotFoundFiltersFallbackTag() {
+	w, err := s.getWithoutUpstreamAPI("artifactType=application/vnd.example.sbom", s.fallbackIndex(), nil)
+
+	s.NoError(err)
+	s.Equal(http.StatusOK, w.Code)
+	var gotIndex ocispec.Index
+	s.Require().NoError(json.Unmarshal(w.Body.Bytes(), &gotIndex))
+	s.Require().Len(gotIndex.Manifests, 1)
+	s.Equal("application/vnd.example.sbom", gotIndex.Manifests[0].ArtifactType)
+}
+
+func (s *ProxyReferrerGetSuite) TestUpstreamNotFoundFallbackTagFails() {
+	_, err := s.getWithoutUpstreamAPI("", nil, errors.New("upstream timeout"))
+
+	s.Error(err, "the middleware serves the local registry on an error")
+}
+
+func (s *ProxyReferrerGetSuite) TestUpstreamNotFoundIgnoresInvalidFallbackTag() {
+	for name, tc := range map[string]struct{ mediaType, body string }{
+		"docker manifest list":  {manifestlist.MediaTypeManifestList, `{"schemaVersion":2,"mediaType":"application/vnd.docker.distribution.manifest.list.v2+json","manifests":[{"digest":"sha256:01","size":1}]}`},
+		"image manifest":        {ocispec.MediaTypeImageManifest, `{"schemaVersion":2,"config":{"digest":"sha256:01","size":1},"layers":[]}`},
+		"wrong mediaType field": {ocispec.MediaTypeImageIndex, `{"schemaVersion":2,"mediaType":"application/vnd.docker.distribution.manifest.list.v2+json","manifests":[{"digest":"sha256:01","size":1}]}`},
+		"wrong field type":      {ocispec.MediaTypeImageIndex, `{"schemaVersion":2,"manifests":[{"digest":"sha256:01","size":1,"artifactType":7}]}`},
+		"invalid JSON":          {ocispec.MediaTypeImageIndex, `{"schemaVersion":2,"manifests":[`},
+	} {
+		s.Run(name, func() {
+			s.TearDownTest()
+			s.SetupTest()
+			s.mockLocalReferrer()
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", tc.mediaType)
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			defer upstream.Close()
+			tag := "sha256-" + strings.Repeat("b", 64)
+			mani, _, tagErr := pkgRegistry.NewClient(upstream.URL, "", "", true).PullManifest("app", tag)
+
+			var logs bytes.Buffer
+			log.DefaultLogger().SetOutput(&logs)
+			defer log.DefaultLogger().SetOutput(os.Stdout)
+			w, err := s.getWithoutUpstreamAPI("", mani, tagErr)
+
+			s.Require().NoError(err)
+			s.Equal(http.StatusOK, w.Code)
+			var gotIndex ocispec.Index
+			s.Require().NoError(json.Unmarshal(w.Body.Bytes(), &gotIndex))
+			s.Require().Len(gotIndex.Manifests, 1, "only the local referrer")
+			s.Equal("application/vnd.goharbor.harbor.sbom.v1", gotIndex.Manifests[0].ArtifactType)
+			s.Equal(1, strings.Count(logs.String(), "[WARNING]"), logs.String())
+			s.Contains(logs.String(), fmt.Sprintf("referrers tag %q of upstream %q is not a valid image index, media type %q", tag, "upstream-hub", tc.mediaType))
+		})
+	}
+}
+
+func (s *ProxyReferrerGetSuite) TestUpstreamNotFoundShortensFallbackTag() {
+	s.art.Reference = "sha512:" + strings.Repeat("b", 128)
+	w, err := s.getWithoutUpstreamAPI("", s.fallbackIndex(), nil)
+
+	s.NoError(err)
+	s.Equal("2", w.Header().Get("X-Total-Count"))
+}
+
+func (s *ProxyReferrerGetSuite) TestUpstreamNotFoundRejectsTagReference() {
+	s.art.Reference = "latest"
+	s.mockRemote.On("Manifest", "app", "latest").Return(s.fallbackIndex(), "", nil)
+	_, err := s.getWithoutUpstreamAPI("", nil, nil)
+
+	s.Error(err, "the middleware passes it on to the local handler, which answers 400")
+	s.mockRemote.AssertNotCalled(s.T(), "Manifest", mock.Anything, mock.Anything)
+}
+
+// mockLocalReferrer registers one Harbor-owned referrer and returns the size of its manifest.
+func (s *ProxyReferrerGetSuite) mockLocalReferrer() int64 {
+	origAccMgr, origArtMgr, origCli := accessory.Mgr, pkg.ArtifactMgr, pkgRegistry.Cli
+	s.T().Cleanup(func() { accessory.Mgr, pkg.ArtifactMgr, pkgRegistry.Cli = origAccMgr, origArtMgr, origCli })
+	accMgr, artMgr, cli := &accessorytesting.Manager{}, &artifacttesting.Manager{}, &pkgregistrytesting.Client{}
+	accessory.Mgr, pkg.ArtifactMgr, pkgRegistry.Cli = accMgr, artMgr, cli
+
+	mani, desc, err := distribution.UnmarshalManifest(ocispec.MediaTypeImageManifest,
+		[]byte(`{"schemaVersion":2,"config":{"mediaType":"application/vnd.goharbor.harbor.sbom.v1","size":2,"digest":"sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"},"layers":[]}`))
+	s.Require().NoError(err)
+
+	acc := &accmodeltesting.Accessory{}
+	acc.On("GetData").Return(accModel.AccessoryData{Digest: desc.Digest.String()})
+	testingmock.OnAnything(accMgr, "List").Return([]accModel.Accessory{acc}, nil)
+	testingmock.OnAnything(artMgr, "GetByDigest").Return(&artifact.Artifact{
+		Digest:            desc.Digest.String(),
+		ManifestMediaType: ocispec.MediaTypeImageManifest,
+		ArtifactType:      "application/vnd.goharbor.harbor.sbom.v1",
+		Size:              350000,
+	}, nil)
+	cli.On("PullManifest", s.art.Repository, desc.Digest.String()).Return(mani, desc.Digest.String(), nil)
+	return desc.Size
+}
+
+func (s *ProxyReferrerGetSuite) TestLocalReferrerCarriesManifestSize() {
+	manifestSize := s.mockLocalReferrer()
+	testingmock.OnAnything(s.registryCtl, "Get").Return(&model.Registry{ID: 1, Status: model.Healthy}, nil)
+	testingmock.OnAnything(s.mockRemote, "ListReferrers").Return(&ocispec.Index{}, map[string][]string{}, nil)
+
+	w := httptest.NewRecorder()
+	s.Require().NoError(proxyReferrerGet(s.makeRequest(""), w, s.art, s.mockRemote, 1))
+
+	var gotIndex ocispec.Index
+	s.Require().NoError(json.Unmarshal(w.Body.Bytes(), &gotIndex))
+	s.Require().Len(gotIndex.Manifests, 1)
+	s.Equal(manifestSize, gotIndex.Manifests[0].Size)
 }
 
 func (s *ProxyReferrerGetSuite) TestUpstreamSuccessWritesResponse() {
@@ -862,7 +1068,7 @@ func (s *ProxyReferrerGetSuite) TestUpstreamSuccessPreservesTotalCount() {
 	s.Equal("100", w.Header().Get("X-Total-Count"))
 }
 
-func (s *ProxyReferrerGetSuite) TestUnhealthyRegistryCacheHit() {
+func (s *ProxyReferrerGetSuite) TestUnhealthyRegistryLeavesCacheToMiddleware() {
 	unhealthyReg := &model.Registry{ID: 1, Status: "unhealthy"}
 	testingmock.OnAnything(s.registryCtl, "Get").Return(unhealthyReg, nil)
 
@@ -884,12 +1090,8 @@ func (s *ProxyReferrerGetSuite) TestUnhealthyRegistryCacheHit() {
 	w := httptest.NewRecorder()
 	err = proxyReferrerGet(s.makeRequest(""), w, s.art, s.mockRemote, 1)
 
-	s.NoError(err)
-	s.Equal(http.StatusOK, w.Code)
-
-	var gotIndex ocispec.Index
-	s.NoError(json.Unmarshal(w.Body.Bytes(), &gotIndex))
-	s.Len(gotIndex.Manifests, 1)
+	s.Error(err, "the middleware checks for an SBOM push before it serves the cached index")
+	s.Empty(w.Body.String())
 }
 
 func (s *ProxyReferrerGetSuite) TestUnhealthyRegistryCacheMiss() {

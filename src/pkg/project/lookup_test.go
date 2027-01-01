@@ -25,20 +25,26 @@ import (
 )
 
 func TestLookup(t *testing.T) {
-	root := &models.Project{ProjectID: 1}
+	root := &models.Project{ProjectID: 1, Name: "a"}
 	got, err := Lookup(context.Background(), root)
 	require.NoError(t, err)
 	assert.Equal(t, []*models.Project{root}, got)
+	paths, err := LookupPaths(context.Background(), root)
+	require.NoError(t, err)
+	assert.Equal(t, []LookupEntry{{Project: root, Path: []string{"a"}}}, paths)
 
-	other := &models.Project{ProjectID: 2}
-	RegisterLookup(func(_ context.Context, p *models.Project) ([]*models.Project, error) {
-		return []*models.Project{p, other}, nil
+	other := &models.Project{ProjectID: 2, Name: "c"}
+	RegisterLookup(func(_ context.Context, p *models.Project) ([]LookupEntry, error) {
+		return []LookupEntry{{Project: p, Path: []string{"a"}}, {Project: other, Path: []string{"a", "b", "c"}}}, nil
 	})
 	t.Cleanup(func() { lookup = nil })
 	got, err = Lookup(context.Background(), root)
 	require.NoError(t, err)
 	assert.Equal(t, []*models.Project{root, other}, got)
+	paths, err = LookupPaths(context.Background(), root)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a", "b", "c"}, paths[1].Path)
 	assert.Panics(t, func() {
-		RegisterLookup(func(context.Context, *models.Project) ([]*models.Project, error) { return nil, nil })
+		RegisterLookup(func(context.Context, *models.Project) ([]LookupEntry, error) { return nil, nil })
 	})
 }

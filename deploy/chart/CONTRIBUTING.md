@@ -319,8 +319,9 @@ its own release-please instance for `deploy/chart`
 (`release-please-config-chart.json`, `.release-please-manifest-chart.json`),
 next to the app's maintenance instance.
 
-- **`appVersion` is stamped by the app release.** It carries an
-  `x-release-please-version` marker, and both app configs list
+- **`appVersion` is stamped by the app release.** It sits
+  between `x-release-please-start-version` and `x-release-please-end` comment
+  lines, and both app configs list
   `deploy/chart/Chart.yaml` under `extra-files`. The `chore: release X.Y.Z`
   commit therefore also sets `appVersion: vX.Y.Z`. Do not edit it by hand.
 - **`version` is stamped by the chart release PR.** The app release commit

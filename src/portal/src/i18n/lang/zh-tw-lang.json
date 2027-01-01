@@ -132,7 +132,9 @@
         "NEW_PWD": "新密碼",
         "CONFIRM_PWD": "確認新密碼",
         "SAVE_SUCCESS": "使用者密碼變更成功。",
-        "PASS_TIPS": "密碼長度應為 8-128 個字元，且至少包含 1 個大寫字母、1 個小寫字母和 1 個數字。"
+        "PASS_TIPS": "密碼長度應為 8-128 個字元，且至少包含 1 個大寫字母、1 個小寫字母和 1 個數字。",
+        "FORCED_TITLE": "Set a New Admin Password",
+        "FORCED_TIPS": "The admin account still uses the default password. Set a new password to continue."
     },
     "CHANGE_PREF": {
         "TITLE": "偏好設定",
@@ -149,7 +151,8 @@
         "LOGOUT": "登出"
     },
     "GLOBAL_SEARCH": {
-        "PLACEHOLDER": "搜尋 {{param}}…"
+        "PLACEHOLDER": "搜尋 {{param}}…",
+        "SHORTCUT": "Press Ctrl+K (Cmd+K on Mac) to search from any page"
     },
     "TOP_NAV": {
         "DATETIME_RENDERING_DEFAULT": "預設"
@@ -186,10 +189,14 @@
         "LEGACY_LOGS": "稽核日誌（舊版）",
         "TASKS": "任務",
         "HARBOR_API_MANAGEMENT": "Harbor API V2.0",
+        "WHATS_NEW": "What's new",
+        "DOCUMENTATION": "Documentation",
+        "FEEDBACK": "Feedback",
         "DISTRIBUTIONS": {
             "NAME": "發佈",
             "INSTANCES": "執行個體"
-        }
+        },
+        "DOCUMENTATION": "Documentation"
     },
     "USER": {
         "ADD_ACTION": "新增使用者",
@@ -353,7 +360,9 @@
         "GROUP_NAME_REQUIRED": "必須輸入群組名稱。",
         "NON_EXISTENT_GROUP": "群組名稱不存在。",
         "GROUP_ALREADY_ADDED": "群組已是此專案的成員。",
-        "BUILT_IN": "內建"
+        "BUILT_IN": "內建",
+        "BUILT_IN_ROLES": "內建角色",
+        "CUSTOM_ROLES": "自訂角色"
     },
     "ROBOT_ACCOUNT": {
         "NAME": "名稱",
@@ -857,7 +866,8 @@
         "MARKDOWN": "支援使用 Markdown 進行樣式設定",
         "LAST_MODIFIED": "最後修改時間",
         "LATEST": "Latest",
-        "PUSHED": "Pushed"
+        "PUSHED": "Pushed",
+        "MORE_PULL_COMMANDS": "More pull commands"
     },
     "SUMMARY": {
         "QUOTAS": "配額",
@@ -1120,6 +1130,8 @@
             "OTHER_STATUS": "未掃描",
             "QUEUED": "已排入佇列",
             "ERROR": "檢視日誌",
+            "SCAN_FAILED": "The scan failed. No result is available.",
+            "SCAN_STOPPED": "The scan was stopped. No result is available.",
             "SCANNING": "掃描中",
             "STOPPED": "掃描已停止"
         },
@@ -1165,7 +1177,8 @@
         "REPORTED_BY": "{{scanner}} 回報",
         "NO_SCANNER": "沒有掃描器",
         "TRIGGER_STOP_SUCCESS": "已成功觸發停止掃描。",
-        "STOP_NOW": "停止弱點掃描"
+        "STOP_NOW": "停止弱點掃描",
+        "NOT_SCANNED_HELP": "No scan report exists for this artifact yet. Not scanned does not mean it has no vulnerabilities: scan it to find out."
     },
     "PUSH_IMAGE": {
         "TITLE": "推送指令",
@@ -1373,7 +1386,6 @@
         "MSG_SCHEDULE_RESET": "垃圾回收排程已重設。",
         "PARAMETERS": "參數",
         "DELETE_UNTAGGED": "允許對未標記的 Artifact 進行垃圾回收",
-        "DELETE_TAG": "允許垃圾回收從後端儲存中移除標籤檔案",
         "EXPLAIN": "垃圾回收是一項計算密集的操作，可能會影響 Registry 的效能。",
         "EXPLAIN_TIME_WINDOW": "過去 2 小時（預設時間）內上傳的 Artifact 將被排除在垃圾回收之外。",
         "DRY_RUN_SUCCESS": "已成功觸發模擬執行。",
@@ -1612,8 +1624,7 @@
         "SCANNED_BY": "掃描者：",
         "IMAGE_SCANNERS": "映像檔掃描器",
         "ALL_SCANNERS": "所有掃描器",
-        "HELP_INFO_1": "預設掃描器已安裝。若要安裝其他掃描器，請參考",
-        "HELP_INFO_2": "文件。",
+        "DEFAULT_SCANNER_INSTALLED": "預設掃描器已安裝。",
         "NO_DEFAULT_SCANNER": "沒有預設掃描器"
     },
     "DISTRIBUTION": {
@@ -2177,5 +2188,10 @@
         "PUSH_PERMISSION_TOOLTIP": "推送權限同時需要拉取權限。",
         "NOT_FOUND": "找不到任何角色！",
         "SEARCH_BY_NAME": "依名稱搜尋"
+    },
+    "WHATS_NEW": {
+        "TITLE": "What's new in Harbor",
+        "EMPTY": "No summary for this version yet.",
+        "FULL_NOTES": "Full release notes on GitHub"
     }
 }

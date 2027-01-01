@@ -15,11 +15,13 @@
 package bearer
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/goharbor/harbor/src/common/utils"
 	"github.com/goharbor/harbor/src/lib"
@@ -29,6 +31,8 @@ import (
 
 const (
 	cacheCapacity = 100
+	// the token lifetime in seconds when the token service does not send one, as the token specification says
+	defaultExpiresIn = 60
 )
 
 // NewAuthorizer return a bearer token authorizer
@@ -48,6 +52,9 @@ func NewAuthorizer(realm, service string, a lib.Authorizer, transport http.Round
 	return authorizer
 }
 
+// DropTokenKey is the context key of the func() that drops the cached token a request was sent with
+type DropTokenKey struct{}
+
 type authorizer struct {
 	realm      string
 	service    string
@@ -61,7 +68,7 @@ func (a *authorizer) Modify(req *http.Request) error {
 	scopes := parseScopes(req)
 
 	// get token
-	token, err := a.getToken(scopes)
+	token, err := a.getToken(req, scopes)
 	if err != nil {
 		return err
 	}
@@ -73,10 +80,11 @@ func (a *authorizer) Modify(req *http.Request) error {
 	return nil
 }
 
-func (a *authorizer) getToken(scopes []*scope) (*token, error) {
+func (a *authorizer) getToken(req *http.Request, scopes []*scope) (*token, error) {
 	// get token from cache first
 	token := a.cache.get(scopes)
 	if token != nil {
+		*req = *req.WithContext(context.WithValue(req.Context(), DropTokenKey{}, func() { a.cache.drop(token) }))
 		return token, nil
 	}
 
@@ -86,8 +94,10 @@ func (a *authorizer) getToken(scopes []*scope) (*token, error) {
 		return nil, err
 	}
 
-	// set the token into the cache
-	a.cache.set(scopes, token)
+	// set the token into the cache, an answer without a token is not reused
+	if len(token.Token) > 0 {
+		a.cache.set(scopes, token)
+	}
 	return token, nil
 }
 
@@ -148,6 +158,12 @@ func (a *authorizer) fetchToken(scopes []*scope) (*token, error) {
 	}
 	if len(token.Token) == 0 && len(token.AccessToken) > 0 {
 		token.Token = token.AccessToken
+	}
+	if token.ExpiresIn == 0 {
+		token.ExpiresIn = defaultExpiresIn
+	}
+	if len(token.IssuedAt) == 0 {
+		token.IssuedAt = time.Now().Format(time.RFC3339)
 	}
 	return token, nil
 }

@@ -306,10 +306,10 @@
                         group.badgeKey | translate
                     }}</span>
                 </p>
-                <div class="btn-group btn-outline btn-sm">
+                <div>
                     <button
                         type="button"
-                        class="btn"
+                        class="btn btn-outline btn-sm"
                         *ngFor="let section of group.sections"
                         (click)="openPushDialog(section.id)">
                         {{ section.titleKey | translate }}
