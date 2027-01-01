@@ -60,6 +60,8 @@ func (hm *DefaultManager) StartHook(ctx context.Context, event *model.HookEvent,
 		vendorType = job.DiscordJobVendorType
 	case model.NotifyTypeTelegram:
 		vendorType = job.TelegramJobVendorType
+	case model.NotifyTypeAMQP:
+		vendorType = job.AMQPJobVendorType
 	}
 
 	if len(vendorType) == 0 {

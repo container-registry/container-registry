@@ -9957,6 +9957,7 @@ definitions:
       - teams
       - discord
       - telegram
+      - amqp
     example: 'http'
   PayloadFormatType:
     type: string
