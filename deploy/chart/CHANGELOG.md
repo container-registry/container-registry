@@ -1,5 +1,21 @@
 # Changelog
 
+## [2.2.4](https://github.com/container-registry/container-registry/compare/chart-v2.2.3...chart-v2.2.4) (2027-01-01)
+
+
+### Bug Fixes
+
+* **chart:** Keep The Registry htpasswd Line On Helm Upgrade (backport [#1913](https://github.com/container-registry/container-registry/issues/1913)) ([#1927](https://github.com/container-registry/container-registry/issues/1927)) ([8cd125c](https://github.com/container-registry/container-registry/commit/8cd125cee0414691ad7453ea1db1e343036e5acc))
+* Permit Package Registry Types For Proxy Cache By Default (backport [#1930](https://github.com/container-registry/container-registry/issues/1930)) ([#1932](https://github.com/container-registry/container-registry/issues/1932)) ([e892078](https://github.com/container-registry/container-registry/commit/e8920781d8b25b6c6c2b77d37f2a836d35e75036))
+
+
+### Harbor Releases
+
+* **chart:** Restore Comment Spacing In Chart.yaml ([#1896](https://github.com/container-registry/container-registry/issues/1896)) ([beed244](https://github.com/container-registry/container-registry/commit/beed244a4370df0aede1db37bb3633155297995d))
+* release 2.16.3 ([#1906](https://github.com/container-registry/container-registry/issues/1906)) ([639adb5](https://github.com/container-registry/container-registry/commit/639adb56ca7fbc7088b6e9076249b003dd4dea18))
+* release harbor chart 2.2.4 ([#1898](https://github.com/container-registry/container-registry/issues/1898)) ([e660e55](https://github.com/container-registry/container-registry/commit/e660e552bd83bd27966106473db7449d17829fc9))
+* Reset Release Metadata After Deleted 2.16.3 Release ([3da7630](https://github.com/container-registry/container-registry/commit/3da7630e41d51b017d67d357afe3708a62a9a0c0))
+
 ## [2.2.3](https://github.com/container-registry/container-registry/compare/chart-v2.2.2...chart-v2.2.3) (2026-12-24)
 
 
