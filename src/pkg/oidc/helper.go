@@ -18,7 +18,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -255,35 +254,15 @@ type Token struct {
 	IDTokenRetained bool `json:"id_token_retained,omitempty"`
 }
 
-// emailVerifiedClaim is the OIDC email_verified claim. Providers send a boolean, but some send
-// the string "true" or "false". Any other value, including an absent or null claim, is unverified.
-type emailVerifiedClaim bool
-
-// UnmarshalJSON never fails, so a malformed email_verified cannot break the whole claims decode.
-func (e *emailVerifiedClaim) UnmarshalJSON(b []byte) error {
-	*e = false
-	var v any
-	_ = json.Unmarshal(b, &v)
-	switch t := v.(type) {
-	case bool:
-		*e = emailVerifiedClaim(t)
-	case string:
-		*e = emailVerifiedClaim(t == "true")
-	}
-	return nil
-}
-
 // UserInfo wraps the information that is extracted via token.  It will be transformed to data object that is persisted
 // in the DB
 type UserInfo struct {
-	Issuer   string `json:"iss"`
-	Subject  string `json:"sub"`
-	Username string `json:"name"`
-	Email    string `json:"email"`
-	// EmailVerified is true only when the IdP asserts that Email has been verified
-	EmailVerified       emailVerifiedClaim `json:"email_verified"`
-	Groups              []string           `json:"groups"`
-	AdminGroupMember    bool               `json:"admin_group_member"`
+	Issuer              string   `json:"iss"`
+	Subject             string   `json:"sub"`
+	Username            string   `json:"name"`
+	Email               string   `json:"email"`
+	Groups              []string `json:"groups"`
+	AdminGroupMember    bool     `json:"admin_group_member"`
 	autoOnboardUsername string
 	hasGroupClaim       bool
 }
@@ -562,9 +541,8 @@ func mergeUserInfo(remote, local *UserInfo) *UserInfo {
 		// data only contained in ID token
 		Subject: local.Subject,
 		Issuer:  local.Issuer,
-		// Used data from userinfo; the verification flag must travel with the email it qualifies
-		Email:         remote.Email,
-		EmailVerified: remote.EmailVerified,
+		// Used data from userinfo
+		Email: remote.Email,
 	}
 	// priority for username (high to low):
 	// 1. Username based on the auto onboard claim from ID token
