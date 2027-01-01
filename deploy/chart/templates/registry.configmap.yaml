@@ -24,7 +24,7 @@
        /tmp and storage volumes can never be written. A subdirectory of
        either is allowed: an init container or the claim may provide it. */}}
 {{- $s3 := $storage.s3 }}
-{{- if and (kindIs "map" $s3) $s3.spooldir }}
+{{- if and (kindIs "map" $s3) $s3.spooldir .Values.registry.securityContext.readOnlyRootFilesystem }}
 {{- $spool := trimSuffix "/" (toString $s3.spooldir) }}
 {{- $mount := include "harbor.registry.storageMountPath" . }}
 {{- if not (or (eq $spool "/tmp") (hasPrefix "/tmp/" $spool) (eq $spool $mount) (hasPrefix (printf "%s/" $mount) $spool)) }}

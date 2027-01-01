@@ -1293,3 +1293,15 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "s3.spooldir is \"/var/lib/registry/spool\""
+
+  - it: should accept an S3 spooldir outside the volumes with a writable root filesystem
+    template: templates/registry.deployment.yaml
+    set:
+      externalURL: https://harbor.example.com
+      database.host: postgres.example.com
+      harborAdminPassword: Harbor12345
+      registry.securityContext.readOnlyRootFilesystem: false
+      registry.config.storage.s3.bucket: b
+      registry.config.storage.s3.spooldir: /var/lib/registry/spool
+    asserts:
+      - notFailedTemplate: {}
