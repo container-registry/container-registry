@@ -26,7 +26,6 @@ import { SummaryComponent } from './artifact-additions/summary/summary.component
 import { DependenciesComponent } from './artifact-additions/dependencies/dependencies.component';
 import { BuildHistoryComponent } from './artifact-additions/build-history/build-history.component';
 import { ArtifactVulnerabilitiesComponent } from './artifact-additions/artifact-vulnerabilities/artifact-vulnerabilities.component';
-import { DockerfileComponent } from './artifact-additions/dockerfile/dockerfile.component';
 import { ArtifactFilesComponent } from './artifact-additions/files/files.component';
 import { ArtifactLicenseComponent } from './artifact-additions/license/license.component';
 import { ArtifactSbomComponent } from './artifact-additions/artifact-sbom/artifact-sbom.component';
@@ -101,7 +100,6 @@ const routes: Routes = [
         ArtifactFilesComponent,
         ArtifactTagComponent,
         ArtifactCommonPropertiesComponent,
-        DockerfileComponent,
         ArtifactAdditionsComponent,
         ValuesComponent,
         SummaryComponent,
