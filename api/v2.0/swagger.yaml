@@ -9953,6 +9953,7 @@ definitions:
     enum:
       - http
       - slack
+      - matrix
       - teams
     example: 'http'
   PayloadFormatType:
