@@ -138,7 +138,9 @@
         "NEW_PWD": "Nova senha",
         "CONFIRM_PWD": "Confirmar senha",
         "SAVE_SUCCESS": "Senha do usuário alterada com sucesso.",
-        "PASS_TIPS": "Senhas devem ter entre 8 e 128 caracteres. Pecisam de pelo menos 1 letra maiuscula, 1 letra minuscula e 1 número"
+        "PASS_TIPS": "Senhas devem ter entre 8 e 128 caracteres. Pecisam de pelo menos 1 letra maiuscula, 1 letra minuscula e 1 número",
+        "FORCED_TITLE": "Set a New Admin Password",
+        "FORCED_TIPS": "The admin account still uses the default password. Set a new password to continue."
     },
     "ACCOUNT_SETTINGS": {
         "PROFILE": "Perfil do usuário",
@@ -149,7 +151,8 @@
         "LOGOUT": "Sair"
     },
     "GLOBAL_SEARCH": {
-        "PLACEHOLDER": "Busca {{param}}..."
+        "PLACEHOLDER": "Busca {{param}}...",
+        "SHORTCUT": "Press Ctrl+K (Cmd+K on Mac) to search from any page"
     },
     "TOP_NAV": {
         "DATETIME_RENDERING_DEFAULT": "Padrão"
@@ -186,10 +189,14 @@
         "LEGACY_LOGS": "Audit Logs (Legacy)",
         "TASKS": "Tarefas",
         "HARBOR_API_MANAGEMENT": "Harbor API V2.0",
+        "WHATS_NEW": "What's new",
+        "DOCUMENTATION": "Documentation",
+        "FEEDBACK": "Feedback",
         "DISTRIBUTIONS": {
             "NAME": "Distribuições",
             "INSTANCES": "Repositórios remotos para distribuição"
-        }
+        },
+        "DOCUMENTATION": "Documentation"
     },
     "USER": {
         "ADD_ACTION": "Novo Usuário",
@@ -353,7 +360,9 @@
         "GROUP_NAME_REQUIRED": "Nome do grupo é obrigatório",
         "NON_EXISTENT_GROUP": "Grupo não existe",
         "GROUP_ALREADY_ADDED": "Este nome de grupo já existe no projeto",
-        "BUILT_IN": "Integrado"
+        "BUILT_IN": "Integrado",
+        "BUILT_IN_ROLES": "Funções integradas",
+        "CUSTOM_ROLES": "Funções personalizadas"
     },
     "ROBOT_ACCOUNT": {
         "NAME": "Nome",
@@ -858,7 +867,8 @@
         "ADDITIONAL_INFO": "Adicionar informação adicional",
         "MARKDOWN": "Estilização com Markdown suportada",
         "LAST_MODIFIED": "Data da última alteração",
-        "NO_INFO_READONLY": "No description for this repository."
+        "NO_INFO_READONLY": "No description for this repository.",
+        "MORE_PULL_COMMANDS": "More pull commands"
     },
     "SUMMARY": {
         "QUOTAS": "cotas",
@@ -1120,6 +1130,8 @@
             "OTHER_STATUS": "Não analisado",
             "QUEUED": "Solicitado",
             "ERROR": "Ver erros...",
+            "SCAN_FAILED": "The scan failed. No result is available.",
+            "SCAN_STOPPED": "The scan was stopped. No result is available.",
             "SCANNING": "Analisando",
             "STOPPED": "Scan stopped"
         },
@@ -1165,7 +1177,8 @@
         "REPORTED_BY": "Encontrado com {{scanner}}",
         "NO_SCANNER": "NENHUM",
         "TRIGGER_STOP_SUCCESS": "Exame foi interrompido",
-        "STOP_NOW": "Stop Scan Vulnerability"
+        "STOP_NOW": "Stop Scan Vulnerability",
+        "NOT_SCANNED_HELP": "No scan report exists for this artifact yet. Not scanned does not mean it has no vulnerabilities: scan it to find out."
     },
     "PUSH_IMAGE": {
         "TITLE": "Comando Push",
@@ -1379,7 +1392,6 @@
         "MSG_SCHEDULE_RESET": "Agendamento da limpeza redefinido",
         "PARAMETERS": "Parâmetros",
         "DELETE_UNTAGGED": "Permitir coleta de artefatos sem tags",
-        "DELETE_TAG": "Allow garbage collection to remove tag files from backend storage",
         "EXPLAIN": "A limpeza exige recursos computacionais e pode impactar performance.",
         "EXPLAIN_TIME_WINDOW": "Artifacts uploaded in the past 2 hours(the default window) are excluded from garbage collection",
         "DRY_RUN_SUCCESS": "Teste executado com sucesso",
@@ -1618,8 +1630,7 @@
         "SCANNED_BY": "Analisado por:",
         "IMAGE_SCANNERS": "Examinadores de Imagens",
         "ALL_SCANNERS": "Todos os examinadores",
-        "HELP_INFO_1": "O examinador padrão foi instalado. Para incluir outros, confira a ",
-        "HELP_INFO_2": "documentação.",
+        "DEFAULT_SCANNER_INSTALLED": "O examinador padrão foi instalado.",
         "NO_DEFAULT_SCANNER": "Nenhum examinador padrão definido"
     },
     "DISTRIBUTION": {
@@ -2166,5 +2177,10 @@
         "PUSH_PERMISSION_TOOLTIP": "A permissão de push também exige a permissão de pull.",
         "NOT_FOUND": "Nenhuma função encontrada!",
         "SEARCH_BY_NAME": "Procurar por nome"
+    },
+    "WHATS_NEW": {
+        "TITLE": "What's new in Harbor",
+        "EMPTY": "No summary for this version yet.",
+        "FULL_NOTES": "Full release notes on GitHub"
     }
 }

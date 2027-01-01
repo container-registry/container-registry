@@ -132,7 +132,9 @@
     "NEW_PWD": "Новый пароль",
     "CONFIRM_PWD": "Подтвердите пароль",
     "SAVE_SUCCESS": "Пароль пользователя успешно изменен.",
-    "PASS_TIPS": "Длина от 8 до 128 символов с 1 заглавной, 1 строчной буквы и 1 цифрой"
+    "PASS_TIPS": "Длина от 8 до 128 символов с 1 заглавной, 1 строчной буквы и 1 цифрой",
+        "FORCED_TITLE": "Set a New Admin Password",
+        "FORCED_TIPS": "The admin account still uses the default password. Set a new password to continue."
   },
   "CHANGE_PREF": {
     "TITLE": "Настройки",
@@ -148,7 +150,8 @@
     "LOGOUT": "Выйти"
   },
   "GLOBAL_SEARCH": {
-    "PLACEHOLDER": "Поиск {{param}}..."
+    "PLACEHOLDER": "Поиск {{param}}...",
+    "SHORTCUT": "Press Ctrl+K (Cmd+K on Mac) to search from any page"
   },
   "TOP_NAV": {
     "DATETIME_RENDERING_DEFAULT": "По умолчанию"
@@ -1441,10 +1444,14 @@
     "LEGACY_LOGS": "Журнал аудита (Старый)",
     "TASKS": "Задачи",
     "HARBOR_API_MANAGEMENT": "Harbor API V2.0",
+    "WHATS_NEW": "What's new",
+    "DOCUMENTATION": "Documentation",
+    "FEEDBACK": "Feedback",
     "DISTRIBUTIONS": {
       "NAME": "Распределения",
       "INSTANCES": "Экземпляры"
-    }
+    },
+    "DOCUMENTATION": "Documentation"
   },
   "USER": {
     "ADD_ACTION": "Новый пользователь",
@@ -1608,7 +1615,9 @@
     "GROUP_NAME_REQUIRED": "Имя группы обязательно",
     "NON_EXISTENT_GROUP": "Имя группы не существует",
     "GROUP_ALREADY_ADDED": "Имя группы уже добавлено в этот проект",
-    "BUILT_IN": "Встроенная"
+    "BUILT_IN": "Встроенная",
+    "BUILT_IN_ROLES": "Встроенные роли",
+    "CUSTOM_ROLES": "Пользовательские роли"
   },
   "ROBOT_ACCOUNT": {
     "NAME": "Имя",
@@ -2106,7 +2115,8 @@
     "REPO_NAME": "Репозиторий",
     "MARKDOWN": "Поддерживается оформление с помощью Markdown",
     "LAST_MODIFIED": "Время Последнего Изменения",
-    "NO_INFO_READONLY": "No description for this repository."
+    "NO_INFO_READONLY": "No description for this repository.",
+    "MORE_PULL_COMMANDS": "More pull commands"
   },
   "SUMMARY": {
     "QUOTAS": "квоты",
@@ -2361,6 +2371,8 @@
       "OTHER_STATUS": "Не сканировано",
       "QUEUED": "В очереди",
       "ERROR": "Посмотреть журнал",
+      "SCAN_FAILED": "The scan failed. No result is available.",
+      "SCAN_STOPPED": "The scan was stopped. No result is available.",
       "SCANNING": "Сканируется",
       "STOPPED": "Сканирование остановлено"
     },
@@ -2406,7 +2418,8 @@
     "REPORTED_BY": "Отчет от {{scanner}}",
     "NO_SCANNER": "НЕТ СКАНЕРА",
     "TRIGGER_STOP_SUCCESS": "Успешно вызвана остановка сканирования",
-    "STOP_NOW": "Остановить Сканирование Уязвимостей"
+    "STOP_NOW": "Остановить Сканирование Уязвимостей",
+    "NOT_SCANNED_HELP": "No scan report exists for this artifact yet. Not scanned does not mean it has no vulnerabilities: scan it to find out."
   },
   "PUSH_IMAGE": {
     "TITLE": "Команда Отправки",
@@ -2612,7 +2625,6 @@
     "MSG_SCHEDULE_RESET": "Расписание для сборки мусора сброшено",
     "PARAMETERS": "Параметры",
     "DELETE_UNTAGGED": "Разрешить сборку мусора для непомеченных артефактов",
-    "DELETE_TAG": "Разрешить сборке мусора удалять файлы тегов из внутреннего хранилища",
     "EXPLAIN": "СМ — это ресурсоемкая операция, которая может повлиять на производительность реестра",
     "EXPLAIN_TIME_WINDOW": "Артефакты, загруженные за последние 2 часа (окно по умолчанию), исключены из сборки мусора",
     "DRY_RUN_SUCCESS": "Успешно вызван пробный запуск",
@@ -2840,8 +2852,7 @@
     "SCANNED_BY": "Сканирован:",
     "IMAGE_SCANNERS": "Сканеры образов",
     "ALL_SCANNERS": "Все сканеры",
-    "HELP_INFO_1": "Установлен сканер по умолчанию. Для установки других сканеров обратитесь к ",
-    "HELP_INFO_2": "документации.",
+    "DEFAULT_SCANNER_INSTALLED": "Установлен сканер по умолчанию.",
     "NO_DEFAULT_SCANNER": "Нет сканера по умолчанию"
   },
   "DISTRIBUTION": {
@@ -3401,5 +3412,10 @@
     "ADD_FAILED": "Не удалось сохранить закладку.",
     "LIMIT_REACHED": "У вас 100 закладок. Удалите одну, чтобы добавить новую.",
     "LABEL_MISSING": "Метка из этого фильтра больше не существует."
+  },
+  "WHATS_NEW": {
+    "TITLE": "What's new in Harbor",
+    "EMPTY": "No summary for this version yet.",
+    "FULL_NOTES": "Full release notes on GitHub"
   }
 }

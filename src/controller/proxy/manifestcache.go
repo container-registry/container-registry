@@ -153,7 +153,6 @@ func (m *ManifestListCache) push(ctx context.Context, art lib.ArtifactInfo, man 
 	}
 	log.Debugf("The manifest list payload: %v", string(pl))
 	newDig := string(digest.FromBytes(pl))
-	m.cacheTrimmedDigest(ctx, repo, art.Digest, newDig)
 
 	// A trimmed list has its own digest, so push it by that digest; a tag GET also tags it, like a single manifest.
 	var refs []string
@@ -164,10 +163,17 @@ func (m *ManifestListCache) push(ctx context.Context, art lib.ArtifactInfo, man 
 		refs = append(refs, art.Tag)
 	}
 	errs := []error{}
+	stored := false
 	for _, ref := range refs {
 		if err := m.pushReference(ctx, repo, ref, newDig, newMan); err != nil {
 			errs = append(errs, err)
+			continue
 		}
+		stored = true
+	}
+	// written after the push: UseLocalManifest takes it as proof that the index was stored
+	if stored {
+		m.cacheTrimmedDigest(ctx, repo, art.Digest, newDig)
 	}
 	return errors.Join(errs...)
 }

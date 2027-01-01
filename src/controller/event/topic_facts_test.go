@@ -60,6 +60,9 @@ func TestTopicEvents_DescriptionFactsCarried(t *testing.T) {
 		"scan": func(in input) (*model.AuditLogExt, error) {
 			return (&ScanImageEvent{Scanner: in.scanner, Artifact: &v1.Artifact{Repository: in.repo, Digest: in.digest}}).ResolveToAuditLog()
 		},
+		"generate sbom": func(in input) (*model.AuditLogExt, error) {
+			return (&ScanImageEvent{ScanType: v1.ScanTypeSbom, Scanner: in.scanner, Artifact: &v1.Artifact{Repository: in.repo, Digest: in.digest}}).ResolveToAuditLog()
+		},
 		"pull direct": func(in input) (*model.AuditLogExt, error) {
 			return (&PullArtifactEvent{ArtifactEvent: &ArtifactEvent{Artifact: art(in), Tags: []string{in.tag}}}).ResolveToAuditLog()
 		},
@@ -83,6 +86,25 @@ func TestTopicEvents_DescriptionFactsCarried(t *testing.T) {
 			facttest.AssertCarried(t, a.OperationDescription, a.OperationFacts, b.OperationDescription, b.OperationFacts)
 		})
 	}
+}
+
+func TestScanImageEvent_SBOMRow(t *testing.T) {
+	resolve := func(scanType string) *model.AuditLogExt {
+		a, err := (&ScanImageEvent{EventType: TopicScanningCompleted, ScanType: scanType, Operator: "alice", Scanner: "Trivy",
+			Artifact: &v1.Artifact{NamespaceID: 1, Repository: "library/nginx", Digest: "sha256:aaa"}}).ResolveToAuditLog()
+		require.NoError(t, err)
+		return a
+	}
+	scan, sbom := resolve(v1.ScanTypeVulnerability), resolve(v1.ScanTypeSbom)
+	assert.Equal(t, resolve(""), scan)
+	assert.Equal(t, "Trivy", scan.OperationDescription)
+	assert.Equal(t, "generate SBOM: Trivy", sbom.OperationDescription)
+	assert.Equal(t, append([]fact.Fact{{Key: "scan.type", Value: "sbom"}}, scan.OperationFacts.Facts()...), sbom.OperationFacts.Facts())
+
+	// every other field, the operation included, is the one of a scan
+	sbom.OperationDescription, sbom.OperationFacts = scan.OperationDescription, scan.OperationFacts
+	assert.Equal(t, scan, sbom)
+	assert.Contains(t, model.EventTypes, sbom.Operation+"_"+sbom.ResourceType)
 }
 
 func TestTopicEvents_DescriptionUnchanged(t *testing.T) {

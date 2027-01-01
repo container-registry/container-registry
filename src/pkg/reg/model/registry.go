@@ -102,6 +102,7 @@ type Registry struct {
 	Credential      *Credential `json:"credential"`
 	Insecure        bool        `json:"insecure"`
 	CACertificate   string      `json:"ca_certificate,omitempty"`
+	SigningKeys     string      `json:"signing_keys,omitempty"`
 	Status          string      `json:"status"`
 	CreationTime    time.Time   `json:"creation_time"`
 	UpdateTime      time.Time   `json:"update_time"`
@@ -160,6 +161,9 @@ type AdapterPattern struct {
 	// SupportedPreview declares at type level that the adapter implements adapter.ArtifactResolver,
 	// so a UI can tell model sources apart without creating an adapter per registry.
 	SupportedPreview bool `json:"supported_preview,omitempty"`
+	// ProxyOnly declares that registries of this type only back proxy cache projects and can be
+	// neither the source nor the destination of a replication policy.
+	ProxyOnly bool `json:"proxy_only,omitempty"`
 }
 
 // NewDefaultAdapterPattern ...

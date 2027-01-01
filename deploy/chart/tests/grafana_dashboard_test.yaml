@@ -110,3 +110,14 @@ tests:
           path: data["harbor-security-hub-project.json"]
       - notExists:
           path: data["harbor.json"]
+
+  - it: should render without a securityHub block (older chart --reuse-values)
+    template: templates/grafana-security-hub-dashboards.configmap.yaml
+    set:
+      externalURL: https://harbor.example.com
+      database.host: postgres.example.com
+      harborAdminPassword: Harbor12345
+      metrics.grafanaDashboard.securityHub: null
+    asserts:
+      - hasDocuments:
+          count: 0

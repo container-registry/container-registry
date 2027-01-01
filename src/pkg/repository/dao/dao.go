@@ -44,6 +44,9 @@ type DAO interface {
 	AddPullCount(ctx context.Context, id int64, count uint64) error
 	// Touch bumps the repository's update_time to now
 	Touch(ctx context.Context, id int64) error
+	// HoldForPush keeps the repository from being deleted until the transaction of ctx ends.
+	// It returns a not found error when the repository is gone or being deleted.
+	HoldForPush(ctx context.Context, id int64) error
 	// NonEmptyRepos returns the repositories without any artifact or all the artifacts are untagged.
 	NonEmptyRepos(ctx context.Context) ([]*model.RepoRecord, error)
 }
@@ -164,6 +167,22 @@ func (d *dao) Touch(ctx context.Context, id int64) error {
 		(SELECT repository_id FROM repository WHERE repository_id = ? FOR NO KEY UPDATE SKIP LOCKED)`,
 		time.Now(), id).Exec()
 	return err
+}
+
+func (d *dao) HoldForPush(ctx context.Context, id int64) error {
+	ormer, err := orm.FromContext(ctx)
+	if err != nil {
+		return err
+	}
+	// skips a row that is being deleted: waiting for it deadlocks when the push holds quota_usage
+	var ids []int64
+	if _, err := ormer.Raw(`SELECT repository_id FROM repository WHERE repository_id = ? FOR KEY SHARE SKIP LOCKED`, id).QueryRows(&ids); err != nil {
+		return err
+	}
+	if len(ids) == 0 {
+		return errors.NotFoundError(nil).WithMessagef("repository %d not found or being deleted", id)
+	}
+	return nil
 }
 
 func (d *dao) NonEmptyRepos(ctx context.Context) ([]*model.RepoRecord, error) {

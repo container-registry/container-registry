@@ -92,6 +92,9 @@ jobs:
       - name: Run pure unit tests
         run: task test:unit:pure RACE_FLAGS="${RACE_FLAGS}" TEST_FLAGS=-count=1
 
+      - name: Fuzz cache durations and quota serialization
+        run: task test:fuzz
+
   # --------------------------------------------------------------------------
   # Distribution patches — tests of the patched registry tree
   # --------------------------------------------------------------------------
