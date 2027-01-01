@@ -68,6 +68,7 @@ export const KB_TO_MB: number = 1024;
 export class CreateEditRuleComponent implements OnInit, OnDestroy {
     sourceList: Registry[] = [];
     targetList: Registry[] = [];
+    proxyOnlyTypes: string[] = [];
     noEndpointInfo = '';
     isPushMode = true;
     noSelectedEndpoint = true;
@@ -158,6 +159,26 @@ export class CreateEditRuleComponent implements OnInit, OnDestroy {
             });
     }
     getAllRegistries() {
+        this.endpointService.listRegistryProviderInfos().subscribe(
+            infos => {
+                this.proxyOnlyTypes = Object.keys(infos || {}).filter(
+                    type => infos[type]?.proxy_only
+                );
+                this.listRegistries();
+            },
+            error => this.errorHandler.error(error)
+        );
+    }
+
+    setRegistries(registries: Registry[]) {
+        const replicable = registries.filter(
+            r => !this.proxyOnlyTypes.includes(r.type)
+        );
+        this.sourceList = replicable;
+        this.targetList = replicable;
+    }
+
+    listRegistries() {
         this.endpointService
             .listRegistriesResponse({
                 page: 1,
@@ -173,8 +194,7 @@ export class CreateEditRuleComponent implements OnInit, OnDestroy {
                         let arr = result.body || [];
                         if (totalCount <= PAGE_SIZE) {
                             // already gotten all Registries
-                            this.targetList = result.body || [];
-                            this.sourceList = result.body || [];
+                            this.setRegistries(arr);
                         } else {
                             // get all the registries in specified times
                             const times: number = Math.ceil(
@@ -194,8 +214,7 @@ export class CreateEditRuleComponent implements OnInit, OnDestroy {
                                     res.forEach(item => {
                                         arr = arr.concat(item);
                                     });
-                                    this.sourceList = arr;
-                                    this.targetList = arr;
+                                    this.setRegistries(arr);
                                 }
                             });
                         }

@@ -52,8 +52,8 @@ func parseKeywords(q string) (map[string]any, error) {
 	if len(q) == 0 {
 		return keywords, nil
 	}
-	// try to escaped the 'q=tags%3Dnil' when to filter tags.
-	if unescapedQuery, err := url.QueryUnescape(q); err == nil {
+	// try to escaped the 'q=tags%3Dnil' when to filter tags; PathUnescape keeps a decoded '+'.
+	if unescapedQuery, err := url.PathUnescape(q); err == nil {
 		q = unescapedQuery
 	} else {
 		log.Errorf("failed to unescape the query %s: %v", q, err)

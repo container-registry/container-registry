@@ -14,7 +14,11 @@
 
 package lib
 
-import "net/http"
+import (
+	"bufio"
+	"net"
+	"net/http"
+)
 
 // NewResponseRecorder creates a response recorder
 func NewResponseRecorder(w http.ResponseWriter) *ResponseRecorder {
@@ -45,6 +49,11 @@ func (r *ResponseRecorder) WriteHeader(statusCode int) {
 		r.StatusCode = statusCode
 		r.ResponseWriter.WriteHeader(statusCode)
 	}
+}
+
+// Hijack lets the handler take over the connection of the underlying writer
+func (r *ResponseRecorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	return http.NewResponseController(r.ResponseWriter).Hijack()
 }
 
 // Success checks whether the status code is >= 200 & <= 399

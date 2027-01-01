@@ -8,11 +8,9 @@ All Dockerfiles support multi-architecture builds (linux/amd64, linux/arm64). Bu
 |-------|-----------|------|-------|
 | core | `core.dockerfile` | scratch | Pre-built binary at `bin/linux-${TARGETARCH}/core` |
 | jobservice | `jobservice.dockerfile` | scratch | Pre-built binary |
-| registryctl | `registryctl.dockerfile` | scratch | Pre-built binary |
 | exporter | `exporter.dockerfile` | scratch | Pre-built binary |
 | portal | `portal.dockerfile` | [DHI](#docker-hardened-images-dhi) nginx (debian13) | Multi-stage: Bun/Node Angular build → nginx |
 | registry | `registry.dockerfile` | scratch | Multi-stage: Go build of distribution/distribution |
-| trivy-adapter | `trivy-adapter.dockerfile` | aquasec/trivy | Multi-stage: Go build of harbor-scanner-trivy |
 
 Dev Dockerfiles (`dev.core.dockerfile`, `dev.portal.dockerfile`) are used by the dev environment for hot reload.
 
@@ -43,8 +41,20 @@ docker buildx build --platform linux/amd64 -t harbor-portal:dev -f dockerfile/po
 | Portal | `/etc/nginx/nginx.conf` | `config/portal/nginx.conf` (baked into image) |
 | Portal | `/etc/nginx/proxy.d/*.conf` | Reverse proxy + TLS config (mounted at runtime) |
 | JobService | `/etc/jobservice/config.yml` | Mounted at runtime |
-| RegistryCtl | `/etc/registryctl/config.yml` | Mounted at runtime |
 | Registry | `/etc/registry/config.yml` | Mounted at runtime |
+
+## Trusted CA Certificates
+
+The scratch images trust the public CA bundle copied from Alpine at build time (`/etc/ssl/certs/ca-certificates.crt`). To trust a private CA as well, for internal TLS or for an external endpoint such as S3, OIDC or LDAP, mount PEM certificates into one of these directories:
+
+| Directory | Use |
+|-----------|-----|
+| `/etc/harbor/ca` | Generic location, for example a Kubernetes Secret volume |
+| `/harbor_cust_cert` | Kept for the goharbor chart's `caBundleSecretName` |
+| `/etc/harbor/ssl/<component>` | Kept for the goharbor chart's `internalTLS`, which mounts `ca.crt` there. Each image lists its own directory: `core`, `jobservice` or `registry`. The exporter lists `core`, because the chart mounts core's Secret into it |
+| `/etc/ssl/certs`, `/etc/pki/tls/certs` | Go's default directories, kept for CA files already mounted there. Mount single files (for example with `subPath`), never a volume over the directory: `/etc/ssl/certs` holds the public bundle |
+
+The core, jobservice, exporter and registry images set `SSL_CERT_DIR=/etc/ssl/certs:/etc/pki/tls/certs:/etc/harbor/ca:/harbor_cust_cert:/etc/harbor/ssl/<component>`, so Go adds every certificate in these directories to the public bundle at process start. `/etc/ssl/certs` and `/etc/pki/tls/certs` are Go's defaults, which `SSL_CERT_DIR` would otherwise replace, so certificates already mounted there stay trusted. Go reads each directory without recursing into subdirectories, and it reads the certificates once per process, so a restart picks up changes. Setting `SSL_CERT_DIR` in the deployment replaces this list. Setting `SSL_CERT_FILE` replaces the bundle file, but Go still reads `ca-certificates.crt` while scanning `/etc/ssl/certs`. To trust only your own bundle, also set `SSL_CERT_DIR` to a list without `/etc/ssl/certs`. The portal image runs nginx, not Go, and does not read these directories.
 
 ## Portal: SPA-only vs SPA + Reverse Proxy
 
@@ -66,7 +76,7 @@ Pulling requires authentication against our proxy. Run `docker login 8gears.cont
 ## Design Decisions
 
 - **scratch base** for Go services: no shell, no package manager, minimal attack surface. CA certificates copied from Alpine.
-- **tmpfs for /tmp**: Scratch images have no writable filesystem. Services that need `/tmp` (core, jobservice, registryctl, exporter, registry) get it via `tmpfs` mounts in docker-compose, not baked into the image. This keeps images immutable and avoids layer bloat.
+- **tmpfs for /tmp**: Scratch images have no writable filesystem. Services that need `/tmp` (core, jobservice, trivy-adapter, exporter) get it via `tmpfs` mounts in docker-compose; the registry writes only to its data volume, not baked into the image. This keeps images immutable and avoids layer bloat.
 - **Non-root execution**: All images run as non-root. Scratch images create a `harbor` user (UID 10000). Portal runs as UID 65532 with GID 0 write access (OpenShift-compatible).
 - **No debug images**: Use `docker debug <container>` (Docker Desktop) to attach a shell to scratch containers.
 - **No make/photon**: These Dockerfiles replace the legacy `make/photon/` Dockerfiles entirely.

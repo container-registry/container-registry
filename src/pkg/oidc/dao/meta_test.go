@@ -99,6 +99,24 @@ func (suite *MetaDaoTestSuite) TestUpdate() {
 	suite.Equal("newsecret", l[0].Secret)
 }
 
+func (suite *MetaDaoTestSuite) TestReplaceToken() {
+	ctx := orm.Context()
+	ou, err := suite.dao.GetByUsername(ctx, suite.username)
+	suite.Require().NoError(err)
+	replaced, err := suite.dao.ReplaceToken(ctx, ou.ID, "other", "yyyy")
+	suite.NoError(err)
+	suite.False(replaced, "a token stored meanwhile must stay")
+	replaced, err = suite.dao.ReplaceToken(ctx, ou.ID, "xxxx", "yyyy")
+	suite.NoError(err)
+	suite.True(replaced)
+	ou, err = suite.dao.GetByUsername(ctx, suite.username)
+	suite.NoError(err)
+	suite.Equal("yyyy", ou.Token)
+	// the other tests expect the token of SetupSuite
+	_, err = suite.dao.ReplaceToken(ctx, ou.ID, "yyyy", "xxxx")
+	suite.NoError(err)
+}
+
 func (suite *MetaDaoTestSuite) TestDeleteByUserId() {
 	ctx := orm.Context()
 	err := suite.dao.DeleteByUserID(ctx, suite.deleteUserID)

@@ -16,13 +16,16 @@ package registry
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/docker/distribution"
 	"github.com/docker/distribution/manifest/manifestlist"
@@ -39,6 +42,7 @@ import (
 	"github.com/goharbor/harbor/src/lib/errors"
 	"github.com/goharbor/harbor/src/lib/log"
 	"github.com/goharbor/harbor/src/pkg/registry/auth"
+	"github.com/goharbor/harbor/src/pkg/registry/auth/bearer"
 	"github.com/goharbor/harbor/src/pkg/registry/interceptor"
 	"github.com/goharbor/harbor/src/pkg/registry/interceptor/readonly"
 )
@@ -61,6 +65,19 @@ var (
 	}
 )
 
+// InvalidManifestError means the registry answered, but with content that is not a valid manifest of its media type.
+type InvalidManifestError struct {
+	MediaType string
+	Err       error
+}
+
+func (e *InvalidManifestError) Error() string { return e.Err.Error() }
+
+func (e *InvalidManifestError) Unwrap() error { return e.Err }
+
+// blobIdleTimeout is how long a pulled blob may go without new data before the pull is given up
+const blobIdleTimeout = 5 * time.Minute
+
 // Client defines the methods that a registry client should implements
 type Client interface {
 	// Ping the base API endpoint "/v2/"
@@ -79,10 +96,15 @@ type Client interface {
 	DeleteManifest(repository, reference string) (err error)
 	// BlobExist checks the existence of the specified blob
 	BlobExist(repository, digest string) (exist bool, err error)
+	// BlobSize asks for the size of the specified blob with HEAD, it is 0 when the answer does not tell it
+	BlobSize(repository, digest string) (size int64, err error)
 	// PullBlob pulls the specified blob. The caller must close the returned "blob"
 	PullBlob(repository, digest string) (size int64, blob io.ReadCloser, err error)
 	// PullBlobChunk pulls the specified blob, but by chunked
 	PullBlobChunk(repository, digest string, blobSize, start, end int64) (size int64, blob io.ReadCloser, err error)
+	// PullBlobRange pulls the part of the blob named by the Range header value byteRange. contentRange is the
+	// Content-Range of the answer, empty when the registry ignored the range and sent the whole blob
+	PullBlobRange(repository, digest, byteRange string) (size int64, contentRange string, blob io.ReadCloser, err error)
 	// PushBlob pushes the specified blob
 	PushBlob(repository, digest string, size int64, blob io.Reader) error
 	// PushBlobChunk pushes the specified blob, but by chunked
@@ -131,6 +153,7 @@ func NewClientWithAuthorizer(url string, authorizer lib.Authorizer, insecure boo
 			Transport: transport,
 			Timeout:   config.RegistryHTTPClientTimeout(),
 		},
+		blobIdleTimeout: blobIdleTimeout,
 	}
 }
 
@@ -139,6 +162,8 @@ type client struct {
 	authorizer   lib.Authorizer
 	interceptors []interceptor.Interceptor
 	client       *http.Client
+
+	blobIdleTimeout time.Duration
 }
 
 func (c *client) Ping() error {
@@ -293,7 +318,7 @@ func (c *client) PullManifest(repository, reference string, acceptedMediaTypes .
 	mediaType := resp.Header.Get("Content-Type")
 	manifest, _, err := distribution.UnmarshalManifest(mediaType, payload)
 	if err != nil {
-		return nil, "", err
+		return nil, "", &InvalidManifestError{MediaType: mediaType, Err: err}
 	}
 	digest := resp.Header.Get("Docker-Content-Digest")
 	return manifest, digest, nil
@@ -356,6 +381,20 @@ func (c *client) BlobExist(repository, digest string) (bool, error) {
 	return true, nil
 }
 
+func (c *client) BlobSize(repository, digest string) (int64, error) {
+	req, err := http.NewRequest(http.MethodHead, buildBlobURL(c.url, repository, digest), nil)
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Accept-Encoding", "identity")
+	resp, err := c.do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	return max(resp.ContentLength, 0), nil
+}
+
 func (c *client) PullBlob(repository, digest string) (int64, io.ReadCloser, error) {
 	req, err := http.NewRequest(http.MethodGet, buildBlobURL(c.url, repository, digest), nil)
 	if err != nil {
@@ -363,7 +402,7 @@ func (c *client) PullBlob(repository, digest string) (int64, io.ReadCloser, erro
 	}
 
 	req.Header.Add("Accept-Encoding", "identity")
-	resp, err := c.do(req)
+	resp, err := c.doBlob(req)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -408,6 +447,49 @@ func (c *client) PullBlobChunk(repository, digest string, _ int64, start, end in
 	}
 
 	return size, resp.Body, nil
+}
+
+func (c *client) PullBlobRange(repository, digest, byteRange string) (int64, string, io.ReadCloser, error) {
+	req, err := http.NewRequest(http.MethodGet, buildBlobURL(c.url, repository, digest), nil)
+	if err != nil {
+		return 0, "", nil, err
+	}
+	req.Header.Set("Accept-Encoding", "identity")
+	req.Header.Set("Range", byteRange)
+	resp, err := c.doBlob(req)
+	if err != nil {
+		return 0, "", nil, err
+	}
+	if resp.StatusCode != http.StatusPartialContent {
+		return max(resp.ContentLength, 0), "", resp.Body, nil
+	}
+	contentRange := resp.Header.Get("Content-Range")
+	size, err := contentRangeSize(contentRange)
+	// a chunked answer has no Content-Length
+	if err == nil && resp.ContentLength >= 0 && resp.ContentLength != size {
+		err = errors.Errorf("Content-Range %q does not match Content-Length %d", contentRange, resp.ContentLength)
+	}
+	if err != nil {
+		resp.Body.Close()
+		return 0, "", nil, errors.Wrapf(err, "partial content of blob %s", digest)
+	}
+	return size, contentRange, resp.Body, nil
+}
+
+// at most 18 digits, so every number fits an int64
+var contentRangePattern = regexp.MustCompile(`^(?i:bytes) (\d{1,18})-(\d{1,18})/(\d{1,18}|\*)$`)
+
+// contentRangeSize returns the length of the part named by a Content-Range such as "bytes 4-9/10".
+func contentRangeSize(contentRange string) (int64, error) {
+	if m := contentRangePattern.FindStringSubmatch(contentRange); m != nil {
+		first, _ := strconv.ParseInt(m[1], 10, 64)
+		last, _ := strconv.ParseInt(m[2], 10, 64)
+		total, _ := strconv.ParseInt(m[3], 10, 64)
+		if first <= last && (last < total || m[3] == "*") {
+			return last - first + 1, nil
+		}
+	}
+	return 0, errors.Errorf("missing or invalid Content-Range %q", contentRange)
 }
 
 func (c *client) PushBlob(repository, digest string, size int64, blob io.Reader) error {
@@ -662,6 +744,60 @@ func (c *client) Do(req *http.Request) (*http.Response, error) {
 	return c.do(req)
 }
 
+// doBlob is do for a blob body: the client timeout covers the request up to the response headers only,
+// the body may take any time as long as data keeps coming
+func (c *client) doBlob(req *http.Request) (*http.Response, error) {
+	ctx, cancel := context.WithCancelCause(req.Context())
+	timer := time.AfterFunc(c.client.Timeout, func() {
+		cancel(fmt.Errorf("no response from the registry within %s", c.client.Timeout))
+	})
+	defer timer.Stop()
+
+	stream := *c
+	stream.client = &http.Client{Transport: c.client.Transport}
+	resp, err := stream.do(req.WithContext(ctx))
+	if err != nil {
+		cancel(nil)
+		return nil, err
+	}
+	resp.Body = &idleTimeoutBody{ReadCloser: resp.Body, timeout: c.blobIdleTimeout, cancel: cancel}
+	return resp, nil
+}
+
+// idleTimeoutBody cancels the request when a single Read waits longer than timeout for data
+type idleTimeoutBody struct {
+	io.ReadCloser
+	timeout time.Duration
+	cancel  context.CancelCauseFunc
+}
+
+func (b *idleTimeoutBody) Read(p []byte) (int, error) {
+	timer := time.AfterFunc(b.timeout, func() {
+		b.cancel(fmt.Errorf("no data from the registry for %s", b.timeout))
+	})
+	defer timer.Stop()
+	return b.ReadCloser.Read(p)
+}
+
+func (b *idleTimeoutBody) Close() error {
+	defer b.cancel(nil)
+	return b.ReadCloser.Close()
+}
+
+// sameHost compares host and port. Letter case and the default port of the scheme make no difference.
+func sameHost(a, b *url.URL) bool {
+	return strings.EqualFold(a.Hostname(), b.Hostname()) && explicitPort(a) == explicitPort(b)
+}
+
+// explicitPort returns the port, or empty for the default port of the scheme
+func explicitPort(u *url.URL) string {
+	port := u.Port()
+	if (u.Scheme == "https" && port == "443") || (u.Scheme == "http" && port == "80") {
+		return ""
+	}
+	return port
+}
+
 func (c *client) do(req *http.Request) (*http.Response, error) {
 	for _, interceptor := range c.interceptors {
 		if err := interceptor.Intercept(req); err != nil {
@@ -675,6 +811,18 @@ func (c *client) do(req *http.Request) (*http.Response, error) {
 	}
 	utils.SetUserAgentHeader(req)
 	resp, err := c.client.Do(req) // nolint:gosec // G704: registry clients intentionally call administrator-configured registry endpoints
+	// the registry, not a redirect target, refused a cached token: try once more with a new one
+	drop, cached := req.Context().Value(bearer.DropTokenKey{}).(func())
+	if cached && err == nil && resp.StatusCode == http.StatusUnauthorized && resp.Request.Response == nil &&
+		(req.Body == nil || req.Body == http.NoBody) && (req.Method == http.MethodGet || req.Method == http.MethodHead) {
+		resp.Body.Close()
+		drop()
+		req.Header.Del("Authorization")
+		if err = c.authorizer.Modify(req); err != nil {
+			return nil, err
+		}
+		resp, err = c.client.Do(req) // nolint:gosec // G704: registry clients intentionally call administrator-configured registry endpoints
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -694,9 +842,14 @@ func (c *client) do(req *http.Request) (*http.Response, error) {
 			code = errors.NotFoundCode
 		case http.StatusTooManyRequests:
 			code = errors.RateLimitCode
+		case http.StatusRequestedRangeNotSatisfiable:
+			code = errors.RangeNotSatisfiableCode
 		}
 		return nil, errors.New(nil).WithCode(code).
-			WithMessagef("http status code: %d, body: %s", resp.StatusCode, string(body))
+			WithUpstreamRedirected(!sameHost(resp.Request.URL, req.URL)).
+			WithMessagef("http status code: %d, body: %s", resp.StatusCode, string(body)).
+			WithRetryAfter(resp.Header.Get("Retry-After")).
+			WithUpstreamStatus(resp.StatusCode)
 	}
 	return resp, nil
 }

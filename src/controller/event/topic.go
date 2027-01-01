@@ -19,9 +19,11 @@ import (
 	"time"
 
 	"github.com/goharbor/harbor/src/common/rbac"
+	"github.com/goharbor/harbor/src/common/secret"
 	"github.com/goharbor/harbor/src/lib/selector"
 	"github.com/goharbor/harbor/src/pkg/artifact"
 	"github.com/goharbor/harbor/src/pkg/auditext/model"
+	"github.com/goharbor/harbor/src/pkg/auditext/pulllink"
 	proModels "github.com/goharbor/harbor/src/pkg/project/models"
 	robotModel "github.com/goharbor/harbor/src/pkg/robot/model"
 	v1 "github.com/goharbor/harbor/src/pkg/scan/rest/v1"
@@ -69,6 +71,7 @@ type CreateProjectEvent struct {
 
 // ResolveToAuditLog ...
 func (c *CreateProjectEvent) ResolveToAuditLog() (*model.AuditLogExt, error) {
+	desc := projectText("create", c.Project)
 	auditLog := &model.AuditLogExt{
 		ProjectID:            c.ProjectID,
 		OpTime:               c.OccurAt,
@@ -76,7 +79,8 @@ func (c *CreateProjectEvent) ResolveToAuditLog() (*model.AuditLogExt, error) {
 		Username:             c.Operator,
 		ResourceType:         ResourceTypeProject,
 		IsSuccessful:         true,
-		OperationDescription: fmt.Sprintf("create project: %s", c.Project),
+		OperationDescription: desc.String(),
+		OperationFacts:       desc,
 		Resource:             c.Project}
 	return auditLog, nil
 }
@@ -97,6 +101,7 @@ type DeleteProjectEvent struct {
 
 // ResolveToAuditLog ...
 func (d *DeleteProjectEvent) ResolveToAuditLog() (*model.AuditLogExt, error) {
+	desc := projectText("delete", d.Project)
 	auditLog := &model.AuditLogExt{
 		ProjectID:            d.ProjectID,
 		OpTime:               d.OccurAt,
@@ -104,7 +109,8 @@ func (d *DeleteProjectEvent) ResolveToAuditLog() (*model.AuditLogExt, error) {
 		Username:             d.Operator,
 		ResourceType:         ResourceTypeProject,
 		IsSuccessful:         true,
-		OperationDescription: fmt.Sprintf("delete project: %s", d.Project),
+		OperationDescription: desc.String(),
+		OperationFacts:       desc,
 		Resource:             d.Project}
 	return auditLog, nil
 }
@@ -125,6 +131,7 @@ type DeleteRepositoryEvent struct {
 
 // ResolveToAuditLog ...
 func (d *DeleteRepositoryEvent) ResolveToAuditLog() (*model.AuditLogExt, error) {
+	desc := repositoryText(d.Repository)
 	auditLog := &model.AuditLogExt{
 		ProjectID:            d.ProjectID,
 		OpTime:               d.OccurAt,
@@ -132,7 +139,8 @@ func (d *DeleteRepositoryEvent) ResolveToAuditLog() (*model.AuditLogExt, error) 
 		Username:             d.Operator,
 		ResourceType:         ResourceTypeRepository,
 		IsSuccessful:         true,
-		OperationDescription: fmt.Sprintf("delete repository: %s", d.Repository),
+		OperationDescription: desc.String(),
+		OperationFacts:       desc,
 		Resource:             d.Repository,
 	}
 	return auditLog, nil
@@ -203,17 +211,21 @@ func (p *PushArtifactEvent) String() string {
 // PullArtifactEvent is the pulling artifact event
 type PullArtifactEvent struct {
 	*ArtifactEvent
+	// Link is set when an index GET on the same token named this manifest.
+	Link *pulllink.Link
 }
 
 // ResolveToAuditLog ...
 func (p *PullArtifactEvent) ResolveToAuditLog() (*model.AuditLogExt, error) {
+	desc := pullText(p.Artifact.RepositoryName, p.Artifact.Digest, p.Tags, p.Link)
 	auditLog := &model.AuditLogExt{
 		ProjectID:            p.Artifact.ProjectID,
 		OpTime:               p.OccurAt,
 		Operation:            rbac.ActionPull.String(),
 		Username:             p.Operator,
 		IsSuccessful:         true,
-		OperationDescription: fmt.Sprintf("pull artifact: %s@%s", p.Artifact.RepositoryName, p.Artifact.Digest),
+		OperationDescription: desc.String(),
+		OperationFacts:       desc,
 		ResourceType:         ResourceTypeArtifact,
 		ClientAddress:        p.ClientAddress,
 		UserAgent:            p.UserAgent}
@@ -278,6 +290,7 @@ type CreateTagEvent struct {
 
 // ResolveToAuditLog ...
 func (c *CreateTagEvent) ResolveToAuditLog() (*model.AuditLogExt, error) {
+	desc := tagText("create", c.Repository, c.Tag)
 	auditLog := &model.AuditLogExt{
 		ProjectID:            c.AttachedArtifact.ProjectID,
 		OpTime:               c.OccurAt,
@@ -285,7 +298,8 @@ func (c *CreateTagEvent) ResolveToAuditLog() (*model.AuditLogExt, error) {
 		Username:             c.Operator,
 		ResourceType:         ResourceTypeTag,
 		IsSuccessful:         true,
-		OperationDescription: fmt.Sprintf("create tag: %s:%s", c.Repository, c.Tag),
+		OperationDescription: desc.String(),
+		OperationFacts:       desc,
 		Resource:             fmt.Sprintf("%s:%s", c.Repository, c.Tag)}
 	return auditLog, nil
 }
@@ -309,6 +323,7 @@ type DeleteTagEvent struct {
 
 // ResolveToAuditLog ...
 func (d *DeleteTagEvent) ResolveToAuditLog() (*model.AuditLogExt, error) {
+	desc := tagText("delete", d.Repository, d.Tag)
 	auditLog := &model.AuditLogExt{
 		ProjectID:            d.AttachedArtifact.ProjectID,
 		OpTime:               d.OccurAt,
@@ -316,7 +331,8 @@ func (d *DeleteTagEvent) ResolveToAuditLog() (*model.AuditLogExt, error) {
 		Username:             d.Operator,
 		ResourceType:         ResourceTypeTag,
 		IsSuccessful:         true,
-		OperationDescription: fmt.Sprintf("delete tag: %s:%s", d.Repository, d.Tag),
+		OperationDescription: desc.String(),
+		OperationFacts:       desc,
 		Resource:             fmt.Sprintf("%s:%s", d.Repository, d.Tag)}
 	return auditLog, nil
 }
@@ -334,6 +350,28 @@ type ScanImageEvent struct {
 	Artifact  *v1.Artifact
 	OccurAt   time.Time
 	Operator  string
+	Scanner   string
+	Scheduled bool
+}
+
+// ResolveToAuditLog ...
+func (s *ScanImageEvent) ResolveToAuditLog() (*model.AuditLogExt, error) {
+	user := s.Operator
+	if user == "" { // scheduled Scan All
+		user = secret.JobserviceUser
+	}
+	desc := scanText(s.ScanType, s.Scanner, s.Artifact.Repository, s.Artifact.Digest)
+	return &model.AuditLogExt{
+		ProjectID:            s.Artifact.NamespaceID,
+		OpTime:               s.OccurAt,
+		Operation:            "scan", // also for an SBOM: disable and purge lists match scan_artifact
+		Username:             user,
+		ResourceType:         ResourceTypeArtifact,
+		IsSuccessful:         s.EventType == TopicScanningCompleted,
+		Resource:             fmt.Sprintf("%s@%s", s.Artifact.Repository, s.Artifact.Digest),
+		OperationDescription: desc.String(),
+		OperationFacts:       desc,
+	}, nil
 }
 
 func (s *ScanImageEvent) String() string {
@@ -421,6 +459,7 @@ type CreateRobotEvent struct {
 
 // ResolveToAuditLog ...
 func (c *CreateRobotEvent) ResolveToAuditLog() (*model.AuditLogExt, error) {
+	desc := robotText("create", c.Robot.Name)
 	auditLog := &model.AuditLogExt{
 		ProjectID:            c.Robot.ProjectID,
 		OpTime:               c.OccurAt,
@@ -428,7 +467,8 @@ func (c *CreateRobotEvent) ResolveToAuditLog() (*model.AuditLogExt, error) {
 		Username:             c.Operator,
 		ResourceType:         ResourceTypeRobot,
 		IsSuccessful:         true,
-		OperationDescription: fmt.Sprintf("create robot: %s", c.Robot.Name),
+		OperationDescription: desc.String(),
+		OperationFacts:       desc,
 		Resource:             c.Robot.Name}
 	return auditLog, nil
 }
@@ -448,6 +488,7 @@ type DeleteRobotEvent struct {
 
 // ResolveToAuditLog ...
 func (c *DeleteRobotEvent) ResolveToAuditLog() (*model.AuditLogExt, error) {
+	desc := robotText("delete", c.Robot.Name)
 	auditLog := &model.AuditLogExt{
 		ProjectID:            c.Robot.ProjectID,
 		OpTime:               c.OccurAt,
@@ -455,7 +496,8 @@ func (c *DeleteRobotEvent) ResolveToAuditLog() (*model.AuditLogExt, error) {
 		Username:             c.Operator,
 		ResourceType:         ResourceTypeRobot,
 		IsSuccessful:         true,
-		OperationDescription: fmt.Sprintf("delete robot: %s", c.Robot.Name),
+		OperationDescription: desc.String(),
+		OperationFacts:       desc,
 		Resource:             c.Robot.Name}
 	return auditLog, nil
 }
