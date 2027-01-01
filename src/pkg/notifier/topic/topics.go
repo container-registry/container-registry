@@ -30,7 +30,6 @@ func init() {
 		model.TeamsTopic:    {&notification.TeamsHandler{}},
 		model.DiscordTopic:  {&notification.DiscordHandler{}},
 		model.TelegramTopic: {&notification.TelegramHandler{}},
-		model.AMQPTopic:     {&notification.AMQPHandler{}},
 	}
 
 	for t, handlers := range handlersMap {
