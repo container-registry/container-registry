@@ -15,7 +15,7 @@ import { HttpHeaders, HttpResponse } from '@angular/common/http';
 import { of } from 'rxjs';
 import { Role } from '../../../../ng-swagger-gen/models/role';
 import { RoleService } from '../../../../ng-swagger-gen/services/role.service';
-import { getAllRoles, isGuestOnlyMember, roleDisplayName } from './role-util';
+import { getAllRoles, isProtectedRole, roleDisplayName } from './role-util';
 
 function role(id: number): Role {
     return { id, name: `role-${id}`, is_builtin: false };
@@ -93,6 +93,79 @@ describe('role-util', () => {
             ]);
         });
 
+        it('lists shipped roles from most to fewest rights, then custom roles by name', () => {
+            const builtin = (id: number, name: string): Role => ({
+                id,
+                name,
+                is_builtin: true,
+            });
+            const custom = (id: number, name: string): Role => ({
+                id,
+                name,
+                is_builtin: false,
+            });
+            const service = {
+                ListRoleResponse() {
+                    return of(
+                        new HttpResponse<Array<Role>>({
+                            headers: new HttpHeaders({ 'x-total-count': '9' }),
+                            body: [
+                                builtin(1, 'projectAdmin'),
+                                builtin(2, 'renamed developer'),
+                                builtin(3, 'guest'),
+                                builtin(4, 'maintainer'),
+                                builtin(5, 'limitedGuest'),
+                                custom(6, 'team 10'),
+                                custom(7, 'Auditor'),
+                                custom(8, 'team 2'),
+                                custom(9, 'builder'),
+                            ],
+                        })
+                    );
+                },
+            };
+            let roles: Role[];
+            getAllRoles(service as unknown as RoleService).subscribe(
+                res => (roles = res)
+            );
+            expect(roles.map(r => r.id)).toEqual([1, 4, 2, 3, 5, 7, 9, 8, 6]);
+        });
+
+        it('keeps a shipped role it does not know ahead of custom roles', () => {
+            const service = {
+                ListRoleResponse() {
+                    return of(
+                        new HttpResponse<Array<Role>>({
+                            headers: new HttpHeaders({ 'x-total-count': '8' }),
+                            body: [
+                                {
+                                    id: 1,
+                                    name: 'projectAdmin',
+                                    is_builtin: true,
+                                },
+                                { id: 2, name: 'developer', is_builtin: true },
+                                { id: 3, name: 'guest', is_builtin: true },
+                                { id: 4, name: 'maintainer', is_builtin: true },
+                                {
+                                    id: 5,
+                                    name: 'limitedGuest',
+                                    is_builtin: true,
+                                },
+                                { id: 6, name: 'viewer', is_builtin: false },
+                                { id: 7, name: 'auditor', is_builtin: false },
+                                { id: 8, name: 'operator', is_builtin: true },
+                            ],
+                        })
+                    );
+                },
+            };
+            let roles: Role[];
+            getAllRoles(service as unknown as RoleService).subscribe(
+                res => (roles = res)
+            );
+            expect(roles.map(r => r.id)).toEqual([1, 4, 2, 3, 5, 8, 7, 6]);
+        });
+
         it('treats a missing total count as a single page', () => {
             const service = {
                 ListRoleResponse() {
@@ -142,32 +215,17 @@ describe('role-util', () => {
     });
 });
 
-describe('isGuestOnlyMember', () => {
-    it('is true when every held role is Guest or Limited Guest', () => {
-        expect(isGuestOnlyMember({ current_user_role_ids: [3] })).toBeTrue();
-        expect(isGuestOnlyMember({ current_user_role_ids: [5, 3] })).toBeTrue();
-        expect(isGuestOnlyMember({ current_user_role_id: 5 })).toBeTrue();
-    });
-
-    it('is false when a custom or stronger role is also held', () => {
+describe('isProtectedRole', () => {
+    it('protects only project admin', () => {
         expect(
-            isGuestOnlyMember({ current_user_role_ids: [3, 42] })
-        ).toBeFalse();
-        expect(isGuestOnlyMember({ current_user_role_ids: [42] })).toBeFalse();
-        expect(
-            isGuestOnlyMember({ current_user_role_ids: [5, 2] })
-        ).toBeFalse();
-    });
-
-    it('is false for system admins, non-members and missing projects', () => {
-        expect(
-            isGuestOnlyMember({
-                role_name: 'MEMBER.SYS_ADMIN',
-                current_user_role_ids: [3],
-            })
-        ).toBeFalse();
-        expect(isGuestOnlyMember({ current_user_role_id: 0 })).toBeFalse();
-        expect(isGuestOnlyMember({})).toBeFalse();
-        expect(isGuestOnlyMember(null)).toBeFalse();
+            isProtectedRole({ id: 1, name: 'projectAdmin', is_builtin: true })
+        ).toBeTrue();
+        for (const id of [2, 3, 4, 5]) {
+            expect(isProtectedRole({ id, name: 'builtin', is_builtin: true }))
+                .withContext(`role ${id}`)
+                .toBeFalse();
+        }
+        expect(isProtectedRole(role(42))).toBeFalse();
+        expect(isProtectedRole(null)).toBeFalse();
     });
 });

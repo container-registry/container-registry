@@ -28,6 +28,9 @@ func init() {
 
 // AuditLogExt is the model for audit log ext
 type AuditLogExt struct {
+	// OperationFacts holds the values OperationDescription shows, as typed fields.
+	OperationFacts Facts `orm:"-" json:"-"`
+
 	ID                   int64     `orm:"pk;auto;column(id)" json:"id"`
 	ProjectID            int64     `orm:"column(project_id)" json:"project_id"`
 	Operation            string    `orm:"column(operation)" json:"operation"`
@@ -71,6 +74,9 @@ var EventTypes = []string{
 	"delete_role",
 	"update_role",
 	"update_feature",
+	"scan_artifact",
+	"create_tag",
+	"delete_tag",
 }
 
 // OtherEventTypes defines the types of other audit log event types excludes previous EventTypes: create_artifact, delete_artifact, pull_artifact

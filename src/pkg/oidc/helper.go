@@ -24,6 +24,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -31,6 +32,7 @@ import (
 
 	gooidc "github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
+	"golang.org/x/sync/singleflight"
 
 	"github.com/goharbor/harbor/src/common"
 	"github.com/goharbor/harbor/src/common/models"
@@ -49,8 +51,8 @@ const (
 	googleHost = "accounts.google.com"
 )
 
-// isGoogleEndpoint reports whether authURL points at the Google OIDC host, ignoring host case.
-func isGoogleEndpoint(authURL string) bool {
+// IsGoogleEndpoint reports whether authURL points at the Google OIDC host, ignoring host case.
+func IsGoogleEndpoint(authURL string) bool {
 	u, err := url.Parse(authURL)
 	return err == nil && u.Scheme == "https" && strings.EqualFold(u.Hostname(), googleHost)
 }
@@ -60,55 +62,177 @@ type claimsProvider interface {
 }
 
 type providerHelper struct {
+	// held while a cached provider is rechecked
 	sync.Mutex
-	instance     atomic.Value
-	creationTime time.Time
+	instance  atomic.Pointer[providerEntry]
+	discovery singleflight.Group
 }
 
-var EndpointsClaims struct {
-	EndSessionURL string `json:"end_session_endpoint"`
-	RevokeURL     string `json:"revocation_endpoint"`
+// providerEntry is a discovered provider and the settings it was discovered with.
+type providerEntry struct {
+	provider   *gooidc.Provider
+	endpoint   string
+	verifyCert bool
+	// checked is when discovery last ran for this entry, successfully or not
+	checked time.Time
+	// discovered is when discovery last succeeded
+	discovered time.Time
 }
 
-func (p *providerHelper) get(ctx context.Context) (*gooidc.Provider, error) {
-	if p.instance.Load() != nil {
-		if time.Since(p.creationTime) > 3*time.Second {
-			if err := p.create(ctx); err != nil {
-				return nil, err
-			}
-		}
-	} else {
-		p.Lock()
-		defer p.Unlock()
-		if p.instance.Load() == nil {
-			if err := p.create(ctx); err != nil {
-				return nil, err
-			}
-		}
+// EndSessionURL returns the logout endpoint of the configured IdP, empty when the IdP does not announce one.  It
+// waits only providerRecheckWait for a discovery: the Harbor session is already gone, so an unavailable IdP must
+// not hold up the logout.  After that the cached provider still serves, and without one an error is returned.
+func EndSessionURL(ctx context.Context) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, providerRecheckWait)
+	defer cancel()
+	p, err := provider.get(ctx)
+	if err != nil {
+		return "", err
 	}
-
-	return p.instance.Load().(*gooidc.Provider), nil
+	var claims struct {
+		EndSessionURL string `json:"end_session_endpoint"`
+	}
+	if err := p.Claims(&claims); err != nil {
+		return "", err
+	}
+	return claims.EndSessionURL, nil
 }
 
-func (p *providerHelper) create(ctx context.Context) error {
-	s, err := config.OIDCSetting(ctx)
+// get returns the provider for the current settings, rediscovered when older than providerRecheck.  One request
+// rediscovers at a time and the others keep the cached provider, which also stays while the IdP is unavailable: a
+// slow or failing discovery endpoint must not fail requests whose tokens the cached document can still serve.
+// Without a usable cached provider, requests share one discovery.
+func (p *providerHelper) get(ctx context.Context) (*gooidc.Provider, error) {
+	s, err := oidcSettingFn(ctx)
 	if err != nil {
 		log.Errorf("Failed to get OIDC configuration, error: %v", err)
-		return err
+		return nil, err
 	}
-	c := clientCtx(ctx, s.VerifyCert)
+	if e := p.instance.Load(); e != nil && e.matches(s) && time.Since(e.discovered) <= providerMaxAge {
+		if time.Since(e.checked) <= providerRecheck || !p.TryLock() {
+			return e.provider, nil
+		}
+		if p.instance.Load() == e {
+			return p.recheck(ctx, e, s)
+		}
+		p.Unlock()
+		return p.get(ctx)
+	}
+	// keyed by the settings: a request must not receive a provider discovered for other settings
+	ch := p.discovery.DoChan(discoveryKey(s), func() (any, error) {
+		ne, err := discover(ctx, s)
+		if err != nil {
+			return nil, err
+		}
+		// a discovery for settings that changed meanwhile must not replace the provider of the current ones
+		if cur, err := oidcSettingFn(ctx); err == nil && ne.matches(cur) {
+			p.instance.Store(ne)
+		}
+		return ne.provider, nil
+	})
+	select {
+	case res := <-ch:
+		if res.Err != nil {
+			return nil, res.Err
+		}
+		return res.Val.(*gooidc.Provider), nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// recheck rediscovers the provider of e and releases the lock its caller holds.  It waits only providerRecheckWait
+// for the result, so that a hanging discovery endpoint does not use up the time the request has for its token.
+func (p *providerHelper) recheck(ctx context.Context, e *providerEntry, s *cfgModels.OIDCSetting) (*gooidc.Provider, error) {
+	type result struct {
+		provider *gooidc.Provider
+		err      error
+	}
+	done := make(chan result, 1)
+	go func() {
+		provider, err := p.rediscover(ctx, e, s)
+		p.Unlock()
+		done <- result{provider, err}
+	}()
+	t := time.NewTimer(providerRecheckWait)
+	defer t.Stop()
+	select {
+	case r := <-done:
+		return r.provider, r.err
+	case <-t.C:
+	case <-ctx.Done():
+	}
+	return e.provider, nil
+}
+
+// rediscover replaces e by a new discovery.  An unavailable IdP leaves the provider of e in use, one that refuses
+// the discovery does not.  The outcome is stored only while e is still the cached entry, so a newer provider
+// stored by a concurrent discovery is kept.
+func (p *providerHelper) rediscover(ctx context.Context, e *providerEntry, s *cfgModels.OIDCSetting) (*gooidc.Provider, error) {
+	ne, err := discover(ctx, s)
+	if errors.Is(err, errDiscoveryRefused) {
+		p.instance.CompareAndSwap(e, nil)
+		return nil, err
+	}
+	if err != nil {
+		log.Warningf("Failed to refresh the OIDC discovery document, using the one fetched before, error: %v", err)
+		stale := *e
+		stale.checked = time.Now()
+		p.instance.CompareAndSwap(e, &stale)
+		return e.provider, nil
+	}
+	p.instance.CompareAndSwap(e, ne)
+	return ne.provider, nil
+}
+
+func discoveryKey(s *cfgModels.OIDCSetting) string {
+	return s.Endpoint + "\x00" + strconv.FormatBool(s.VerifyCert)
+}
+
+func (e *providerEntry) matches(s *cfgModels.OIDCSetting) bool {
+	return e.endpoint == s.Endpoint && e.verifyCert == s.VerifyCert
+}
+
+func discover(ctx context.Context, s *cfgModels.OIDCSetting) (*providerEntry, error) {
+	// detached: the provider outlives this request
+	c := clientCtx(context.WithoutCancel(ctx), s.VerifyCert)
 	provider, err := gooidc.NewProvider(c, s.Endpoint)
 	if err != nil {
-		return fmt.Errorf("failed to create OIDC provider, error: %v", err)
+		if isDiscoveryRefusal(err) {
+			return nil, fmt.Errorf("%w, error: %w", errDiscoveryRefused, err)
+		}
+		return nil, fmt.Errorf("failed to create OIDC provider, error: %w", err)
 	}
-	err = provider.Claims(&EndpointsClaims)
-	if err != nil {
-		return err
-	}
-	p.instance.Store(provider)
-	p.creationTime = time.Now()
-	return nil
+	now := time.Now()
+	return &providerEntry{provider: provider, endpoint: s.Endpoint, verifyCert: s.VerifyCert, checked: now, discovered: now}, nil
 }
+
+var errDiscoveryRefused = errors.New("the IdP does not serve the configured OIDC endpoint")
+
+// isDiscoveryRefusal reports whether the IdP answered that it is not, or no longer, the configured issuer.
+func isDiscoveryRefusal(err error) bool {
+	var mismatch *gooidc.IssuerMismatchError
+	if errors.As(err, &mismatch) {
+		return true
+	}
+	// go-oidc returns an HTTP error only as text starting with the status
+	status, _, _ := strings.Cut(err.Error(), " ")
+	code, convErr := strconv.Atoi(status)
+	return convErr == nil && code >= http.StatusBadRequest && code < http.StatusInternalServerError &&
+		code != http.StatusRequestTimeout && code != http.StatusTooManyRequests
+}
+
+var (
+	oidcSettingFn       = config.OIDCSetting
+	providerRecheck     = 3 * time.Second
+	providerRecheckWait = 2 * time.Second
+	// providerMaxAge bounds how long a provider is used without a successful discovery.  It caches the signing
+	// keys, so a key the IdP removed stays trusted for that time when the IdP is unavailable.
+	providerMaxAge = 15 * time.Minute
+	// oidcClientTimeout bounds every call to the IdP: discovery, JWKS, token and userinfo.  Without it a hung IdP
+	// holds each OIDC CLI request open, because userinfo is called on every one.
+	oidcClientTimeout = 30 * time.Second
+)
 
 var provider = &providerHelper{}
 
@@ -126,6 +250,9 @@ var insecureTransport = &http.Transport{
 type Token struct {
 	oauth2.Token
 	RawIDToken string `json:"id_token,omitempty"`
+	// IDTokenRetained is set when a refresh response omitted the ID token and the previous one was kept, its
+	// claims may predate the current authorization
+	IDTokenRetained bool `json:"id_token_retained,omitempty"`
 }
 
 // emailVerifiedClaim is the OIDC email_verified claim. Providers send a boolean, but some send
@@ -177,19 +304,97 @@ func getOauthConf(ctx context.Context) (*oauth2.Config, error) {
 	}
 	scopes := make([]string, 0)
 	for _, sc := range setting.Scope {
-		if isGoogleEndpoint(p.Endpoint().AuthURL) && sc == gooidc.ScopeOfflineAccess {
+		if IsGoogleEndpoint(p.Endpoint().AuthURL) && sc == gooidc.ScopeOfflineAccess {
 			log.Warningf("Dropped unsupported scope: %s ", sc)
 			continue
 		}
 		scopes = append(scopes, sc)
 	}
+	endpoint := p.Endpoint()
+	endpoint.AuthStyle = preferredAuthStyle(p)
 	return &oauth2.Config{
 		ClientID:     setting.ClientID,
 		ClientSecret: setting.ClientSecret,
 		Scopes:       scopes,
 		RedirectURL:  setting.RedirectURL,
-		Endpoint:     p.Endpoint(),
+		Endpoint:     endpoint,
 	}, nil
+}
+
+// learnedAuthStyle is the client authentication style that worked in the last successful token request.
+type learnedAuthStyle struct {
+	tokenURL string
+	clientID string
+	style    oauth2.AuthStyle
+}
+
+var authStyle atomic.Pointer[learnedAuthStyle]
+
+// requestToken runs a token request with the authentication style that worked last, or else the preferred style
+// in conf, and tries the other style when that may be the reason for the failure.  x/oauth2's auto-detection is
+// not used: it never probes again after a success, so a client switched to the other method at the IdP would
+// fail until a restart, and it returns only the error of the second style, which hides an invalid_grant when
+// the IdP refuses that style.
+func requestToken(conf *oauth2.Config, request func(*oauth2.Config) (*oauth2.Token, error)) (*oauth2.Token, error) {
+	learned := authStyle.Load()
+	known := learned != nil && learned.tokenURL == conf.Endpoint.TokenURL && learned.clientID == conf.ClientID
+	style := conf.Endpoint.AuthStyle
+	if known {
+		style = learned.style
+	}
+	try := func(style oauth2.AuthStyle) (*oauth2.Token, error) {
+		c := *conf
+		c.Endpoint.AuthStyle = style
+		token, err := request(&c)
+		if err == nil {
+			authStyle.Store(&learnedAuthStyle{tokenURL: conf.Endpoint.TokenURL, clientID: conf.ClientID, style: style})
+		}
+		return token, err
+	}
+	token, err := try(style)
+	if err == nil || isTransient(err) || known && !isClientRefused(err) {
+		return token, err
+	}
+	other := oauth2.AuthStyleInParams
+	if style == oauth2.AuthStyleInParams {
+		other = oauth2.AuthStyleInHeader
+	}
+	token, otherErr := try(other)
+	if otherErr != nil && isTokenRejected(err) && !isTransient(otherErr) {
+		return nil, err
+	}
+	return token, otherErr
+}
+
+// isClientRefused reports whether the IdP may not have accepted the client authentication of a token request.
+// Some IdPs answer invalid_request when the client ID is not where they expect it.
+func isClientRefused(err error) bool {
+	var re *oauth2.RetrieveError
+	if !errors.As(err, &re) || isTokenRejected(err) {
+		return false
+	}
+	switch re.ErrorCode {
+	case "invalid_client", "unauthorized_client", "invalid_request":
+		return true
+	}
+	return re.Response != nil && re.Response.StatusCode == http.StatusUnauthorized
+}
+
+// preferredAuthStyle returns the client authentication style to try first.  It is only a preference: discovery
+// lists what the provider claims to support, not what it accepts from Harbor's client.
+func preferredAuthStyle(p *gooidc.Provider) oauth2.AuthStyle {
+	// matches x/oauth2/google
+	if IsGoogleEndpoint(p.Endpoint().AuthURL) {
+		return oauth2.AuthStyleInParams
+	}
+	var claims struct {
+		Methods []string `json:"token_endpoint_auth_methods_supported"`
+	}
+	if err := p.Claims(&claims); err == nil &&
+		slices.Contains(claims.Methods, "client_secret_post") && !slices.Contains(claims.Methods, "client_secret_basic") {
+		return oauth2.AuthStyleInParams
+	}
+	return oauth2.AuthStyleInHeader
 }
 
 // AuthCodeURL returns the URL for OIDC provider's consent page.
@@ -210,7 +415,7 @@ func AuthCodeURL(ctx context.Context, state string, pkceCode pkce.Code) (string,
 	for k, v := range setting.ExtraRedirectParms {
 		options = append(options, oauth2.SetAuthURLParam(k, v))
 	}
-	if isGoogleEndpoint(conf.Endpoint.AuthURL) { // make sure the refresh token will be returned
+	if IsGoogleEndpoint(conf.Endpoint.AuthURL) { // make sure the refresh token will be returned
 		options = append(options, oauth2.AccessTypeOffline)
 		options = append(options, oauth2.SetAuthURLParam("prompt", "consent"))
 	}
@@ -238,7 +443,9 @@ func ExchangeToken(ctx context.Context, code string, pkceCode pkce.Code) (*Token
 	if len(pkceCode) > 0 {
 		opts = append(opts, pkceCode.Verifier())
 	}
-	oauthToken, err := oauth.Exchange(ctx, code, opts...)
+	oauthToken, err := retryTransient(ctx, func() (*oauth2.Token, error) {
+		return requestToken(oauth, func(c *oauth2.Config) (*oauth2.Token, error) { return c.Exchange(ctx, code, opts...) })
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -274,13 +481,9 @@ func verifyTokenWithConfig(ctx context.Context, rawIDToken string, conf *gooidc.
 }
 
 func clientCtx(ctx context.Context, verifyCert bool) context.Context {
-	var client *http.Client
+	client := &http.Client{Timeout: oidcClientTimeout}
 	if !verifyCert {
-		client = &http.Client{
-			Transport: insecureTransport,
-		}
-	} else {
-		client = &http.Client{}
+		client.Transport = insecureTransport
 	}
 	return gooidc.ClientContext(ctx, client)
 }
@@ -298,8 +501,7 @@ func refreshToken(ctx context.Context, token *Token) (*Token, error) {
 		return nil, err
 	}
 	cctx := clientCtx(ctx, setting.VerifyCert)
-	ts := oauthCfg.TokenSource(cctx, &token.Token)
-	nt, err := ts.Token()
+	nt, err := requestToken(oauthCfg, func(c *oauth2.Config) (*oauth2.Token, error) { return c.TokenSource(cctx, &token.Token).Token() })
 	if err != nil {
 		return nil, err
 	}
@@ -331,6 +533,14 @@ func UserInfoFromToken(ctx context.Context, token *Token) (*UserInfo, error) {
 	if err != nil {
 		log.Warningf("Failed to get userInfo by calling remote userinfo endpoint, error: %v ", err)
 	}
+	return consolidateUserInfo(token, local, remote)
+}
+
+func consolidateUserInfo(token *Token, local, remote *UserInfo) (*UserInfo, error) {
+	if token.IDTokenRetained && local != nil {
+		// groups of a retained ID token may predate the current authorization
+		local.Groups, local.AdminGroupMember, local.hasGroupClaim = nil, false, false
+	}
 	if remote != nil && local != nil {
 		if remote.Subject != local.Subject {
 			return nil, fmt.Errorf("the subject from userinfo: %s does not match the subject from ID token: %s, probably a security attack happened", remote.Subject, local.Subject)
@@ -339,6 +549,9 @@ func UserInfoFromToken(ctx context.Context, token *Token) (*UserInfo, error) {
 	} else if remote != nil && local == nil {
 		return remote, nil
 	} else if local != nil && remote == nil {
+		if token.IDTokenRetained {
+			return nil, fmt.Errorf("failed to get userinfo, the ID token was not reissued with the current access token")
+		}
 		log.Debugf("Fall back to user data from ID token.")
 		return local, nil
 	}
@@ -557,13 +770,9 @@ func RevokeOIDCRefreshToken(revokeURL, refreshToken, clientID, clientSecret stri
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.SetBasicAuth(clientID, clientSecret)
-	var client *http.Client
+	client := &http.Client{Timeout: oidcClientTimeout}
 	if !verifyCert {
-		client = &http.Client{
-			Transport: insecureTransport,
-		}
-	} else {
-		client = &http.Client{}
+		client.Transport = insecureTransport
 	}
 	resp, err := client.Do(req)
 	if err != nil {

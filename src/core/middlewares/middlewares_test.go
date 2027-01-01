@@ -32,6 +32,8 @@ func Test_dbTxSkippers(t *testing.T) {
 		{"put blob upload", httptest.NewRequest(http.MethodPut, "/v2/library/photon/blobs/uploads/uuid-123?digest=sha256:aaa", nil), true},
 		{"put manifest", httptest.NewRequest(http.MethodPut, "/v2/library/photon/manifests/latest", nil), false},
 		{"post api", httptest.NewRequest(http.MethodPost, "/api/v2.0/projects", nil), false},
+		{"scan artifact", httptest.NewRequest(http.MethodPost, "/api/v2.0/projects/library/repositories/a%252Fb/artifacts/sha256:aaa/scan", nil), true},
+		{"stop scan", httptest.NewRequest(http.MethodPost, "/api/v2.0/projects/library/repositories/a%252Fb/artifacts/sha256:aaa/scan/stop", nil), false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -106,12 +108,15 @@ func TestTransactionRunsAfterTheDatabaseReadingMiddlewares(t *testing.T) {
 		t.Errorf("%q runs inside the request transaction; transaction must be the innermost middleware so nothing before the handler holds a pool connection while it waits for another", last)
 	}
 
-	for _, name := range []string{"security", "log", "security-unauthorized"} {
+	for _, name := range []string{"security", "log", "security-unauthorized", "adminpassword"} {
 		if _, ok := position[name]; !ok {
 			t.Fatalf("no %q middleware in the chain", name)
 		}
 	}
 	if position["log"] < position["security"] || position["log"] > position["security-unauthorized"] {
 		t.Error("log must run between security and security-unauthorized so the request's user is logged and 401s produce an audit event")
+	}
+	if position["adminpassword"] < position["security"] {
+		t.Error("adminpassword must run after security so it sees who is calling")
 	}
 }

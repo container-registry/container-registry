@@ -62,6 +62,12 @@ func (r *registryAPI) CreateRegistry(ctx context.Context, params operation.Creat
 		}
 		registry.CACertificate = *params.Registry.CaCertificate
 	}
+	if params.Registry.SigningKeys != nil {
+		if err := commonhttp.ValidateSigningKeys(*params.Registry.SigningKeys); err != nil {
+			return r.SendError(ctx, errors.New(nil).WithCode(errors.BadRequestCode).WithMessage(err.Error()))
+		}
+		registry.SigningKeys = *params.Registry.SigningKeys
+	}
 	if params.Registry.Credential != nil {
 		registry.Credential = &model.Credential{
 			Type:         params.Registry.Credential.Type,
@@ -168,6 +174,12 @@ func (r *registryAPI) UpdateRegistry(ctx context.Context, params operation.Updat
 				return r.SendError(ctx, errors.New(nil).WithCode(errors.BadRequestCode).WithMessage(err.Error()))
 			}
 			registry.CACertificate = *params.Registry.CaCertificate
+		}
+		if params.Registry.SigningKeys != nil {
+			if err := commonhttp.ValidateSigningKeys(*params.Registry.SigningKeys); err != nil {
+				return r.SendError(ctx, errors.New(nil).WithCode(errors.BadRequestCode).WithMessage(err.Error()))
+			}
+			registry.SigningKeys = *params.Registry.SigningKeys
 		}
 		if registry.Credential == nil {
 			registry.Credential = &model.Credential{}
@@ -355,7 +367,7 @@ func (r *registryAPI) ListRegistryProviderInfos(ctx context.Context, _ operation
 		if !feature.RegistryTypeEnabled(ctx, key) {
 			continue
 		}
-		item := models.RegistryProviderInfo{SupportedPreview: info.SupportedPreview}
+		item := models.RegistryProviderInfo{SupportedPreview: info.SupportedPreview, ProxyOnly: info.ProxyOnly}
 		if info.CredentialPattern != nil {
 			item.CredentialPattern = &models.RegistryProviderCredentialPattern{
 				AccessKeyData:    info.CredentialPattern.AccessKeyData,

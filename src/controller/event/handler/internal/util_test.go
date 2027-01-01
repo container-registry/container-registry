@@ -17,8 +17,10 @@
 package internal
 
 import (
+	"context"
 	"testing"
 
+	beegoorm "github.com/beego/beego/v2/client/orm"
 	"github.com/stretchr/testify/suite"
 
 	"github.com/goharbor/harbor/src/controller/artifact"
@@ -155,6 +157,27 @@ func (suite *AutoScanTestSuite) TestWithArtifactEvent() {
 
 	ctx := orm.NewContext(nil, &ormtesting.FakeOrmer{})
 	suite.Nil(autoScan(ctx, &artifact.Artifact{Artifact: *event.Artifact}, event.Tags...))
+}
+
+// The scan controller commits its records itself, which a transaction around it would delay.
+func (suite *AutoScanTestSuite) TestScanRunsOutsideATransaction() {
+	mock.OnAnything(suite.projectController, "Get").Return(&proModels.Project{
+		Metadata: map[string]string{
+			proModels.ProMetaAutoScan:    "true",
+			proModels.ProMetaAutoSBOMGen: "true",
+		},
+	}, nil)
+	suite.scanController.On("Scan", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Run(func(args mock.Arguments) {
+		o, err := orm.FromContext(args.Get(0).(context.Context))
+		suite.Require().NoError(err)
+		_, isTx := o.(beegoorm.TxOrmer)
+		suite.False(isTx)
+	}).Twice()
+
+	ctx := orm.NewContext(nil, &ormtesting.FakeOrmer{})
+	suite.NoError(autoScan(ctx, &artifact.Artifact{}, "latest"))
+	suite.NoError(autoGenSBOM(ctx, &artifact.Artifact{}))
+	suite.scanController.AssertNumberOfCalls(suite.T(), "Scan", 2)
 }
 
 func TestAutoScanTestSuite(t *testing.T) {

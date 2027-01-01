@@ -11,12 +11,17 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import {
+    ComponentFixture,
+    fakeAsync,
+    TestBed,
+    tick,
+} from '@angular/core/testing';
 import { NO_ERRORS_SCHEMA } from '@angular/core';
 import { RolesComponent } from './roles.component';
 import { RoleService } from '../../../../../ng-swagger-gen/services/role.service';
 import { HttpHeaders, HttpResponse } from '@angular/common/http';
-import { of, Subscription } from 'rxjs';
+import { of } from 'rxjs';
 import { delay } from 'rxjs/operators';
 import { Role } from '../../../../../ng-swagger-gen/models/role';
 import { MessageHandlerService } from '../../../shared/services/message-handler.service';
@@ -104,13 +109,50 @@ describe('RolesComponent', () => {
     beforeEach(() => {
         fixture = TestBed.createComponent(RolesComponent);
         component = fixture.componentInstance;
-        component.searchSub = new Subscription();
         fixture.detectChanges();
     });
 
     it('should create', () => {
         expect(component).toBeTruthy();
     });
+
+    it('requests ascending IDs after saving a role edit', () => {
+        const listRoles = spyOn(
+            TestBed.inject(RoleService),
+            'ListRoleResponse'
+        ).and.callThrough();
+
+        component.addSuccess(null);
+
+        expect(listRoles).toHaveBeenCalledWith(
+            jasmine.objectContaining({ page: 1, sort: 'role_id' })
+        );
+    });
+
+    it('keeps descending name order when refreshing or filtering roles', fakeAsync(() => {
+        const listRoles = spyOn(
+            TestBed.inject(RoleService),
+            'ListRoleResponse'
+        ).and.callThrough();
+        component.clrLoad({ sort: { by: 'name', reverse: true } });
+
+        listRoles.calls.reset();
+        component.refresh();
+        expect(listRoles).toHaveBeenCalledWith(
+            jasmine.objectContaining({ page: 1, sort: '-name' })
+        );
+
+        listRoles.calls.reset();
+        component.filterComponent.filterTerms.next('custom');
+        tick(500);
+        expect(listRoles).toHaveBeenCalledWith(
+            jasmine.objectContaining({
+                page: 1,
+                q: encodeURIComponent('name=~custom'),
+                sort: '-name',
+            })
+        );
+    }));
 
     it('renders the permission summary of a role that has access', async () => {
         // The grid loads its own page on init; wait for that before replacing the
@@ -128,25 +170,32 @@ describe('RolesComponent', () => {
         expect(panel.textContent).toContain('2');
     });
 
-    describe('isBuiltinSelected', () => {
+    describe('isProtectedSelected', () => {
+        const maintainer: Role = {
+            id: 4,
+            name: 'maintainer',
+            is_builtin: true,
+            permissions: [],
+        };
+
         it('returns false when nothing is selected', () => {
             component.selectedRows = [];
-            expect(component.isBuiltinSelected()).toBeFalse();
+            expect(component.isProtectedSelected()).toBeFalse();
         });
 
-        it('returns false when only custom roles are selected', () => {
-            component.selectedRows = [customRole];
-            expect(component.isBuiltinSelected()).toBeFalse();
+        it('returns false for custom roles and deletable built-ins', () => {
+            component.selectedRows = [customRole, maintainer];
+            expect(component.isProtectedSelected()).toBeFalse();
         });
 
-        it('returns true when a built-in role is selected', () => {
+        it('returns true when project admin is selected', () => {
             component.selectedRows = [builtinRole];
-            expect(component.isBuiltinSelected()).toBeTrue();
+            expect(component.isProtectedSelected()).toBeTrue();
         });
 
-        it('returns true when a mix of built-in and custom roles is selected', () => {
-            component.selectedRows = [builtinRole, customRole];
-            expect(component.isBuiltinSelected()).toBeTrue();
+        it('returns true when project admin is among the selection', () => {
+            component.selectedRows = [maintainer, builtinRole, customRole];
+            expect(component.isProtectedSelected()).toBeTrue();
         });
     });
 
@@ -191,6 +240,23 @@ describe('RolesComponent', () => {
         it('delete button is disabled when a mix of built-in and custom roles is selected', async () => {
             component.selectedRows = [builtinRole, customRole];
             expect((await actionButton('role-delete')).disabled).toBeTrue();
+        });
+
+        const maintainer: Role = {
+            id: 4,
+            name: 'maintainer',
+            is_builtin: true,
+            permissions: [],
+        };
+
+        it('edit button is enabled for a built-in role other than project admin', async () => {
+            component.selectedRows = [maintainer];
+            expect((await actionButton('role-edit')).disabled).toBeFalse();
+        });
+
+        it('delete button is enabled for a built-in role other than project admin', async () => {
+            component.selectedRows = [maintainer];
+            expect((await actionButton('role-delete')).disabled).toBeFalse();
         });
     });
 });

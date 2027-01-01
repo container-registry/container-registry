@@ -186,6 +186,10 @@ func (m *Manager) Touch(ctx context.Context, id int64) error {
 	return nil
 }
 
+func (m *Manager) HoldForPush(ctx context.Context, id int64) error {
+	return m.delegator.HoldForPush(ctx, id)
+}
+
 // scheduleCleanUp registers the cache invalidation for repo to run after the
 // enclosing transaction commits. The closure captures a value copy of the
 // fields it needs so the hook is independent of the request context and any

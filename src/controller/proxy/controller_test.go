@@ -18,8 +18,10 @@ import (
 	"context"
 	"io"
 	"testing"
+	"time"
 
 	"github.com/docker/distribution"
+	"github.com/docker/distribution/manifest/schema2"
 	"github.com/opencontainers/go-digest"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/suite"
@@ -111,7 +113,7 @@ func (p *proxyControllerTestSuite) TestUseLocalManifest_True() {
 	art := lib.ArtifactInfo{Repository: "library/hello-world", Digest: dig}
 	p.local.On("GetManifest", mock.Anything, mock.Anything).Return(&artifact.Artifact{}, nil)
 
-	result, _, err := p.ctr.UseLocalManifest(ctx, art, p.remote, p.proj)
+	result, _, err := p.ctr.UseLocalManifest(ctx, art, p.remote, p.proj, testUpstream)
 	p.Assert().Nil(err)
 	p.Assert().True(result)
 }
@@ -123,7 +125,7 @@ func (p *proxyControllerTestSuite) TestUseLocalManifest_False() {
 	art := lib.ArtifactInfo{Repository: "library/hello-world", Digest: dig}
 	p.remote.On("ManifestExist", mock.Anything, mock.Anything).Return(true, desc, nil)
 	p.local.On("GetManifest", mock.Anything, mock.Anything).Return(nil, nil)
-	result, _, err := p.ctr.UseLocalManifest(ctx, art, p.remote, p.proj)
+	result, _, err := p.ctr.UseLocalManifest(ctx, art, p.remote, p.proj, testUpstream)
 	p.Assert().Nil(err)
 	p.Assert().False(result)
 }
@@ -135,7 +137,7 @@ func (p *proxyControllerTestSuite) TestUseLocalManifest_429() {
 	art := lib.ArtifactInfo{Repository: "library/hello-world", Digest: dig}
 	p.remote.On("ManifestExist", mock.Anything, mock.Anything).Return(false, desc, errors.New("too many requests").WithCode(errors.RateLimitCode))
 	p.local.On("GetManifest", mock.Anything, mock.Anything).Return(nil, nil)
-	_, _, err := p.ctr.UseLocalManifest(ctx, art, p.remote, p.proj)
+	_, _, err := p.ctr.UseLocalManifest(ctx, art, p.remote, p.proj, testUpstream)
 	p.Assert().NotNil(err)
 	errors.IsRateLimitError(err)
 }
@@ -147,7 +149,7 @@ func (p *proxyControllerTestSuite) TestUseLocalManifest_429ToLocal() {
 	art := lib.ArtifactInfo{Repository: "library/hello-world", Digest: dig}
 	p.remote.On("ManifestExist", mock.Anything, mock.Anything).Return(false, desc, errors.New("too many requests").WithCode(errors.RateLimitCode))
 	p.local.On("GetManifest", mock.Anything, mock.Anything).Return(&artifact.Artifact{}, nil)
-	result, _, err := p.ctr.UseLocalManifest(ctx, art, p.remote, p.proj)
+	result, _, err := p.ctr.UseLocalManifest(ctx, art, p.remote, p.proj, testUpstream)
 	p.Assert().Nil(err)
 	p.Assert().True(result)
 }
@@ -163,7 +165,7 @@ func (p *proxyControllerTestSuite) TestUseLocalManifestWithTag_True() {
 	}
 	p.local.On("GetManifest", mock.Anything, mock.Anything).Return(&artifact.Artifact{}, nil)
 	p.remote.On("ManifestExist", mock.Anything, mock.Anything).Return(false, desc, nil)
-	result, _, err := p.ctr.UseLocalManifest(ctx, art, p.remote, proj)
+	result, _, err := p.ctr.UseLocalManifest(ctx, art, p.remote, proj, testUpstream)
 	p.Assert().Nil(err)
 	p.Assert().True(result)
 }
@@ -179,7 +181,7 @@ func (p *proxyControllerTestSuite) TestUseLocalManifestWithTag_NotFoundWhenOptio
 	}
 	p.local.On("GetManifest", mock.Anything, mock.Anything).Return(&artifact.Artifact{}, nil)
 	p.remote.On("ManifestExist", mock.Anything, mock.Anything).Return(false, desc, nil)
-	result, _, err := p.ctr.UseLocalManifest(ctx, art, p.remote, proj)
+	result, _, err := p.ctr.UseLocalManifest(ctx, art, p.remote, proj, testUpstream)
 	p.Assert().NotNil(err)
 	p.Assert().False(result)
 }
@@ -252,4 +254,63 @@ func TestGetRef(t *testing.T) {
 			}
 		})
 	}
+}
+
+func (p *proxyControllerTestSuite) proxyManifestOf(dig string) lib.ArtifactInfo {
+	man := &mockManifest{}
+	man.On("Payload").Return(schema2.MediaTypeManifest, []byte("{}"), nil)
+	p.remote.On("Manifest", mock.Anything, mock.Anything).Return(man, dig, nil)
+	return lib.ArtifactInfo{ProjectName: "proxy", Repository: "proxy/app", Tag: "v1"}
+}
+
+func fillRunning(key string) (int, bool) {
+	fills.Lock()
+	defer fills.Unlock()
+	events, ok := fills.m[key]
+	return len(events), ok
+}
+
+func (p *proxyControllerTestSuite) TestProxyManifestParksDuplicateOnRunningFill() {
+	dig := "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+	art := p.proxyManifestOf(dig)
+	key := "manifest-fill:proxy/app:v1@" + dig
+	p.Require().True(startFill(key, pullEvent{}))
+	defer endFill(key)
+
+	_, err := p.ctr.ProxyManifest(context.Background(), art, p.remote, nil, "")
+	p.Require().NoError(err)
+
+	parked, running := fillRunning(key)
+	p.True(running)
+	p.Equal(1, parked)
+	p.local.AssertNotCalled(p.T(), "GetManifest", mock.Anything, mock.Anything)
+}
+
+func (p *proxyControllerTestSuite) TestProxyManifestReleasesFillWhenLimitReached() {
+	saved := cacheFillSem
+	defer func() { cacheFillSem = saved }()
+	cacheFillSem = make(chan struct{}, 1)
+	cacheFillSem <- struct{}{}
+
+	dig := "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+	_, err := p.ctr.ProxyManifest(context.Background(), p.proxyManifestOf(dig), p.remote, nil, "")
+	p.Require().NoError(err)
+
+	_, running := fillRunning("manifest-fill:proxy/app:v1@" + dig)
+	p.False(running, "a rejected owner must not leave its registration behind")
+}
+
+func (p *proxyControllerTestSuite) TestProxyManifestReleasesFillOnPanic() {
+	dig := "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+	key := "manifest-fill:proxy/app:v1@" + dig
+	// the fill panics before endFill: without a database the ORM copy in it fails
+	_, err := p.ctr.ProxyManifest(context.Background(), p.proxyManifestOf(dig), p.remote, nil, "")
+	p.Require().NoError(err)
+
+	p.Eventually(func() bool {
+		_, running := fillRunning(key)
+		return !running
+	}, 2*time.Second, 10*time.Millisecond)
+	p.True(startFill(key, pullEvent{}), "the key is free for the next fill")
+	endFill(key)
 }

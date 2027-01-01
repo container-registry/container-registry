@@ -18,8 +18,25 @@ import { Role } from '../../../../ng-swagger-gen/models/role';
 import { Roles } from '../entities/shared.const';
 
 const ROLE_PAGE_SIZE = 100;
-// Built-ins keep their historical order (Project Admin first), customs follow.
+
+// Built-in roles that stay read-only and undeletable in the UI. Mirrors
+// protectedRoles in src/controller/role; change both to open or close a role.
+const PROTECTED_ROLE_IDS: number[] = [Roles.PROJECT_ADMIN];
+
+export function isProtectedRole(role: Role): boolean {
+    return PROTECTED_ROLE_IDS.includes(role?.id);
+}
+// Keeps the pages stable while they are fetched; sortRoles sets the shown order.
 const ROLE_SORT = 'role_id';
+
+// Shipped roles from most to fewest rights. By ID because they can be renamed.
+const BUILTIN_ROLE_ORDER: number[] = [
+    Roles.PROJECT_ADMIN,
+    Roles.PROJECT_MAINTAINER,
+    Roles.DEVELOPER,
+    Roles.GUEST,
+    Roles.LIMITED_GUEST,
+];
 
 const BUILTIN_ROLE_I18N_KEYS: Record<string, string> = {
     projectAdmin: 'MEMBER.PROJECT_ADMIN',
@@ -28,6 +45,24 @@ const BUILTIN_ROLE_I18N_KEYS: Record<string, string> = {
     guest: 'MEMBER.GUEST',
     limitedGuest: 'MEMBER.LIMITED_GUEST',
 };
+
+export interface RoleGroup {
+    label: string;
+    roles: Role[];
+}
+
+export function groupRoles(roles: Role[]): RoleGroup[] {
+    return [
+        {
+            label: 'MEMBER.BUILT_IN_ROLES',
+            roles: roles.filter(role => role.is_builtin),
+        },
+        {
+            label: 'MEMBER.CUSTOM_ROLES',
+            roles: roles.filter(role => !role.is_builtin),
+        },
+    ];
+}
 
 /**
  * Returns the i18n key of a built-in role, or the verbatim name of a custom one.
@@ -41,10 +76,28 @@ export function roleDisplayName(role: Role): string {
     return BUILTIN_ROLE_I18N_KEYS[role.name] ?? role.name;
 }
 
+function roleRank(role: Role): number {
+    const rank = BUILTIN_ROLE_ORDER.indexOf(role.id);
+    if (!role.is_builtin) {
+        return BUILTIN_ROLE_ORDER.length + 1;
+    }
+    return rank !== -1 ? rank : BUILTIN_ROLE_ORDER.length;
+}
+
+/** Shipped roles from most to fewest rights, then custom roles by name. */
+function sortRoles(roles: Role[]): Role[] {
+    return [...roles].sort(
+        (a, b) =>
+            roleRank(a) - roleRank(b) ||
+            a.name.localeCompare(b.name, undefined, { numeric: true })
+    );
+}
+
 /**
- * Fetches every page of roles. Custom-role creation is not capped at 100, so the
- * member/group role pickers must aggregate all pages rather than treating the
- * first page as exhaustive (otherwise roles past the 100th silently disappear).
+ * Fetches every page of roles, in the order the role pickers show them.
+ * Custom-role creation is not capped at 100, so the pickers must aggregate all
+ * pages rather than treating the first page as exhaustive (otherwise roles past
+ * the 100th silently disappear).
  */
 export function getAllRoles(roleService: RoleService): Observable<Role[]> {
     return roleService
@@ -77,23 +130,7 @@ export function getAllRoles(roleService: RoleService): Observable<Role[]> {
                 return forkJoin(rest).pipe(
                     map(pages => first.concat(...pages))
                 );
-            })
+            }),
+            map(sortRoles)
         );
-}
-
-export interface ProjectRoleInfo {
-    role_name?: string;
-    current_user_role_id?: number;
-    current_user_role_ids?: number[];
-}
-
-// Every held role is Guest/Limited Guest; any custom or stronger role keeps the tabs.
-export function isGuestOnlyMember(project: ProjectRoleInfo): boolean {
-    if (!project || project.role_name === 'MEMBER.SYS_ADMIN') {
-        return false;
-    }
-    const ids = project.current_user_role_ids?.length
-        ? project.current_user_role_ids
-        : [project.current_user_role_id];
-    return ids.every(id => id === Roles.GUEST || id === Roles.LIMITED_GUEST);
 }

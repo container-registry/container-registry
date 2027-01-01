@@ -27,7 +27,6 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/sync/errgroup"
 
-	"github.com/goharbor/harbor/src/common/registryctl"
 	"github.com/goharbor/harbor/src/controller/artifact"
 	"github.com/goharbor/harbor/src/controller/project"
 	"github.com/goharbor/harbor/src/jobservice/job"
@@ -40,13 +39,13 @@ import (
 	"github.com/goharbor/harbor/src/pkg/artifactrash/model"
 	"github.com/goharbor/harbor/src/pkg/blob"
 	blobModels "github.com/goharbor/harbor/src/pkg/blob/models"
+	"github.com/goharbor/harbor/src/pkg/registry/gcclient"
 	"github.com/goharbor/harbor/src/pkg/registry/interceptor/readonly"
-	"github.com/goharbor/harbor/src/registryctl/client"
 )
 
 var (
-	regCtlInit = registryctl.Init
-	errGcStop  = errors.New("stopped")
+	gcClientInit = gcclient.Init
+	errGcStop    = errors.New("stopped")
 )
 
 const (
@@ -59,15 +58,14 @@ const (
 
 // GarbageCollector is the struct to run registry's garbage collection
 type GarbageCollector struct {
-	artCtl            artifact.Controller
-	artrashMgr        artifactrash.Manager
-	blobMgr           blob.Manager
-	registryCtlClient client.Client
-	logger            logger.Interface
-	redisURL          string
-	deleteUntagged    bool
-	deleteTag         bool
-	dryRun            bool
+	artCtl         artifact.Controller
+	artrashMgr     artifactrash.Manager
+	blobMgr        blob.Manager
+	gcClient       gcclient.Client
+	logger         logger.Interface
+	redisURL       string
+	deleteUntagged bool
+	dryRun         bool
 	// holds all of trashed artifacts' digest and repositories.
 	// The source data of trashedArts is the table ArtifactTrash and it's only used as a dictionary by sweep when to delete a manifest.
 	// As table blob has no repositories data, and the repositories are required when to delete a manifest, so use the table ArtifactTrash to capture them.
@@ -99,20 +97,20 @@ func (gc *GarbageCollector) Validate(_ job.Parameters) error {
 }
 
 func (gc *GarbageCollector) init(ctx job.Context, params job.Parameters) error {
-	regCtlInit()
+	gcClientInit()
 	gc.logger = ctx.GetLogger()
 	gc.deleteSet = make([]*blobModels.Blob, 0)
 	gc.trashedArts = make(map[string][]model.ArtifactTrash, 0)
 
 	// UT will use the mock client, ctl and mgr
 	if os.Getenv("UTTEST") != "true" {
-		gc.registryCtlClient = registryctl.RegistryCtlClient
+		gc.gcClient = gcclient.Default
 		gc.artCtl = artifact.Ctl
 		gc.artrashMgr = artifactrash.NewManager()
 		gc.blobMgr = blob.NewManager()
 	}
-	if err := gc.registryCtlClient.Health(); err != nil {
-		gc.logger.Errorf("failed to start gc as registry controller is unreachable: %v", err)
+	if err := gc.gcClient.Health(); err != nil {
+		gc.logger.Errorf("failed to start gc as the registry is unreachable: %v", err)
 		return err
 	}
 	gc.parseParams(params)
@@ -131,12 +129,6 @@ func (gc *GarbageCollector) parseParams(params job.Parameters) {
 		if untagged, ok := deleteUntagged.(bool); ok && !untagged {
 			gc.deleteUntagged = untagged
 		}
-	}
-
-	// delete tag: default is to delete the tag in the backend storage
-	gc.deleteTag = true
-	if deleteTag, ok := params["delete_tag"].(bool); ok {
-		gc.deleteTag = deleteTag
 	}
 
 	// time window: default is 2 hours, and for testing/debugging, it can be set to 0.
@@ -168,8 +160,8 @@ func (gc *GarbageCollector) parseParams(params job.Parameters) {
 		}
 	}
 
-	gc.logger.Infof("Garbage Collection parameters: [delete_untagged: %t, delete_tag: %t, dry_run: %t, time_window: %d, workers: %d]",
-		gc.deleteUntagged, gc.deleteTag, gc.dryRun, gc.timeWindowHours, gc.workers)
+	gc.logger.Infof("Garbage Collection parameters: [delete_untagged: %t, dry_run: %t, time_window: %d, workers: %d]",
+		gc.deleteUntagged, gc.dryRun, gc.timeWindowHours, gc.workers)
 }
 
 // Run implements the interface in job/Interface
@@ -336,47 +328,15 @@ func (gc *GarbageCollector) sweep(ctx job.Context) error {
 					continue
 				}
 
-				// remove tags and revisions of a manifest
+				// remove the revisions of a manifest
 				skippedBlob := false
 				if _, exist := gc.trashedArts[blob.Digest]; exist && blob.IsManifest() {
 					for _, art := range gc.trashedArts[blob.Digest] {
-						// if the deleteTag is enabled, call the distribution api to perform the tag deletion.
-						if gc.deleteTag {
-							// Harbor cannot know the existing tags in the backend from its database, so let the v2 DELETE manifest to remove all of them.
-							gc.logger.Infof("[%s][%d/%d] delete the manifest with registry v2 API: %s, %s, %s",
-								uid, localIndex, total, art.RepositoryName, blob.ContentType, blob.Digest)
-							if err := retry.Retry(func() error {
-								return ignoreNotFound(func() error {
-									err := v2DeleteManifest(art.RepositoryName, blob.Digest)
-									// if the system is in read-only mode, return an Abort error to skip retrying
-									if err == readonly.Err {
-										return retry.Abort(err)
-									}
-									return err
-								})
-							}, retry.Callback(func(err error, sleep time.Duration) {
-								gc.logger.Infof("[%s][%d/%d] failed to exec v2DeleteManifest, error: %v, will retry again after: %s", uid, localIndex, total, err, sleep)
-							})); err != nil {
-								gc.logger.Errorf("[%s][%d/%d] failed to delete manifest with v2 API, %s, %s, %v", uid, localIndex, total, art.RepositoryName, blob.Digest, err)
-								if err := ignoreNotFound(func() error {
-									return gc.markDeleteFailed(ctx, blob)
-								}); err != nil {
-									gc.logger.Errorf("[%s][%d/%d] failed to call gc.markDeleteFailed() after v2DeleteManifest() error out: %s, %v", uid, localIndex, total, blob.Digest, err)
-									return err
-								}
-								// if the system is set to read-only mode, return directly
-								if err == readonly.Err {
-									return err
-								}
-								skippedBlob = true
-								continue
-							}
-						}
 						// for manifest, it has to delete the revisions folder of each repository
 						gc.logger.Infof("[%s][%d/%d] delete manifest from storage: %s", uid, localIndex, total, blob.Digest)
 						if err := retry.Retry(func() error {
 							return ignoreNotFound(func() error {
-								err := gc.registryCtlClient.DeleteManifest(art.RepositoryName, blob.Digest)
+								err := gc.gcClient.DeleteManifest(art.RepositoryName, blob.Digest)
 								// if the system is in read-only mode, return an Abort error to skip retrying
 								if err == readonly.Err {
 									return retry.Abort(err)
@@ -390,7 +350,7 @@ func (gc *GarbageCollector) sweep(ctx job.Context) error {
 							if err := ignoreNotFound(func() error {
 								return gc.markDeleteFailed(ctx, blob)
 							}); err != nil {
-								gc.logger.Errorf("[%s][%d/%d] failed to call gc.markDeleteFailed() after gc.registryCtlClient.DeleteManifest() error out: %s, %s, %v", uid, localIndex, total, art.RepositoryName, blob.Digest, err)
+								gc.logger.Errorf("[%s][%d/%d] failed to call gc.markDeleteFailed() after gc.gcClient.DeleteManifest() error out: %s, %s, %v", uid, localIndex, total, art.RepositoryName, blob.Digest, err)
 								return err
 							}
 							// if the system is set to read-only mode, return directly
@@ -433,7 +393,7 @@ func (gc *GarbageCollector) sweep(ctx job.Context) error {
 					notFound := false
 					if err := retry.Retry(func() error {
 						return ignoreNotFound(func() error {
-							err := gc.registryCtlClient.DeleteBlob(blob.Digest)
+							err := gc.gcClient.DeleteBlob(blob.Digest)
 							// if the system is in read-only mode, return an Abort error to skip retrying
 							if err == readonly.Err {
 								return retry.Abort(err)
@@ -448,7 +408,7 @@ func (gc *GarbageCollector) sweep(ctx job.Context) error {
 						if err := ignoreNotFound(func() error {
 							return gc.markDeleteFailed(ctx, blob)
 						}); err != nil {
-							gc.logger.Errorf("[%s][%d/%d] failed to call gc.markDeleteFailed() after gc.registryCtlClient.DeleteBlob() error out: %s, %v", uid, localIndex, total, blob.Digest, err)
+							gc.logger.Errorf("[%s][%d/%d] failed to call gc.markDeleteFailed() after gc.gcClient.DeleteBlob() error out: %s, %v", uid, localIndex, total, blob.Digest, err)
 							return err
 						}
 						// if the system is set to read-only mode, return directly
@@ -648,7 +608,8 @@ func (gc *GarbageCollector) markOrSweepUntaggedBlobs(ctx job.Context) ([]*blobMo
 		ps := 1000
 		lastBlobID := int64(0)
 		timeRG := q.Range{
-			Max: time.Now().Add(-time.Duration(gc.timeWindowHours) * time.Hour).Format(time.RFC3339),
+			// update_time has no zone, so the database drops the offset of a local time
+			Max: time.Now().Add(-time.Duration(gc.timeWindowHours) * time.Hour).UTC().Format(time.RFC3339),
 		}
 
 		for {
