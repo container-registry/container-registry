@@ -6,6 +6,41 @@ This changelog mirrors [GitHub Releases](https://github.com/container-registry/8
 
 ---
 
+## [2.18.0-beta](https://github.com/container-registry/container-registry/compare/v2.17.0...v2.18.0-beta) (2027-01-01)
+
+
+### Features
+
+* Add AMQP notification handler ([#486](https://github.com/container-registry/container-registry/issues/486)) ([41b343f](https://github.com/container-registry/container-registry/commit/41b343f9cf79804c23bf61eb34956a6b018b3097))
+* Add Discord notification handler ([#487](https://github.com/container-registry/container-registry/issues/487)) ([c9f8768](https://github.com/container-registry/container-registry/commit/c9f876889d87cb603dc54ae663c1c944e90e7f9b))
+* Add Matrix notification handler ([#489](https://github.com/container-registry/container-registry/issues/489)) ([a13a824](https://github.com/container-registry/container-registry/commit/a13a824a1f3317c9571eb1bb33074fbc3cb70b3c))
+* Add Microsoft Teams notification handler ([#490](https://github.com/container-registry/container-registry/issues/490)) ([5017188](https://github.com/container-registry/container-registry/commit/5017188cd6585a2ef30ee921da52915087a3c911))
+* add OIDC auth rewrite with onboard flow consolidation ([#494](https://github.com/container-registry/container-registry/issues/494)) ([63148de](https://github.com/container-registry/container-registry/commit/63148deb7622c9fc0cdb7a99d156ee1e88821ec1))
+* Add Telegram notification handler ([#491](https://github.com/container-registry/container-registry/issues/491)) ([16d5b39](https://github.com/container-registry/container-registry/commit/16d5b395cd1440dbad66382a37109a0c0aa48465))
+* **artifact:** Recognize standard SPDX and CycloneDX OCI SBOM types ([#534](https://github.com/container-registry/container-registry/issues/534)) ([e30e0ec](https://github.com/container-registry/container-registry/commit/e30e0ec8a35e24f4bc1ac49228e03d23c4d5dce8))
+* Build A Repository Overview From OCI Annotations ([#1794](https://github.com/container-registry/container-registry/issues/1794)) ([5c3b24b](https://github.com/container-registry/container-registry/commit/5c3b24b87f5cdb2435861d23009cfbd695b1475b))
+* Export The Vulnerability List As CSV ([#1786](https://github.com/container-registry/container-registry/issues/1786)) ([a338ed6](https://github.com/container-registry/container-registry/commit/a338ed6b565c71eeefc7e15102442f536432869b))
+* Hide Write Actions From Anonymous Visitors ([#1796](https://github.com/container-registry/container-registry/issues/1796)) ([45cd15c](https://github.com/container-registry/container-registry/commit/45cd15c8888c853763b134314860137eb0e7a287))
+* **registry:** Proxy Classic Helm Chart Repositories As OCI Charts ([#1982](https://github.com/container-registry/container-registry/issues/1982)) ([98265dc](https://github.com/container-registry/container-registry/commit/98265dc661f0af56560d393db06ae41c38d7fb4a))
+* Report Registry Volume Usage via registryctl ([#848](https://github.com/container-registry/container-registry/issues/848)) ([c2d708d](https://github.com/container-registry/container-registry/commit/c2d708df7aa6112017ad8b8a9c36408c017eb102))
+* Show One CVSS Score And The Vector In Words ([#1792](https://github.com/container-registry/container-registry/issues/1792)) ([8a7ad70](https://github.com/container-registry/container-registry/commit/8a7ad70f089dfa9ade4448e74b854555b8f3c9ed))
+* Show Package Type And Details In The SBOM List ([#1998](https://github.com/container-registry/container-registry/issues/1998)) ([09eb9f4](https://github.com/container-registry/container-registry/commit/09eb9f4e4f590bfd8e882e380ea3cd7a09a8a52c))
+* Show Severity Counts In The Artifact List ([#1784](https://github.com/container-registry/container-registry/issues/1784)) ([1626af3](https://github.com/container-registry/container-registry/commit/1626af3fb1ed532d890430563f6462075610f4c6))
+* Show The Latest Tag On Repository Cards ([#1798](https://github.com/container-registry/container-registry/issues/1798)) ([c752f3f](https://github.com/container-registry/container-registry/commit/c752f3fbb52845f3f02b84d43c7378320b719903))
+* Show The Platforms Of An Image Index In The Artifact List ([#1791](https://github.com/container-registry/container-registry/issues/1791)) ([95ac48c](https://github.com/container-registry/container-registry/commit/95ac48c6fc5e8fb5911fd33d130d60e1954d370c))
+* Summarize The Scan Above The Vulnerability List ([#1785](https://github.com/container-registry/container-registry/issues/1785)) ([e83dd1b](https://github.com/container-registry/container-registry/commit/e83dd1bd5f4bb99bbe6f9dddfccb9f6596c96239))
+
+
+### Bug Fixes
+
+* Filter Preheat Scan Index By Tag ([#1023](https://github.com/container-registry/container-registry/issues/1023)) ([7607d1c](https://github.com/container-registry/container-registry/commit/7607d1cff4a1dec644313c8087f8ea1c54d9f573))
+* **token:** use RFC 7638 JWK thumbprint for key IDs, not libtrust's format ([#502](https://github.com/container-registry/container-registry/issues/502)) ([5a13e60](https://github.com/container-registry/container-registry/commit/5a13e60b71ba644aeadcc203d8474360104b1b5a))
+
+
+### Upstream
+
+* Add ECDSA Certificate Support For Internal TLS ([#406](https://github.com/container-registry/container-registry/issues/406)) ([7a73112](https://github.com/container-registry/container-registry/commit/7a73112ba8b3b33a99d60361a58e012841cdd2e0))
+
 ## [2.17.0](https://github.com/container-registry/container-registry/compare/v2.16.0...v2.17.0) (2027-01-01)
 
 
