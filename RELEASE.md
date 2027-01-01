@@ -21,9 +21,9 @@ On `main`, release-please uses the Go strategy and does not own `VERSION`; the w
 ```mermaid
 flowchart LR
   upstream["goharbor/harbor\nupstream/main"]
-  harborMain["container-registry/8gcr\n8gcr/main"]
-  harborRelease["container-registry/8gcr\n8gcr/release-X.Y"]
-  harborTag["container-registry/8gcr\nvX.Y.Z tag + GitHub Release"]
+  harborMain["container-registry/container-registry\n8gcr/main"]
+  harborRelease["container-registry/container-registry\n8gcr/release-X.Y"]
+  harborTag["container-registry/container-registry\nvX.Y.Z tag + GitHub Release"]
   patchManifest["8gcr branch\ntaskfile/commercial-patches"]
   gcrPatches["container-registry/8gcr-ee\ndeclared patch branches"]
   images["8gears.container-registry.com/8gcr\nrelease images"]
@@ -263,11 +263,9 @@ Each release publishes `linux/amd64` and `linux/arm64` images:
 
 - `harbor-core`
 - `harbor-jobservice`
-- `harbor-registryctl`
 - `harbor-exporter`
 - `harbor-portal`
 - `harbor-registry`
-- `trivy-adapter`
 
 Default registry path: `8gears.container-registry.com/8gcr`.
 
@@ -322,9 +320,10 @@ Before merging a release-please PR:
 2. Version bump is correct for the branch.
 3. On `main`, `.release-please-manifest.json` and `CHANGELOG.md` match the release being published, while `VERSION` points at the following minor development target.
 4. On `release-X.Y`, `VERSION`, `.release-please-manifest.json`, and `CHANGELOG.md` all match the patch release being published.
-5. Merge method is **Squash and merge**.
-6. `Release Please` workflow completes.
-7. GitHub Release notes include images and cosign verification.
+5. `src/portal/src/whats-new.md` on the target branch holds the summary written for this release, without a heading. Write it here first, because the portal image is built before the GitHub Release body is updated. Land it in its own PR (release-please rewrites its branch), replacing the previous release's text, then paste the same text under `## Summary` on the GitHub Release. An empty file makes the "What's new" panel say there is no summary yet.
+6. Merge method is **Squash and merge**.
+7. `Release Please` workflow completes.
+8. GitHub Release notes include images and cosign verification.
 
 Before merging a backport PR:
 

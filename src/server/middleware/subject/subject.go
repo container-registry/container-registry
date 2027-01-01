@@ -46,6 +46,9 @@ var (
 	// cosign media type in artifact type (New Format)
 	mediaTypeCosignArtifactType = "application/vnd.dev.sigstore.bundle.v0.3+json"
 
+	// artifact type BuildKit sets on attestation manifests
+	mediaTypeBuildKitAttestation = "application/vnd.docker.attestation.manifest.v1+json"
+
 	// annotation of nydus image
 	layerAnnotationNydusBootstrap = "containerd.io/snapshot/nydus-bootstrap"
 
@@ -131,62 +134,13 @@ func Middleware() func(http.Handler) http.Handler {
 		*/
 
 		if mf.Subject != nil {
-			subjectArt, err := artifact.Ctl.GetByReference(ctx, info.Repository, mf.Subject.Digest.String(), nil)
-			if err != nil {
-				if !errors.IsNotFoundErr(err) {
-					logger.Errorf("failed to get subject artifact: %s, error: %v", mf.Subject.Digest, err)
-					return err
-				}
-				log.Debug("the subject artifact doesn't exist.")
-			}
 			art, err := artifact.Ctl.GetByReference(ctx, info.Repository, info.Reference, nil)
 			if err != nil {
 				logger.Errorf("failed to get artifact with subject field: %s, error: %v", info.Reference, err)
 				return err
 			}
-			accData := model.AccessoryData{
-				ArtifactID:        art.ID,
-				SubArtifactRepo:   info.Repository,
-				SubArtifactDigest: mf.Subject.Digest.String(),
-				Size:              art.Size,
-				Digest:            art.Digest,
-			}
-			accData.Type = model.TypeSubject
-			// since oci-spec 1.1, image type may from artifactType if presents, otherwise would be Config.MediaType
-			fromType := mf.Config.MediaType
-			if mf.ArtifactType != "" {
-				fromType = mf.ArtifactType
-			}
-			switch fromType {
-			case ocispec.MediaTypeImageConfig, schema2.MediaTypeImageConfig:
-				if isNydusImage(mf) {
-					accData.Type = model.TypeNydusAccelerator
-				}
-			case mediaTypeNotationLayer:
-				accData.Type = model.TypeNotationSignature
-			case mediaTypeCosignConfig, mediaTypeCosignArtifactType:
-				accData.Type = model.TypeCosignSignature
-			case mediaTypeHarborSBOM:
-				accData.Type = model.TypeHarborSBOM
-			}
-			if subjectArt != nil {
-				accData.SubArtifactID = subjectArt.ID
-			}
-			if err := orm.WithTransaction(func(ctx context.Context) error {
-				source := sourceLocal
-				securityCtx, exist := security.FromContext(ctx)
-				if exist && securityCtx != nil && securityCtx.GetUsername() == proxycachesecret.ProxyCacheService {
-					source = sourceProxyCache
-				}
-				logger.Debugf("source: %s", source)
-				accData.Source = source
-				_, err := accessory.Mgr.Create(ctx, accData)
+			if err := CreateAccessory(ctx, art, mf); err != nil {
 				return err
-			})(orm.SetTransactionOpNameToContext(ctx, "tx-create-subject-accessory")); err != nil {
-				if !errors.IsConflictErr(err) {
-					logger.Errorf("failed to create subject accessory artifact: %s, error: %v", art.Digest, err)
-					return err
-				}
 			}
 
 			// when subject artifact is pushed after accessory artifact, current subject artifact do not exist.
@@ -224,6 +178,72 @@ func Middleware() func(http.Handler) http.Handler {
 
 		return nil
 	})
+}
+
+// CreateAccessory records the artifact as an accessory of the subject in its manifest, the subject may not exist yet.
+func CreateAccessory(ctx context.Context, art *artifact.Artifact, mf *ocispec.Manifest) error {
+	if mf.Subject == nil {
+		return nil
+	}
+
+	logger := log.G(ctx).WithFields(log.Fields{"middleware": "subject"})
+
+	subjectArt, err := artifact.Ctl.GetByReference(ctx, art.RepositoryName, mf.Subject.Digest.String(), nil)
+	if err != nil {
+		if !errors.IsNotFoundErr(err) {
+			logger.Errorf("failed to get subject artifact: %s, error: %v", mf.Subject.Digest, err)
+			return err
+		}
+		log.Debug("the subject artifact doesn't exist.")
+	}
+	accData := model.AccessoryData{
+		ArtifactID:        art.ID,
+		SubArtifactRepo:   art.RepositoryName,
+		SubArtifactDigest: mf.Subject.Digest.String(),
+		Size:              art.Size,
+		Digest:            art.Digest,
+	}
+	accData.Type = model.TypeSubject
+	// since oci-spec 1.1, image type may from artifactType if presents, otherwise would be Config.MediaType
+	fromType := mf.Config.MediaType
+	if mf.ArtifactType != "" {
+		fromType = mf.ArtifactType
+	}
+	switch fromType {
+	case ocispec.MediaTypeImageConfig, schema2.MediaTypeImageConfig:
+		if isNydusImage(mf) {
+			accData.Type = model.TypeNydusAccelerator
+		}
+	case mediaTypeNotationLayer:
+		accData.Type = model.TypeNotationSignature
+	case mediaTypeCosignConfig, mediaTypeCosignArtifactType:
+		accData.Type = model.TypeCosignSignature
+	case mediaTypeHarborSBOM:
+		accData.Type = model.TypeHarborSBOM
+	case mediaTypeBuildKitAttestation:
+		accData.Type = model.TypeInTotoAttestation
+	}
+	if subjectArt != nil {
+		accData.SubArtifactID = subjectArt.ID
+	}
+	if err := orm.WithTransaction(func(ctx context.Context) error {
+		source := sourceLocal
+		securityCtx, exist := security.FromContext(ctx)
+		if exist && securityCtx != nil && securityCtx.GetUsername() == proxycachesecret.ProxyCacheService {
+			source = sourceProxyCache
+		}
+		logger.Debugf("source: %s", source)
+		accData.Source = source
+		_, err := accessory.Mgr.Create(ctx, accData)
+		return err
+	})(orm.SetTransactionOpNameToContext(ctx, "tx-create-subject-accessory")); err != nil {
+		if !errors.IsConflictErr(err) {
+			logger.Errorf("failed to create subject accessory artifact: %s, error: %v", art.Digest, err)
+			return err
+		}
+	}
+
+	return nil
 }
 
 // isNydusImage checks if the image is a nydus image.

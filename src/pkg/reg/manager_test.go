@@ -70,6 +70,15 @@ func (m *managerTestSuite) TestGet() {
 	m.dao.AssertExpectations(m.T())
 }
 
+func (m *managerTestSuite) TestSigningKeysRoundTrip() {
+	d, err := toDaoModel(&model.Registry{SigningKeys: "keys"})
+	m.Require().Nil(err)
+	m.Equal("keys", d.SigningKeys)
+	r, err := fromDaoModel(d)
+	m.Require().Nil(err)
+	m.Equal("keys", r.SigningKeys)
+}
+
 func (m *managerTestSuite) TestCreate() {
 	mock.OnAnything(m.dao, "Create").Return(int64(1), nil)
 	_, err := m.mgr.Create(nil, &model.Registry{})

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -35,19 +36,22 @@ func TestExpiration(t *testing.T) {
 }
 
 func TestGC(t *testing.T) {
-	manager := createManager(1*time.Second, 10, 1*time.Second).(*mgr)
-	for i := range 10 {
-		rn := fmt.Sprintf("project%d/golang", i)
-		manager.Generate(rn)
-	}
-	time.Sleep(2 * time.Second)
-	assert.Equal(t, uint64(10), manager.size)
-	for i := range 1000 {
-		rn := fmt.Sprintf("project%d/redis", i)
-		manager.Generate(rn)
-	}
-	assert.Equal(t, uint64(1000), atomic.LoadUint64(&manager.size))
-	time.Sleep(4 * time.Second)
-	assert.Equal(t, uint64(0), atomic.LoadUint64(&manager.size))
-
+	// On the fake clock all 1000 secrets expire together; on the real one a GC can hit mid-expiry and leave up to cap entries.
+	synctest.Test(t, func(t *testing.T) {
+		manager := createManager(1*time.Second, 10, 1*time.Second).(*mgr)
+		for i := range 10 {
+			rn := fmt.Sprintf("project%d/golang", i)
+			manager.Generate(rn)
+		}
+		time.Sleep(2 * time.Second)
+		assert.Equal(t, uint64(10), manager.size)
+		for i := range 1000 {
+			rn := fmt.Sprintf("project%d/redis", i)
+			manager.Generate(rn)
+		}
+		assert.Equal(t, uint64(1000), atomic.LoadUint64(&manager.size))
+		time.Sleep(4 * time.Second)
+		synctest.Wait()
+		assert.Equal(t, uint64(0), atomic.LoadUint64(&manager.size))
+	})
 }

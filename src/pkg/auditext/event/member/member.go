@@ -33,6 +33,7 @@ import (
 	"github.com/goharbor/harbor/src/lib/orm"
 	"github.com/goharbor/harbor/src/pkg"
 	ext "github.com/goharbor/harbor/src/pkg/auditext/event"
+	"github.com/goharbor/harbor/src/pkg/auditext/fact"
 	pkgMember "github.com/goharbor/harbor/src/pkg/member"
 	"github.com/goharbor/harbor/src/pkg/notifier/event"
 )
@@ -138,27 +139,20 @@ func (r *resolver) Resolve(ce *commonevent.Metadata, evt *event.Event) error {
 	}
 
 	e.ResourceName = entityName
-	label := "member"
-	noun := ""
+	if len(entityName) == 0 && len(matches) >= 3 && len(matches[2]) > 0 {
+		e.ResourceName = "ID " + matches[2]
+	}
+	kind, label := "unknown", "member"
 	if entityType == common.GroupMember {
-		label = "group"
-		noun = " member"
+		kind, label = "group", "group"
 	} else if entityType == common.UserMember {
-		label = "user"
-		noun = " member"
+		kind, label = "user", "user"
 	}
-	preposition := "in"
+	preposition := " in project "
 	if operation == "delete" {
-		preposition = "from"
+		preposition = " from project "
 	}
-	resourceTarget := fmt.Sprintf("%s%s", label, noun)
-	if len(entityName) > 0 {
-		resourceTarget = fmt.Sprintf("%s %s", resourceTarget, entityName)
-	} else if len(matches) >= 3 && len(matches[2]) > 0 {
-		resourceTarget = fmt.Sprintf("%s ID %s", resourceTarget, matches[2])
-	}
-	e.OperationDescription = fmt.Sprintf("%s %s %s project %s",
-		operation, resourceTarget, preposition, projectName)
+	e.Describe(fact.Text{}.Shown("member.type", kind, label).Lit(preposition).Fact("project.name", projectName))
 
 	evt.Topic = ctlevent.TopicCommonEvent
 	evt.Data = e
