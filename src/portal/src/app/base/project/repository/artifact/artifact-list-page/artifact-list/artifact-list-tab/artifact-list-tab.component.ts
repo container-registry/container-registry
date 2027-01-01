@@ -11,6 +11,7 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+import { SessionService } from 'src/app/shared/services/session.service';
 import { Component, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { forkJoin, Observable, of, Subscription } from 'rxjs';
 import { catchError, finalize, map, skip } from 'rxjs/operators';
@@ -232,7 +233,13 @@ export class ArtifactListTabComponent implements OnInit, OnDestroy {
     private queryParamSub: Subscription;
     @ViewChild('datagrid')
     datagrid;
+    // write actions are hidden, not just disabled, for visitors browsing public projects without login
+    get isAnonymous(): boolean {
+        return !this.session.getCurrentUser();
+    }
+
     constructor(
+        private session: SessionService,
         private errorHandlerService: ErrorHandler,
         private artifactService: ArtifactService,
         private newArtifactService: NewArtifactService,
@@ -1031,6 +1038,32 @@ export class ArtifactListTabComponent implements OnInit, OnDestroy {
         return null;
     }
 
+    private platformCache = new WeakMap<Artifact, string[]>();
+
+    // os/arch of each image an index points to, without the usual linux/; cached per artifact object
+    platformsOf(artifact: Artifact): string[] {
+        if (!artifact) {
+            return [];
+        }
+        let platforms = this.platformCache.get(artifact);
+        if (!platforms) {
+            platforms = this.listPlatforms(artifact);
+            this.platformCache.set(artifact, platforms);
+        }
+        return platforms;
+    }
+
+    private listPlatforms(artifact: Artifact): string[] {
+        return (artifact.references || [])
+            .map(ref => ref.platform)
+            .filter(p => p?.architecture)
+            .map(p =>
+                [p.os === 'linux' ? '' : p.os, p.architecture, p.variant]
+                    .filter(Boolean)
+                    .join('/')
+            );
+    }
+
     goIntoIndexArtifact(artifact: Artifact) {
         let depth: string = '';
         if (this.depth) {
@@ -1286,7 +1319,7 @@ export class ArtifactListTabComponent implements OnInit, OnDestroy {
                     item.sbomDigest = sbomOverview?.sbom_digest;
                     let queryTypes = `${AccessoryType.COSIGN} ${AccessoryType.NOTATION}`;
                     if (!item.sbomDigest) {
-                        queryTypes = `${queryTypes} ${AccessoryType.SBOM}`;
+                        queryTypes = `${queryTypes} ${AccessoryType.SBOM} ${AccessoryType.EXTERNAL_SPDX} ${AccessoryType.EXTERNAL_CYCLONEDX}`;
                     }
                     this.newArtifactService
                         .listAccessories({
@@ -1300,7 +1333,12 @@ export class ArtifactListTabComponent implements OnInit, OnDestroy {
                         .subscribe({
                             next: res => {
                                 item.signed = res?.filter(
-                                    item => item.type !== AccessoryType.SBOM
+                                    item =>
+                                        item.type !== AccessoryType.SBOM &&
+                                        item.type !==
+                                            AccessoryType.EXTERNAL_SPDX &&
+                                        item.type !==
+                                            AccessoryType.EXTERNAL_CYCLONEDX
                                 )?.length
                                     ? TRUE
                                     : FALSE;
@@ -1309,7 +1347,13 @@ export class ArtifactListTabComponent implements OnInit, OnDestroy {
                                         res?.filter(
                                             item =>
                                                 item.type === AccessoryType.SBOM
-                                        )?.[0]?.digest ?? undefined;
+                                        )?.[0]?.digest ??
+                                        res?.filter(
+                                            item =>
+                                                item.type ===
+                                                AccessoryType.EXTERNAL_SPDX
+                                        )?.[0]?.digest ??
+                                        undefined;
                                 }
                             },
                             error: err => {

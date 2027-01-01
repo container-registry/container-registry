@@ -213,7 +213,7 @@ func TestAuthoritativeSchemaAgainstPostgreSQL(t *testing.T) {
 			"client_address", "user_agent",
 		},
 		"registry": {
-			"signing_keys",
+			"signing_keys", "chart_repositories",
 		},
 	}
 	for table, tableColumns := range columns {

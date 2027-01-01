@@ -809,7 +809,17 @@
         "PLACEHOLDER": "未发现任何复制目标!",
         "CA_CERTIFICATE": "CA 证书",
         "CA_CERTIFICATE_TOOLTIP": "提供 PEM 编码的 CA 证书以信任此仓库的其他 CA 证书。自定义 CA 将被添加到系统 CA 池，允许 Harbor 信任系统签名和自定义签名的证书。留空将仅使用系统 CA 池。此字段仅在启用\"验证远程证书\"时可用。",
-        "CA_CERTIFICATE_HELPER": "可选。在此粘贴 PEM 编码的 CA 证书，以信任此端点的自签名或私有 CA 证书。证书将被添加到系统 CA 池，而不是替代它。"
+        "CA_CERTIFICATE_HELPER": "可选。在此粘贴 PEM 编码的 CA 证书，以信任此端点的自签名或私有 CA 证书。证书将被添加到系统 CA 池，而不是替代它。",
+        "HELM_REPOSITORIES": "More Chart Repositories",
+        "HELM_REPOSITORIES_HELPER": "A short chart name is looked up in the endpoint URL first, then in these repositories from top to bottom. The first one that has the chart is used.",
+        "HELM_REPOSITORY_URL": "Chart repository {{number}}",
+        "HELM_REPOSITORY_ADD": "Add chart repository",
+        "HELM_REPOSITORY_UP": "Move up",
+        "HELM_REPOSITORY_DOWN": "Move down",
+        "HELM_REPOSITORY_REMOVE": "Remove",
+        "HELM_ANY_PUBLIC": "Any Public Repository",
+        "HELM_ANY_PUBLIC_HELPER": "Turning this on needs the permission to edit registries, so use it with care: every user of the project can then make Harbor fetch charts from any public host, by their long name (host/path/chart).",
+        "HELM_NO_LOGIN": "A login is only possible with exactly one chart repository and Any Public Repository off. Saving removes a stored login."
     },
     "REPOSITORY": {
         "COPY_DIGEST_ID": "复制摘要",
@@ -867,6 +877,16 @@
         "REPO_NAME": "镜像仓库",
         "MARKDOWN": "支持使用Markdown进行样式设置",
         "LAST_MODIFIED": "最新变更时间",
+        "NO_INFO_READONLY": "No description for this repository.",
+        "LATEST": "Latest",
+        "PUSHED": "Pushed",
+        "OVERVIEW_VERSION": "Version",
+        "OVERVIEW_LICENSES": "Licenses",
+        "OVERVIEW_VENDOR": "Vendor",
+        "OVERVIEW_SOURCE": "Source code",
+        "OVERVIEW_DOCUMENTATION": "Documentation",
+        "OVERVIEW_URL": "Website",
+        "OVERVIEW_FROM": "No description has been written yet. This overview comes from the image annotations of {{artifact}}.",
         "MORE_PULL_COMMANDS": "More pull commands"
     },
     "SUMMARY": {
@@ -1162,7 +1182,8 @@
             "HIGH": "严重",
             "MEDIUM": "中等",
             "LOW": "较低",
-            "NONE": "无评分"
+            "NONE": "无评分",
+            "UNKNOWN": "Unknown"
         },
         "SINGULAR": "漏洞",
         "OVERALL_SEVERITY": "漏洞严重度:",
@@ -1177,6 +1198,8 @@
         "NO_SCANNER": "无扫描器",
         "TRIGGER_STOP_SUCCESS": "停止扫描成功",
         "STOP_NOW": "停止漏洞扫描",
+        "CVSS3_VECTOR": "CVSS v3 vector",
+        "CVSS3_SOURCES": "CVSS v3 score by source",
         "NOT_SCANNED_HELP": "No scan report exists for this artifact yet. Not scanned does not mean it has no vulnerabilities: scan it to find out."
     },
     "PUSH_IMAGE": {
