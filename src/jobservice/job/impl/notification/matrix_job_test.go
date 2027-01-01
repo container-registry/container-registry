@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -84,4 +85,43 @@ func TestMatrixJobRun(t *testing.T) {
 	}
 	// test incorrect matrix response
 	assert.NotNil(t, rep.Run(ctx, paramsWrong))
+}
+
+func TestMatrixJobErrorResponseBodyBounded(t *testing.T) {
+	logger := &mockjobservice.MockJobLogger{}
+	rep := &MatrixJob{
+		client: httpHelper.clients[insecure],
+		logger: logger,
+	}
+
+	tsWrong := httptest.NewServer(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(strings.Repeat("a", 1024) + "TAIL"))
+		}))
+	defer tsWrong.Close()
+
+	err := rep.execute(map[string]any{
+		"payload": `{"key": "value"}`,
+		"address": tsWrong.URL,
+	})
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "abnormal response code: 500, body: ")
+	assert.NotContains(t, err.Error(), "TAIL")
+	parts := strings.SplitN(err.Error(), "body: ", 2)
+	assert.Len(t, parts, 2)
+	assert.Len(t, parts[1], 1024)
+
+	// success path is unaffected
+	tsOK := httptest.NewServer(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(strings.Repeat("b", 4096)))
+		}))
+	defer tsOK.Close()
+
+	assert.NoError(t, rep.execute(map[string]any{
+		"payload": `{"key": "value"}`,
+		"address": tsOK.URL,
+	}))
 }

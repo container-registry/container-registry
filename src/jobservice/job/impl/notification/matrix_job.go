@@ -146,7 +146,7 @@ func (mj *MatrixJob) execute(params map[string]any) error {
 
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		body, err := io.ReadAll(resp.Body)
+		body, err := readLimitedResponseBody(resp.Body)
 		if err != nil {
 			mj.logger.Errorf("error to read response body, error: %s", err)
 		}
@@ -154,4 +154,8 @@ func (mj *MatrixJob) execute(params map[string]any) error {
 		return errors.Errorf("abnormal response code: %d, body: %s", resp.StatusCode, string(body))
 	}
 	return nil
+}
+
+func readLimitedResponseBody(r io.Reader) ([]byte, error) {
+	return io.ReadAll(io.LimitReader(r, 1024))
 }
