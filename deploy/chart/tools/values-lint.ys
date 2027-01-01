@@ -205,6 +205,11 @@ defn check-consistency(vals):
        registryctl sidecar runs (goharbor harbor-registryctl, same tag).
        Running goharbor images is unsupported; use the 8gcr registry
        image.'
+  when get-in(vals ['image' 'source']) == 'upstream':
+    add-warn 'image.source':
+      'upstream is deprecated and will be removed in the chart for Harbor
+       2.18. It still works as the rollback path to goharbor 2.15 and
+       2.16. Switch to the default 8gcr images.'
   when (forced == true) && not(upstream) && not(pre-gc-api?(vals)) && not(ctl-pinned):
     add-warn 'registry.controller.image':
       'registry.controller.enabled forces the sidecar, but no

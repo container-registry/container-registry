@@ -27,6 +27,7 @@ task dev:release:down:clean    # remove volumes
 ```bash
 cd deploy/compose/example/local
 cp .env.example .env
+mkdir -p ../../config
 openssl genpkey -algorithm RSA -outform PEM -pkeyopt rsa_keygen_bits:4096 \
   | openssl rsa -traditional -out ../../config/token_service_key.pem
 chmod 644 ../../config/token_service_key.pem   # container UID 10000 ≠ host UID → needs world-readable
@@ -63,6 +64,13 @@ For trusted local TLS, install [mkcert](https://github.com/FiloSottile/mkcert) (
 mkcert -install
 mkdir -p certs
 mkcert -cert-file certs/tls.crt -key-file certs/tls.key localhost 127.0.0.1 ::1
+```
+
+On Linux, let the portal's nginx (GID 65532) read the key, see
+[Key permissions](../../README.md#tls-certificates):
+
+```bash
+sudo chgrp 65532 certs/tls.key && sudo chmod 640 certs/tls.key
 ```
 
 Update `.env`:

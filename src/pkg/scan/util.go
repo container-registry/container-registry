@@ -83,9 +83,19 @@ func GenAccessoryArt(sq v1sq.ScanRequest, accData []byte, accAnnotations map[str
 	if err != nil {
 		return "", err
 	}
+	opts := append(RemoteOptions(), remote.WithAuth(&authn.Basic{Username: robot.Name, Password: robot.Secret}))
+	subRef, err := accessoryRef(sq.Registry.URL, sq.Artifact.Repository, dg.String(), sq.Registry.Insecure)
+	if err != nil {
+		return "", err
+	}
+	// sq.Artifact.Size counts the layers too, a descriptor needs the size of the manifest alone
+	subject, err := remote.Head(subRef, opts...)
+	if err != nil {
+		return "", fmt.Errorf("getting the manifest size of %s: %w", subRef, err)
+	}
 	accSubArt := &v1.Descriptor{
 		MediaType: types.MediaType(sq.Artifact.MimeType),
-		Size:      sq.Artifact.Size,
+		Size:      subject.Size,
 		Digest: v1.Hash{
 			Algorithm: dg.Algorithm().String(),
 			Hex:       dg.Hex(),
@@ -106,7 +116,6 @@ func GenAccessoryArt(sq v1sq.ScanRequest, accData []byte, accAnnotations map[str
 	if err != nil {
 		return "", err
 	}
-	opts := append(RemoteOptions(), remote.WithAuth(&authn.Basic{Username: robot.Name, Password: robot.Secret}))
 	if err := remote.Write(accRef, accArt, opts...); err != nil {
 		return "", err
 	}

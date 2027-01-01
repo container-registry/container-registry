@@ -1,9 +1,9 @@
 # container-registry/container-registry: Go services (core, jobservice, exporter, db migrator) and the Angular portal.
-FROM oven/bun:1.4.5 AS bun
+FROM oven/bun:1.5.0 AS bun
 # dockerfile/portal.dockerfile builds the portal with Alpine's Node 22, not NODE_VERSION from versions.env.
-FROM node:26.13.1-bookworm AS node
+FROM node:26.15.1-bookworm AS node
 
-FROM golang:1.27.4-bookworm
+FROM golang:1.27.5-bookworm
 COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules

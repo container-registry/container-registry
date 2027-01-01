@@ -683,6 +683,26 @@ tests:
                 name: RELEASE-NAME-harbor-core
                 key: secret
 
+  - it: upstream sidecar reads CORE_SECRET from core.existingSecretKey
+    template: templates/registry.deployment.yaml
+    set:
+      externalURL: https://harbor.example.com
+      database.host: postgres.example.com
+      harborAdminPassword: Harbor12345
+      image.source: upstream
+      core.existingSecret: my-core
+      core.existingSecretKey: customCoreKey
+      existingSecretSecretKey: my-enc
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[1].env
+          content:
+            name: CORE_SECRET
+            valueFrom:
+              secretKeyRef:
+                name: my-core
+                key: customCoreKey
+
   - it: upstream sidecar uses registry.controller.resources when set
     template: templates/registry.deployment.yaml
     set:
@@ -1221,3 +1241,218 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: registry.controller.enabled=false with a goharbor registry image
+
+  # Pins: an upgrade keeps the htpasswd line, because a new bcrypt salt
+  # changes checksum/secret and restarts the registry.
+  - it: should keep the htpasswd line in the cluster while the credentials are the same
+    template: templates/registry.secret.yaml
+    documentIndex: 1
+    set:
+      externalURL: https://harbor.example.com
+      database.host: postgres.example.com
+      harborAdminPassword: Harbor12345
+      registry.credentials.password: Registry12345
+    kubernetesProvider:
+      scheme: &secretScheme
+        "v1/Secret":
+          gvr:
+            version: v1
+            resource: secrets
+          namespaced: true
+      objects: &registrySecrets
+        - apiVersion: v1
+          kind: Secret
+          metadata:
+            name: RELEASE-NAME-harbor-registry-htpasswd
+            namespace: NAMESPACE
+          data:
+            REGISTRY_HTPASSWD: aGFyYm9yX3JlZ2lzdHJ5X3VzZXI6JDJhJDEwJGtlcHQ=
+        - apiVersion: v1
+          kind: Secret
+          metadata:
+            name: RELEASE-NAME-harbor-core
+            namespace: NAMESPACE
+          data:
+            REGISTRY_CREDENTIAL_PASSWORD: UmVnaXN0cnkxMjM0NQ==
+    asserts:
+      - equal:
+          path: data
+          value:
+            REGISTRY_HTPASSWD: aGFyYm9yX3JlZ2lzdHJ5X3VzZXI6JDJhJDEwJGtlcHQ=
+
+  - it: should keep the htpasswd line when the password is empty and unchanged
+    template: templates/registry.secret.yaml
+    documentIndex: 1
+    set:
+      externalURL: https://harbor.example.com
+      database.host: postgres.example.com
+      harborAdminPassword: Harbor12345
+    kubernetesProvider:
+      scheme: *secretScheme
+      objects:
+        - apiVersion: v1
+          kind: Secret
+          metadata:
+            name: RELEASE-NAME-harbor-registry-htpasswd
+            namespace: NAMESPACE
+          data:
+            REGISTRY_HTPASSWD: aGFyYm9yX3JlZ2lzdHJ5X3VzZXI6JDJhJDEwJGtlcHQ=
+        - apiVersion: v1
+          kind: Secret
+          metadata:
+            name: RELEASE-NAME-harbor-core
+            namespace: NAMESPACE
+          data:
+            REGISTRY_CREDENTIAL_PASSWORD: ""
+    asserts:
+      - equal:
+          path: data
+          value:
+            REGISTRY_HTPASSWD: aGFyYm9yX3JlZ2lzdHJ5X3VzZXI6JDJhJDEwJGtlcHQ=
+
+  - it: should generate a new htpasswd line when the password changes
+    template: templates/registry.secret.yaml
+    documentIndex: 1
+    set:
+      externalURL: https://harbor.example.com
+      database.host: postgres.example.com
+      harborAdminPassword: Harbor12345
+      registry.credentials.password: Changed12345
+    kubernetesProvider:
+      scheme: *secretScheme
+      objects: *registrySecrets
+    asserts:
+      - matchRegex:
+          path: data.REGISTRY_HTPASSWD
+          pattern: ^harbor_registry_user:\$2a\$
+          decodeBase64: true
+      - notEqual:
+          path: data.REGISTRY_HTPASSWD
+          value: aGFyYm9yX3JlZ2lzdHJ5X3VzZXI6JDJhJDEwJGtlcHQ=
+
+  - it: should generate a new htpasswd line when the username changes
+    template: templates/registry.secret.yaml
+    documentIndex: 1
+    set:
+      externalURL: https://harbor.example.com
+      database.host: postgres.example.com
+      harborAdminPassword: Harbor12345
+      registry.credentials.username: other
+      registry.credentials.password: Registry12345
+    kubernetesProvider:
+      scheme: *secretScheme
+      objects: *registrySecrets
+    asserts:
+      - matchRegex:
+          path: data.REGISTRY_HTPASSWD
+          pattern: ^other:\$2a\$
+          decodeBase64: true
+      - notEqual:
+          path: data.REGISTRY_HTPASSWD
+          value: aGFyYm9yX3JlZ2lzdHJ5X3VzZXI6JDJhJDEwJGtlcHQ=
+
+  - it: should keep the htpasswd line when core uses an existingSecret
+    template: templates/registry.secret.yaml
+    documentIndex: 1
+    set:
+      externalURL: https://harbor.example.com
+      database.host: postgres.example.com
+      harborAdminPassword: Harbor12345
+      core.existingSecret: harbor-core-identity
+      registry.credentials.password: Registry12345
+    kubernetesProvider:
+      scheme: *secretScheme
+      objects: *registrySecrets
+    asserts:
+      - equal:
+          path: data
+          value:
+            REGISTRY_HTPASSWD: aGFyYm9yX3JlZ2lzdHJ5X3VzZXI6JDJhJDEwJGtlcHQ=
+
+  - it: should generate a new htpasswd line when the password changes and core uses an existingSecret
+    template: templates/registry.secret.yaml
+    documentIndex: 1
+    set:
+      externalURL: https://harbor.example.com
+      database.host: postgres.example.com
+      harborAdminPassword: Harbor12345
+      core.existingSecret: harbor-core-identity
+      registry.credentials.password: Changed12345
+    kubernetesProvider:
+      scheme: *secretScheme
+      objects: *registrySecrets
+    asserts:
+      - matchRegex:
+          path: data.REGISTRY_HTPASSWD
+          pattern: ^harbor_registry_user:\$2a\$
+          decodeBase64: true
+      - notEqual:
+          path: data.REGISTRY_HTPASSWD
+          value: aGFyYm9yX3JlZ2lzdHJ5X3VzZXI6JDJhJDEwJGtlcHQ=
+
+  - it: should generate a new htpasswd line when the core Secret has no registry password
+    template: templates/registry.secret.yaml
+    documentIndex: 1
+    set:
+      externalURL: https://harbor.example.com
+      database.host: postgres.example.com
+      harborAdminPassword: Harbor12345
+    kubernetesProvider:
+      scheme: *secretScheme
+      objects:
+        - apiVersion: v1
+          kind: Secret
+          metadata:
+            name: RELEASE-NAME-harbor-registry-htpasswd
+            namespace: NAMESPACE
+          data:
+            REGISTRY_HTPASSWD: aGFyYm9yX3JlZ2lzdHJ5X3VzZXI6JDJhJDEwJGtlcHQ=
+        - apiVersion: v1
+          kind: Secret
+          metadata:
+            name: RELEASE-NAME-harbor-core
+            namespace: NAMESPACE
+          data:
+            secret: eA==
+    asserts:
+      - matchRegex:
+          path: data.REGISTRY_HTPASSWD
+          pattern: ^harbor_registry_user:\$2a\$
+          decodeBase64: true
+      - notEqual:
+          path: data.REGISTRY_HTPASSWD
+          value: aGFyYm9yX3JlZ2lzdHJ5X3VzZXI6JDJhJDEwJGtlcHQ=
+
+  - it: should generate a new htpasswd line when the one in the cluster was pinned with another tool
+    template: templates/registry.secret.yaml
+    documentIndex: 1
+    set:
+      externalURL: https://harbor.example.com
+      database.host: postgres.example.com
+      harborAdminPassword: Harbor12345
+      registry.credentials.password: Registry12345
+    kubernetesProvider:
+      scheme: *secretScheme
+      objects:
+        - apiVersion: v1
+          kind: Secret
+          metadata:
+            name: RELEASE-NAME-harbor-registry-htpasswd
+            namespace: NAMESPACE
+          data:
+            REGISTRY_HTPASSWD: aGFyYm9yX3JlZ2lzdHJ5X3VzZXI6JDJ5JDA1JHBpbm5lZA==
+        - apiVersion: v1
+          kind: Secret
+          metadata:
+            name: RELEASE-NAME-harbor-core
+            namespace: NAMESPACE
+          data:
+            REGISTRY_CREDENTIAL_PASSWORD: UmVnaXN0cnkxMjM0NQ==
+    asserts:
+      - matchRegex:
+          path: data.REGISTRY_HTPASSWD
+          pattern: ^harbor_registry_user:\$2a\$
+          decodeBase64: true
+      - notEqual:
+          path: data.REGISTRY_HTPASSWD
+          value: aGFyYm9yX3JlZ2lzdHJ5X3VzZXI6JDJhJDEwJGtlcHQ=

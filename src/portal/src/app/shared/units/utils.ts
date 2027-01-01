@@ -644,7 +644,7 @@ export const getByte = (count: number, unit: string): number => {
             flagIndex = index;
             return totalValue;
         } else {
-            if (!flagIndex) {
+            if (flagIndex === undefined) {
                 return totalValue * StorageMultipleConstant;
             }
             return totalValue;

@@ -309,14 +309,16 @@ func TestNeverRecheck(t *testing.T) {
 	require.True(t, errors.IsNotFoundErr(err))
 	require.Equal(t, 2, r.heads())
 
+	// the cache drops a miss after 7 days, see TestRecordExpiration
+	r.clock = r.clock.Add(6 * 24 * time.Hour)
+	_, err = r.pull(p, missing)
+	require.True(t, errors.IsNotFoundErr(err))
+
 	r.clock = r.clock.Add(365 * 24 * time.Hour)
 	r.localDigest(digestA)
 	useLocal, err := r.pull(p, tagArt)
 	require.NoError(t, err)
 	require.True(t, useLocal)
-	r.localDigest("")
-	_, err = r.pull(p, missing)
-	require.True(t, errors.IsNotFoundErr(err))
 	require.Equal(t, 2, r.heads())
 }
 
@@ -386,14 +388,14 @@ func TestRecordExpiration(t *testing.T) {
 	ctx := context.Background()
 
 	p := proxyProject(map[string]string{proModels.ProMetaProxyCacheRefreshDuration: "1", proModels.ProMetaProxyCacheMissDuration: "5"})
-	r.ctl.saveTagCheck(ctx, p, testUpstream, tagArt.Repository, "a", digestA)
+	r.ctl.saveTagCheck(ctx, p, testUpstream, tagArt.Repository, "a", digestA, r.clock)
 	r.ctl.saveMiss(ctx, p, testUpstream, tagArt.Repository, "b")
 	// the tag record outlives its window so an unreachable upstream can still be answered
 	require.Equal(t, []time.Duration{time.Minute + manifestListCacheInterval}, rec.ttl[tagCheckKey(recordScope(0, testUpstream), tagArt.Repository, "a")])
 	require.Equal(t, []time.Duration{5 * time.Minute}, rec.ttl[upstreamMissKey(recordScope(0, testUpstream), tagArt.Repository, "b")])
 
 	never := proxyProject(map[string]string{proModels.ProMetaProxyCacheRefreshDuration: "-1", proModels.ProMetaProxyCacheMissDuration: "-1"})
-	r.ctl.saveTagCheck(ctx, never, testUpstream, tagArt.Repository, "c", digestA)
+	r.ctl.saveTagCheck(ctx, never, testUpstream, tagArt.Repository, "c", digestA, r.clock)
 	r.ctl.saveMiss(ctx, never, testUpstream, tagArt.Repository, "d")
 	require.Empty(t, rec.ttl[tagCheckKey(recordScope(0, testUpstream), tagArt.Repository, "c")])
 	require.Equal(t, []time.Duration{manifestListCacheInterval}, rec.ttl[upstreamMissKey(recordScope(0, testUpstream), tagArt.Repository, "d")])
@@ -517,4 +519,24 @@ func TestTagStillUpstream(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, r.ctl.tagStillUpstream(ctx, p, testUpstream, tagArt.Repository, tagArt.Tag, digestA))
 	require.True(t, r.ctl.tagStillUpstream(ctx, p, testUpstream, tagArt.Repository, tagArt.Tag, digestB))
+}
+
+func TestLateAnswerKeepsNewerTagCheck(t *testing.T) {
+	r := newFreshnessRig(t)
+	p := proxyProject(nil)
+	r.localDigest(digestB)
+	sent := r.clock
+	r.clock = sent.Add(time.Second)
+	r.upstreamDigest(digestB)
+	_, err := r.pull(p, tagArt)
+	require.NoError(t, err)
+
+	// a check sent earlier answers last, with the digest the tag had before it moved
+	r.clock = sent.Add(2 * time.Second)
+	r.ctl.saveTagCheck(context.Background(), p, testUpstream, tagArt.Repository, tagArt.Tag, digestA, sent)
+
+	dig, fresh := r.ctl.lastTagCheck(context.Background(), p, testUpstream, tagArt.Repository, tagArt.Tag)
+	require.True(t, fresh)
+	require.Equal(t, digestB, dig)
+	require.True(t, r.ctl.tagStillUpstream(context.Background(), p, testUpstream, tagArt.Repository, tagArt.Tag, digestB))
 }

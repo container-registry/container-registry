@@ -79,6 +79,25 @@ func TestScanIsOneRow(t *testing.T) {
 	robots.AssertNumberOfCalls(t, "List", 2)
 }
 
+func TestScanRowNamesTheScanType(t *testing.T) {
+	for _, tc := range []struct{ scanType, topic, scanner, want string }{
+		{v1.ScanTypeSbom, event.TopicScanningCompleted, "Trivy", "admin generated the SBOM of artifact lib/app@sha256:a (Trivy)"},
+		{v1.ScanTypeSbom, event.TopicScanningFailed, "Trivy", "admin failed to generate the SBOM of artifact lib/app@sha256:a (Trivy)"},
+		{v1.ScanTypeSbom, event.TopicScanningCompleted, "", "admin generated the SBOM of artifact lib/app@sha256:a"},
+		{v1.ScanTypeVulnerability, event.TopicScanningCompleted, "Trivy", "admin scanned artifact lib/app@sha256:a (Trivy)"},
+		{v1.ScanTypeVulnerability, event.TopicScanningFailed, "Trivy", "admin failed to scan artifact lib/app@sha256:a (Trivy)"},
+	} {
+		mgr := mockManager(t)
+		mgr.On("Create", mock.Anything, mock.Anything).Return(int64(1), nil)
+		scan := &event.ScanImageEvent{EventType: tc.topic, ScanType: tc.scanType, Operator: "admin", Scanner: tc.scanner,
+			Artifact: &v1.Artifact{NamespaceID: 1, Repository: "lib/app", Digest: "sha256:a"}}
+		assert.NoError(t, (&Handler{}).Handle(context.Background(), scan))
+		row := mgr.Calls[0].Arguments.Get(1).(*am.AuditLogExt)
+		assert.Equal(t, tc.want, row.OperationDescription)
+		assert.Equal(t, "scan", row.Operation)
+	}
+}
+
 func TestScanByUserDeletedMeanwhileIsMasked(t *testing.T) {
 	mgr := mockManager(t)
 	mgr.On("Create", mock.Anything, mock.Anything).Return(int64(1), nil)

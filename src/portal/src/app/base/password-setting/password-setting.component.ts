@@ -13,11 +13,17 @@
 // limitations under the License.
 import { Component, ViewChild, AfterViewChecked } from '@angular/core';
 import { NgForm } from '@angular/forms';
+import { Router } from '@angular/router';
 import { PasswordSettingService } from './password-setting.service';
 import { SessionService } from '../../shared/services/session.service';
 import { isEmptyForm } from '../../shared/units/shared.utils';
 import { MessageHandlerService } from '../../shared/services/message-handler.service';
 import { InlineAlertComponent } from '../../shared/components/inline-alert/inline-alert.component';
+import {
+    CommonRoutes,
+    httpStatusCode,
+} from '../../shared/entities/shared.const';
+import { DEFAULT_ADMIN_PASSWORD } from '../../services/password-change-required.service';
 
 @Component({
     selector: 'password-setting',
@@ -29,6 +35,8 @@ export class PasswordSettingComponent implements AfterViewChecked {
     showNewPwd: boolean = false;
     showReNewPwd: boolean = false;
     opened: boolean = false;
+    // forced: first login with the default admin password, cannot be dismissed
+    forced: boolean = false;
     oldPwd: string = '';
     newPwd: string = '';
     reNewPwd: string = '';
@@ -49,7 +57,8 @@ export class PasswordSettingComponent implements AfterViewChecked {
     constructor(
         private passwordService: PasswordSettingService,
         private session: SessionService,
-        private msgHandler: MessageHandlerService
+        private msgHandler: MessageHandlerService,
+        private router: Router
     ) {}
 
     // If form is valid
@@ -132,8 +141,26 @@ export class PasswordSettingComponent implements AfterViewChecked {
         this.opened = true;
     }
 
+    openForced(): void {
+        if (this.forced) {
+            return;
+        }
+        this.open();
+        this.forced = true;
+    }
+
+    closeForced(): void {
+        if (this.forced) {
+            this.forced = false;
+            this.opened = false;
+        }
+    }
+
     // Close the modal dialog
     close(): void {
+        if (this.forced) {
+            return;
+        }
         if (this.formValueChanged) {
             if (isEmptyForm(this.pwdForm)) {
                 this.opened = false;
@@ -174,16 +201,31 @@ export class PasswordSettingComponent implements AfterViewChecked {
         this.passwordService
             .changePassword(cUser.user_id, {
                 new_password: this.pwdForm.value.newPassword,
-                old_password: this.pwdForm.value.oldPassword,
+                old_password: this.forced
+                    ? DEFAULT_ADMIN_PASSWORD
+                    : this.pwdForm.value.oldPassword,
             })
             .subscribe(
                 () => {
+                    if (this.forced) {
+                        window.location.reload();
+                        return;
+                    }
                     this.onCalling = false;
                     this.opened = false;
                     this.msgHandler.showSuccess('CHANGE_PWD.SAVE_SUCCESS');
                 },
                 error => {
                     this.onCalling = false;
+                    if (
+                        this.forced &&
+                        error?.status === httpStatusCode.Unauthorized
+                    ) {
+                        this.closeForced();
+                        this.session.clear();
+                        this.router.navigate([CommonRoutes.EMBEDDED_SIGN_IN]);
+                        return;
+                    }
                     this.error = error;
                     if (this.msgHandler.isAppLevel(error)) {
                         this.opened = false;
