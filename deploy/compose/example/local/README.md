@@ -12,7 +12,7 @@ Minimal local deployment of Harbor. TLS is disabled via `/dev/null` mounts in `.
 ```bash
 task dev:release:up                                                # local images
 task dev:release:up IMAGE_REPO=8gears.container-registry.com/8gcr/ # remote images
-task dev:release:up TAG=v2.14.0                                    # specific tag
+task dev:release:up TAG=v2.17.0                                    # specific tag, v2.17.0 or later
 ```
 
 Runs in foreground, auto-cleans on Ctrl+C. To stop manually:
@@ -27,6 +27,7 @@ task dev:release:down:clean    # remove volumes
 ```bash
 cd deploy/compose/example/local
 cp .env.example .env
+mkdir -p ../../config
 openssl genpkey -algorithm RSA -outform PEM -pkeyopt rsa_keygen_bits:4096 \
   | openssl rsa -traditional -out ../../config/token_service_key.pem
 chmod 644 ../../config/token_service_key.pem   # container UID 10000 ≠ host UID → needs world-readable
@@ -63,6 +64,13 @@ For trusted local TLS, install [mkcert](https://github.com/FiloSottile/mkcert) (
 mkcert -install
 mkdir -p certs
 mkcert -cert-file certs/tls.crt -key-file certs/tls.key localhost 127.0.0.1 ::1
+```
+
+On Linux, let the portal's nginx (GID 65532) read the key, see
+[Key permissions](../../README.md#tls-certificates):
+
+```bash
+sudo chgrp 65532 certs/tls.key && sudo chmod 640 certs/tls.key
 ```
 
 Update `.env`:

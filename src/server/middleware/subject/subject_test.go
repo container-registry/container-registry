@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/docker/distribution/manifest/schema2"
+	"github.com/opencontainers/go-digest"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/stretchr/testify/suite"
 
@@ -21,6 +22,7 @@ import (
 	"github.com/goharbor/harbor/src/pkg"
 	"github.com/goharbor/harbor/src/pkg/accessory"
 	accessorymodel "github.com/goharbor/harbor/src/pkg/accessory/model"
+	_ "github.com/goharbor/harbor/src/pkg/accessory/model/attestation"
 	_ "github.com/goharbor/harbor/src/pkg/accessory/model/base"
 	_ "github.com/goharbor/harbor/src/pkg/accessory/model/cosign"
 	_ "github.com/goharbor/harbor/src/pkg/accessory/model/subject"
@@ -190,6 +192,50 @@ func (suite *MiddlewareTestSuite) TestSubject() {
 		suite.True(accs[0].IsHard())
 		suite.Equal(accessorymodel.TypeSubject, accs[0].GetData().Type)
 		suite.Equal(subArtDigest, res.Header().Values("OCI-Subject")[0])
+	})
+}
+
+func (suite *MiddlewareTestSuite) TestBuildKitAttestation() {
+	suite.WithProject(func(projectID int64, projectName string) {
+		name := fmt.Sprintf("%s/hello-world", projectName)
+		_, repoID, err := repository.Ctl.Ensure(suite.Context(), name)
+		suite.Require().NoError(err)
+
+		subArtDigest := suite.DigestString()
+		subArtID := suite.addArt(projectID, repoID, name, subArtDigest)
+
+		body := fmt.Sprintf(`{
+   "schemaVersion":2,
+   "mediaType":"application/vnd.oci.image.manifest.v1+json",
+   "artifactType":"application/vnd.docker.attestation.manifest.v1+json",
+   "config":{
+      "mediaType":"application/vnd.oci.empty.v1+json",
+      "size":2,
+      "digest":"sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+   },
+   "layers":[],
+   "subject":{
+      "mediaType":"application/vnd.oci.image.manifest.v1+json",
+      "size":419,
+      "digest":"%s"
+   }}`, subArtDigest)
+		dgt := digest.FromString(body).String()
+		artID := suite.addArt(projectID, repoID, name, dgt)
+
+		req := suite.NewRequest(http.MethodPut, fmt.Sprintf("/v2/%s/manifests/%s", name, dgt), strings.NewReader(body))
+		req = req.WithContext(lib.WithArtifactInfo(req.Context(), lib.ArtifactInfo{Repository: name, Reference: dgt, Digest: dgt}))
+		res := httptest.NewRecorder()
+		Middleware()(suite.NextHandler(http.StatusCreated, nil)).ServeHTTP(res, req)
+		suite.Equal(http.StatusCreated, res.Code)
+
+		// the index push that follows must reuse this accessory
+		suite.Require().NoError(accessory.Mgr.Ensure(suite.Context(), subArtDigest, name, subArtID, artID, 1024, dgt, accessorymodel.TypeInTotoAttestation))
+
+		accs, err := accessory.Mgr.List(suite.Context(), q.New(q.KeyWords{"SubjectArtifactDigest": subArtDigest}))
+		suite.Require().NoError(err)
+		suite.Require().Len(accs, 1)
+		suite.Equal(artID, accs[0].GetData().ArtifactID)
+		suite.Equal(accessorymodel.TypeInTotoAttestation, accs[0].GetData().Type)
 	})
 }
 

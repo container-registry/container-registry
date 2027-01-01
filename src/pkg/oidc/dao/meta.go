@@ -17,6 +17,7 @@ package dao
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/goharbor/harbor/src/common/models"
 	"github.com/goharbor/harbor/src/lib/errors"
@@ -34,6 +35,8 @@ type MetaDAO interface {
 	DeleteByUserID(ctx context.Context, uid int) error
 	// Update ...
 	Update(ctx context.Context, oidcUser *models.OIDCUser, props ...string) error
+	// ReplaceToken stores newToken unless the token of the record is no longer oldToken, and reports whether it did
+	ReplaceToken(ctx context.Context, id int64, oldToken, newToken string) (bool, error)
 	// List provides a way to query with flexible filter
 	List(ctx context.Context, query *q.Query) ([]*models.OIDCUser, error)
 }
@@ -87,6 +90,20 @@ func (md *metaDAO) Update(ctx context.Context, oidcUser *models.OIDCUser, props 
 		return errors.NotFoundError(nil).WithMessagef("oidc user data with id %d not found", oidcUser.ID)
 	}
 	return nil
+}
+
+func (md *metaDAO) ReplaceToken(ctx context.Context, id int64, oldToken, newToken string) (bool, error) {
+	ormer, err := orm.FromContext(ctx)
+	if err != nil {
+		return false, err
+	}
+	sql := `UPDATE oidc_user SET token = ?, update_time = ? WHERE id = ? AND token = ?`
+	res, err := ormer.RawWithCtx(ctx, sql, newToken, time.Now(), id, oldToken).Exec()
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
 }
 
 func (md *metaDAO) List(ctx context.Context, query *q.Query) ([]*models.OIDCUser, error) {

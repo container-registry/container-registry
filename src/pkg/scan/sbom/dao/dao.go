@@ -37,6 +37,8 @@ type DAO interface {
 	List(ctx context.Context, query *q.Query) ([]*model.Report, error)
 	// UpdateReportData only updates the `report` column with conditions matched.
 	UpdateReportData(ctx context.Context, uuid string, report string) error
+	// ClearReportData empties the `report` column if it still holds the old data.
+	ClearReportData(ctx context.Context, uuid string, old string) error
 	// Update update report
 	Update(ctx context.Context, r *model.Report, cols ...string) error
 	// DeleteByExtraAttr delete the scan_report by mimeType and extra attribute
@@ -99,6 +101,16 @@ func (d *dao) UpdateReportData(ctx context.Context, uuid string, report string) 
 	data["report"] = report
 
 	_, err = qt.Filter("uuid", uuid).Update(data)
+	return err
+}
+
+// ClearReportData empties the `report` column if it still holds the old data.
+func (d *dao) ClearReportData(ctx context.Context, uuid string, old string) error {
+	o, err := orm.FromContext(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = o.Raw("update sbom_report set report = null where uuid = ? and report::text = ?", uuid, old).Exec()
 	return err
 }
 

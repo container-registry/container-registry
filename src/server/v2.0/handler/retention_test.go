@@ -24,10 +24,12 @@ import (
 	"github.com/go-openapi/runtime/middleware"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 
 	"github.com/goharbor/harbor/src/common/security"
 	"github.com/goharbor/harbor/src/lib/errors"
 	"github.com/goharbor/harbor/src/pkg/retention/policy"
+	"github.com/goharbor/harbor/src/server/v2.0/models"
 	operation "github.com/goharbor/harbor/src/server/v2.0/restapi/operations/retention"
 	securitytesting "github.com/goharbor/harbor/src/testing/common/security"
 	retentiontesting "github.com/goharbor/harbor/src/testing/controller/retention"
@@ -111,4 +113,23 @@ func TestDeleteRetentionNotFoundOnDelete(t *testing.T) {
 			metaMgr.AssertNotCalled(t, "Delete", mock.Anything, mock.Anything, mock.Anything)
 		})
 	}
+}
+
+// TestRetentionMetadataSelectors asserts the payload advertises both engines
+// and that doublestar keeps the leading position it has always had, since the
+// portal falls back to the first entry
+func TestRetentionMetadataSelectors(t *testing.T) {
+	for _, selectors := range [][]*models.RetentionSelectorMetadata{
+		rentenitionMetadataPayload.ScopeSelectors,
+		rentenitionMetadataPayload.TagSelectors,
+	} {
+		require.Len(t, selectors, 2)
+		assert.Equal(t, "doublestar", selectors[0].Kind)
+		assert.Equal(t, "regex", selectors[1].Kind)
+		assert.Equal(t, selectors[0].DisplayText, selectors[1].DisplayText)
+		assert.Equal(t, selectors[0].Decorations, selectors[1].Decorations)
+	}
+
+	assert.Equal(t, []string{"repoMatches", "repoExcludes"}, rentenitionMetadataPayload.ScopeSelectors[0].Decorations)
+	assert.Equal(t, []string{"matches", "excludes"}, rentenitionMetadataPayload.TagSelectors[0].Decorations)
 }

@@ -23,13 +23,18 @@
             "tsConfig": "tsconfig.app.json",
             "assets": [
               "src/swagger.json",
+              "src/whats-new.md",
               {
                 "glob": "**/*",
                 "input": "src/openapi-ui",
                 "output": "/"
               },
               "src/images",
-              "src/favicon.ico",
+              {
+                "glob": "favicon.ico",
+                "input": "src",
+                "output": "/stock"
+              },
               "src/setting.json",
               "src/i18n"
             ],
@@ -130,13 +135,18 @@
             ],
             "assets": [
               "src/swagger.json",
+              "src/whats-new.md",
               {
                 "glob": "**/*",
                 "input": "src/openapi-ui",
                 "output": "/"
               },
               "src/images",
-              "src/favicon.ico",
+              {
+                "glob": "favicon.ico",
+                "input": "src",
+                "output": "/stock"
+              },
               "src/setting.json",
               "src/i18n"
             ]

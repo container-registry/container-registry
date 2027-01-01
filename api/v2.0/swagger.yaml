@@ -1090,6 +1090,14 @@ paths:
               type: string
           schema:
             $ref: '#/definitions/Errors'
+        '409':
+          description: Conflict. Images are being pushed to the repository. The delete can be sent again when the pushes have finished.
+          headers:
+            X-Request-Id:
+              description: The ID of the corresponding request for the response
+              type: string
+          schema:
+            $ref: '#/definitions/Errors'
         '412':
           description: Precondition failed. The repository contains images protected by an immutable tag rule and cannot be deleted.
           headers:
@@ -1664,6 +1672,7 @@ paths:
           type: string
           enum:
             - build_history
+            - dockerfile
             - values.yaml
             - readme.md
             - dependencies
@@ -4978,6 +4987,80 @@ paths:
         '500':
           $ref: '#/responses/500'
 
+  /system/quota:
+    get:
+      summary: Get the global storage quota
+      description: |
+        Returns the instance-wide storage quota together with the current usage, its source
+        (`accounted` from Harbor's blob table or `measured` on the storage volume), the advisory
+        sum of project quotas and whether the quota is enforced on registry writes.
+        Responds 404 when no global quota is set. Only system administrators, and system robot
+        accounts granted `system-quota:read`, can call this API.
+      operationId: getSystemQuota
+      tags:
+        - systemquota
+      parameters:
+        - $ref: '#/parameters/requestId'
+      responses:
+        '200':
+          description: Successfully retrieved the global storage quota.
+          schema:
+            $ref: '#/definitions/SystemQuota'
+        '401':
+          $ref: '#/responses/401'
+        '403':
+          $ref: '#/responses/403'
+        '404':
+          $ref: '#/responses/404'
+        '500':
+          $ref: '#/responses/500'
+    put:
+      summary: Set the global storage quota
+      description: |
+        Creates or replaces the instance-wide storage quota. The hard limit must be a positive number
+        of bytes for the `storage` resource; use DELETE to unset. When `enforce` is true, registry
+        writes are denied once usage reaches the limit. Only system administrators can call this API.
+      operationId: updateSystemQuota
+      tags:
+        - systemquota
+      parameters:
+        - $ref: '#/parameters/requestId'
+        - name: quota
+          in: body
+          description: The new global storage quota
+          required: true
+          schema:
+            $ref: '#/definitions/SystemQuotaUpdateReq'
+      responses:
+        '200':
+          description: Successfully updated the global storage quota.
+        '400':
+          $ref: '#/responses/400'
+        '401':
+          $ref: '#/responses/401'
+        '403':
+          $ref: '#/responses/403'
+        '422':
+          $ref: '#/responses/422'
+        '500':
+          $ref: '#/responses/500'
+    delete:
+      summary: Unset the global storage quota
+      description: Removes the instance-wide storage quota. Only system administrators can call this API.
+      operationId: deleteSystemQuota
+      tags:
+        - systemquota
+      parameters:
+        - $ref: '#/parameters/requestId'
+      responses:
+        '200':
+          description: Successfully removed the global storage quota.
+        '401':
+          $ref: '#/responses/401'
+        '403':
+          $ref: '#/responses/403'
+        '500':
+          $ref: '#/responses/500'
   /system/CVEAllowlist:
     get:
       summary: Get the system level allowlist of CVE.
@@ -5363,6 +5446,33 @@ paths:
           description: The API server is alive
           schema:
             type: string
+  /branding/favicon:
+    get:
+      operationId: getFavicon
+      summary: Redirect to the tab icon.
+      description: >-
+        Redirects to the browser tab icon for the light or dark color scheme.
+        Without a configured icon it redirects to the stock Harbor icon. This
+        path does not require any authentication.
+      tags:
+        - systeminfo
+      parameters:
+        - $ref: '#/parameters/requestId'
+        - name: theme
+          in: query
+          type: string
+          enum: [light, dark]
+          required: false
+          description: The color scheme of the icon; light when omitted.
+      responses:
+        '302':
+          description: Redirect to the icon.
+          headers:
+            Location:
+              type: string
+              description: The icon URL.
+        '404':
+          $ref: '#/responses/404'
   /retentions/metadatas:
     get:
       summary: Get Retention Metadatas
@@ -6649,7 +6759,7 @@ paths:
         - $ref: '#/parameters/pageSize'
         - name: tune_count
           in: query
-          description: Enable to ignore X-Total-Count when the total count > 1000, if the total count is less than 1000, the real total count is returned, else -1.
+          description: Enable to ignore X-Total-Count when the total count > 1000, if the total count is at most 1000, the real total count is returned, else -1.
           type: boolean
           required: false
           default: false
@@ -7886,6 +7996,14 @@ definitions:
         type: string
         description: 'Whether the proxy cache project should proxy OCI 1.1 referrer API requests to the upstream registry. The valid values are "true", "false".'
         x-nullable: true
+      proxy_cache_refresh_duration:
+        type: string
+        description: 'Minutes a tag pull is served from the proxy cache without checking the upstream registry. After that the tag is checked with a HEAD request and pulled again only when its digest changed. -1 never re-checks, otherwise 1 to 525600 (one year), defaults to 1440. Only has value when the current project is a proxy cache project.'
+        x-nullable: true
+      proxy_cache_miss_duration:
+        type: string
+        description: 'Minutes an upstream "not found" answer is remembered, so repeated pulls of a missing image do not reach the upstream registry. -1 keeps the answer for 7 days, otherwise 5 to 30, defaults to 10. Only has value when the current project is a proxy cache project.'
+        x-nullable: true
       proxy_cache_filter_pattern:
         type: string
         description: 'Repository filter pattern for proxy cache project. Only repositories matching the pattern will be proxied. Empty means allow all. Only has value when the current project is a proxy cache project.'
@@ -8118,6 +8236,10 @@ definitions:
         type: string
         description: The PEM-encoded CA certificate for this registry endpoint. If provided, this CA will be used to verify the registry's certificate instead of the system CA pool.
         x-nullable: true
+      signing_keys:
+        type: string
+        description: Armored OpenPGP public keys that the content of this registry endpoint is signed with.
+        x-nullable: true
       description:
         type: string
         description: Description of the registry.
@@ -8166,6 +8288,10 @@ definitions:
       ca_certificate:
         type: string
         description: The PEM-encoded CA certificate for this registry endpoint.
+        x-nullable: true
+      signing_keys:
+        type: string
+        description: Armored OpenPGP public keys that the content of this registry endpoint is signed with.
         x-nullable: true
   RegistryPing:
     type: object
@@ -8250,6 +8376,10 @@ definitions:
       supported_preview:
         type: boolean
         description: Whether registries of this type can preview a copy, see POST /registries/{id}/preview.
+        x-omitempty: true
+      proxy_only:
+        type: boolean
+        description: Whether registries of this type only back proxy cache projects and cannot be used in replication policies.
         x-omitempty: true
       endpoint_pattern:
         description: The endpoint pattern
@@ -8648,7 +8778,7 @@ definitions:
           $ref: '#/definitions/RolePermission'
       is_builtin:
         type: boolean
-        description: Whether this is a built-in role that cannot be modified or deleted
+        description: Whether this is a role Harbor ships. Project admin (role 1) can be neither modified nor deleted. The other built-in roles can be edited like custom roles and deleted while no project member holds them.
       description:
         type: string
         description: Human-readable description of the role
@@ -9296,6 +9426,79 @@ definitions:
       hard:
         $ref: "#/definitions/ResourceList"
         description: The new hard limits for the quota
+
+  SystemQuotaHard:
+    type: object
+    description: The hard limit of the global storage quota
+    required:
+      - storage
+    properties:
+      storage:
+        type: integer
+        format: int64
+        minimum: 1
+        description: The storage limit in bytes, at most 1024 TiB
+
+  SystemQuotaUpdateReq:
+    type: object
+    description: The request body for setting the global storage quota
+    required:
+      - hard
+      - enforce
+    properties:
+      hard:
+        $ref: "#/definitions/SystemQuotaHard"
+      enforce:
+        type: boolean
+        description: Deny registry writes once usage reaches the limit
+        x-omitempty: false
+
+  SystemQuota:
+    type: object
+    description: The global storage quota and its effective usage
+    properties:
+      hard:
+        $ref: "#/definitions/ResourceList"
+        description: The hard limit in bytes
+        x-omitempty: false
+      used:
+        $ref: "#/definitions/ResourceList"
+        description: The current usage in bytes
+        x-omitempty: false
+      free:
+        type: integer
+        format: int64
+        description: Bytes left below the hard limit, never negative
+        x-omitempty: false
+      used_source:
+        type: string
+        description: Where the usage value comes from
+        enum:
+          - accounted
+          - measured
+        x-omitempty: false
+      measured_at:
+        type: string
+        format: date-time
+        description: When the usage was measured on the storage volume, only set for the measured source
+      allocated:
+        type: integer
+        format: int64
+        description: The sum of the finite storage limits assigned to projects, advisory only
+        x-omitempty: false
+      unlimited_projects:
+        type: integer
+        format: int64
+        description: The number of projects without a storage limit
+        x-omitempty: false
+      enforce:
+        type: boolean
+        description: Whether registry writes are denied once usage reaches the limit
+        x-omitempty: false
+      update_time:
+        type: string
+        format: date-time
+        description: The last time the quota was set
 
   QuotaRefObject:
     type: object

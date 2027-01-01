@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/config"
@@ -40,6 +41,7 @@ type Credential modifier.Modifier
 
 // Implements interface Credential
 type awsAuthCredential struct {
+	mu        sync.Mutex // guards the cached credential, not held during the API call
 	accessKey string
 	awssvc    *awsecrapi.Client
 
@@ -62,7 +64,11 @@ func (a *awsAuthCredential) Modify(req *http.Request) error {
 	if !strings.Contains(strings.ToLower(req.URL.Host), ".ecr.") {
 		return nil
 	}
-	if !a.isTokenValid() {
+	a.mu.Lock()
+	valid := a.isTokenValid()
+	token := a.cacheToken
+	a.mu.Unlock()
+	if !valid {
 		endpoint, user, pass, expiresAt, err := a.getAuthorization(req.URL.String())
 
 		if err != nil {
@@ -72,21 +78,17 @@ func (a *awsAuthCredential) Modify(req *http.Request) error {
 		if err != nil {
 			return err
 		}
-		a.cacheToken = &cacheToken{}
-		a.cacheToken.host = u.Host
-		a.cacheToken.user = user
-		a.cacheToken.password = pass
-		a.cacheToken.endpoint = endpoint
-		t := time.Now().Add(DefaultCacheExpiredTime)
-		if t.Before(*expiresAt) {
-			a.cacheExpired = &t
-		} else {
-			a.cacheExpired = expiresAt
+		token = &cacheToken{endpoint: endpoint, user: user, password: pass, host: u.Host}
+		if t := time.Now().Add(DefaultCacheExpiredTime); t.Before(*expiresAt) {
+			expiresAt = &t
 		}
+		a.mu.Lock()
+		a.cacheToken, a.cacheExpired = token, expiresAt
+		a.mu.Unlock()
 	}
-	req.Host = a.cacheToken.host
-	req.URL.Host = a.cacheToken.host
-	req.SetBasicAuth(a.cacheToken.user, a.cacheToken.password)
+	req.Host = token.host
+	req.URL.Host = token.host
+	req.SetBasicAuth(token.user, token.password)
 	return nil
 }
 
