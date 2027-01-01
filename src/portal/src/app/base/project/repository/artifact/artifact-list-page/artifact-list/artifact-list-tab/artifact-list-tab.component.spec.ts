@@ -26,7 +26,11 @@ import {
     ScanningResultDefaultService,
     ScanningResultService,
 } from '../../../../../../../shared/services';
-import { ArtifactFront as Artifact, ArtifactFront, AccessoryType } from '../../../artifact';
+import {
+    ArtifactFront as Artifact,
+    ArtifactFront,
+    AccessoryType,
+} from '../../../artifact';
 import { ErrorHandler } from '../../../../../../../shared/units/error-handler';
 import { OperationService } from '../../../../../../../shared/components/operation/operation.service';
 import { ArtifactService as NewArtifactService } from '../../../../../../../../../ng-swagger-gen/services/artifact.service';
