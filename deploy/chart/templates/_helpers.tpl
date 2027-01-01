@@ -482,7 +482,7 @@ Usage: include "harbor.image.goharbor" (dict "root" $ "imageRoot" .Values.core.i
 */}}
 {{- define "harbor.image.goharbor" -}}
 {{- $repo := toString (.imageRoot | default dict).repository -}}
-{{- if or (eq (.root.Values.image.source | default "8gcr") "upstream") (regexMatch "(^|/)goharbor/" $repo) (regexMatch "(^|/)registry-photon$" $repo) -}}true{{- end -}}
+{{- if or (regexMatch "(^|/)goharbor/" $repo) (regexMatch "(^|/)registry-photon$" $repo) (and (not $repo) (eq (.root.Values.image.source | default "8gcr") "upstream")) -}}true{{- end -}}
 {{- end }}
 
 {{/*

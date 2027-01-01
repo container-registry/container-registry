@@ -221,3 +221,30 @@ tests:
       - notMatchRegex:
           path: data["config.yml"]
           pattern: "(?m)^redis:\\n  addr:"
+
+  - it: an explicit 8gcr core repository skips the goharbor CA init container under upstream
+    template: templates/core.deployment.yaml
+    set:
+      image.source: upstream
+      core.image.repository: 8gcr/harbor-core
+    asserts:
+      - notExists:
+          path: spec.template.spec.initContainers
+      - notContains:
+          path: spec.template.spec.volumes
+          content:
+            name: goharbor-ca
+          any: true
+
+  - it: an explicit 8gcr registry repository keeps the distribution v3 redis.addrs under upstream
+    template: templates/registry.configmap.yaml
+    set:
+      image.source: upstream
+      registry.image.repository: 8gcr/harbor-registry
+    asserts:
+      - matchRegex:
+          path: data["config.yml"]
+          pattern: "(?m)^redis:\n  addrs:\n  - valkey:6379$"
+      - notMatchRegex:
+          path: data["config.yml"]
+          pattern: "(?m)^redis:\n  addr:"
