@@ -28,4 +28,6 @@ const (
 	EmailTopic = "email"
 	// TeamsTopic is topic for sending teams payload
 	TeamsTopic = "teams"
+	// TelegramTopic is topic for sending telegram payload
+	TelegramTopic = "telegram"
 )
