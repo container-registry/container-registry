@@ -47,6 +47,8 @@ func (n *WebhookJob) ToSwagger() *models.WebhookJob {
 		notifyType = "matrix"
 	} else if n.VendorType == job.TeamsJobVendorType {
 		notifyType = "teams"
+	} else if n.VendorType == job.DiscordJobVendorType {
+		notifyType = "discord"
 	}
 	webhookJob.NotifyType = notifyType
 

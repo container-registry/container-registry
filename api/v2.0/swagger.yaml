@@ -9955,6 +9955,7 @@ definitions:
       - slack
       - matrix
       - teams
+      - discord
     example: 'http'
   PayloadFormatType:
     type: string

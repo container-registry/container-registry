@@ -56,6 +56,8 @@ func (hm *DefaultManager) StartHook(ctx context.Context, event *model.HookEvent,
 		vendorType = job.MatrixJobVendorType
 	case model.NotifyTypeTeams:
 		vendorType = job.TeamsJobVendorType
+	case model.NotifyTypeDiscord:
+		vendorType = job.DiscordJobVendorType
 	}
 
 	if len(vendorType) == 0 {

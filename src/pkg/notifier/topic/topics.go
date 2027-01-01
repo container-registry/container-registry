@@ -28,6 +28,7 @@ func init() {
 		model.SlackTopic:   {&notification.SlackHandler{}},
 		model.MatrixTopic:  {&notification.MatrixHandler{}},
 		model.TeamsTopic:   {&notification.TeamsHandler{}},
+		model.DiscordTopic: {&notification.DiscordHandler{}},
 	}
 
 	for t, handlers := range handlersMap {

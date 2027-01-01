@@ -40,6 +40,8 @@ const (
 	MatrixJobVendorType = "MATRIX"
 	// TeamsJobVendorType : the name of the teams job in job service
 	TeamsJobVendorType = "TEAMS"
+	// DiscordJobVendorType : the name of the discord job in job service
+	DiscordJobVendorType = "DISCORD"
 	// RetentionVendorType : the name of the retention job
 	RetentionVendorType = "RETENTION"
 	// P2PPreheatVendorType : the name of the P2P preheat job
@@ -72,6 +74,7 @@ var (
 		SlackJobVendorType:                   lib.GetEnvInt64("SLACK_EXECUTION_RETENTION_COUNT", 50),
 		MatrixJobVendorType:                  lib.GetEnvInt64("MATRIX_EXECUTION_RETENTION_COUNT", 50),
 		TeamsJobVendorType:                   lib.GetEnvInt64("TEAMS_EXECUTION_RETENTION_COUNT", 50),
+		DiscordJobVendorType:                 lib.GetEnvInt64("DISCORD_EXECUTION_RETENTION_COUNT", 50),
 		WebhookJobVendorType:                 lib.GetEnvInt64("WEBHOOK_EXECUTION_RETENTION_COUNT", 50),
 		ReplicationVendorType:                lib.GetEnvInt64("REPLICATION_EXECUTION_RETENTION_COUNT", 50),
 		ScanDataExportVendorType:             lib.GetEnvInt64("SCAN_DATA_EXPORT_EXECUTION_RETENTION_COUNT", 50),
