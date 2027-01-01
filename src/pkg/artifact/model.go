@@ -17,6 +17,7 @@ package artifact
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/docker/distribution/manifest/manifestlist"
@@ -112,6 +113,17 @@ func (a *Artifact) From(art *dao.Artifact) {
 	}
 }
 
+// columnJSON encodes v for a database column: json.Marshal without the escaping of <, > and &.
+func columnJSON(v any) (string, error) {
+	var b strings.Builder
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return "", err
+	}
+	return strings.TrimSuffix(b.String(), "\n"), nil
+}
+
 // To converts the artifact to the database level object
 func (a *Artifact) To() *dao.Artifact {
 	art := &dao.Artifact{
@@ -130,18 +142,18 @@ func (a *Artifact) To() *dao.Artifact {
 		PullTime:          a.PullTime,
 	}
 	if len(a.ExtraAttrs) > 0 {
-		attrs, err := json.Marshal(a.ExtraAttrs)
+		attrs, err := columnJSON(a.ExtraAttrs)
 		if err != nil {
 			log.Errorf("failed to marshal the extra attrs of artifact %d: %v", a.ID, err)
 		}
-		art.ExtraAttrs = string(attrs)
+		art.ExtraAttrs = attrs
 	}
 	if len(a.Annotations) > 0 {
-		annotations, err := json.Marshal(a.Annotations)
+		annotations, err := columnJSON(a.Annotations)
 		if err != nil {
 			log.Errorf("failed to marshal the annotations of artifact %d: %v", a.ID, err)
 		}
-		art.Annotations = string(annotations)
+		art.Annotations = annotations
 	}
 	return art
 }
@@ -192,25 +204,25 @@ func (r *Reference) To() *dao.ArtifactReference {
 		ChildDigest: r.ChildDigest,
 	}
 	if r.Platform != nil {
-		platform, err := json.Marshal(r.Platform)
+		platform, err := columnJSON(r.Platform)
 		if err != nil {
 			log.Errorf("failed to marshal the platform of reference: %v", err)
 		}
-		ref.Platform = string(platform)
+		ref.Platform = platform
 	}
 	if len(r.URLs) > 0 {
-		urls, err := json.Marshal(r.URLs)
+		urls, err := columnJSON(r.URLs)
 		if err != nil {
 			log.Errorf("failed to marshal the URLs of reference: %v", err)
 		}
-		ref.URLs = string(urls)
+		ref.URLs = urls
 	}
 	if len(r.Annotations) > 0 {
-		annotations, err := json.Marshal(r.Annotations)
+		annotations, err := columnJSON(r.Annotations)
 		if err != nil {
 			log.Errorf("failed to marshal the annotations of reference: %v", err)
 		}
-		ref.Annotations = string(annotations)
+		ref.Annotations = annotations
 	}
 	return ref
 }

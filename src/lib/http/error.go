@@ -38,6 +38,7 @@ var (
 		errors.DENIED:                          http.StatusForbidden,
 		errors.NotFoundCode:                    http.StatusNotFound,
 		errors.RateLimitCode:                   http.StatusTooManyRequests,
+		errors.RangeNotSatisfiableCode:         http.StatusRequestedRangeNotSatisfiable,
 		errors.ConflictCode:                    http.StatusConflict,
 		errors.PreconditionCode:                http.StatusPreconditionFailed,
 		errors.ViolateForeignKeyConstraintCode: http.StatusPreconditionFailed,
@@ -45,6 +46,7 @@ var (
 		errors.GeneralCode:                     http.StatusInternalServerError,
 		errors.RequestEntityTooLargeCode:       http.StatusRequestEntityTooLarge,
 		errors.ServiceUnavailableCode:          http.StatusServiceUnavailable,
+		errors.PasswordChangeRequiredCode:      http.StatusForbidden,
 	}
 )
 
@@ -66,6 +68,9 @@ func SendError(w http.ResponseWriter, err error) {
 	} else {
 		// only log the error whose status code < 500 when debugging to avoid log flooding
 		log.Debug(errPayload)
+	}
+	if v := errors.RetryAfter(err); v != "" && statusCode == http.StatusTooManyRequests {
+		w.Header().Set("Retry-After", v)
 	}
 	w.WriteHeader(statusCode)
 	fmt.Fprintln(w, errPayload)

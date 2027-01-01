@@ -62,11 +62,6 @@ func CopyArtifactMiddleware() func(http.Handler) http.Handler {
 			return err
 		}
 
-		if art.ProjectID == project.ProjectID {
-			// copy artifact in same project
-			return nil
-		}
-
 		var artifactDigests []string
 		err = artifactController.Walk(ctx, art, func(a *artifact.Artifact) error {
 			artifactDigests = append(artifactDigests, a.Digest)
@@ -83,19 +78,11 @@ func CopyArtifactMiddleware() func(http.Handler) http.Handler {
 			return err
 		}
 
-		blobs, err := blobController.FindMissingAssociationsForProject(ctx, project.ProjectID, allBlobs)
-		if err != nil {
-			logger.Errorf("find missing blobs for project %d failed, error: %v", project.ProjectID, err)
-			return err
+		// link the ones the project already has too: the delete of another artifact may be removing that link
+		var blobIDs []int64
+		for _, blob := range allBlobs {
+			blobIDs = append(blobIDs, blob.ID)
 		}
-
-		for _, blob := range blobs {
-			if err := blobController.AssociateWithProjectByID(ctx, blob.ID, project.ProjectID); err != nil {
-				logger.Errorf("associate blob %s with project %d failed, error: %v", blob.Digest, project.ProjectID, err)
-				return err
-			}
-		}
-
-		return nil
+		return linkBlobs(ctx, project.ProjectID, blobIDs)
 	})
 }

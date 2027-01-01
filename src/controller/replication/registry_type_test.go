@@ -42,3 +42,15 @@ func (r *replicationTestSuite) TestStartRejectsDisabledRegistryType() {
 	r.True(errors.IsErr(err, errors.ForbiddenCode))
 	r.execMgr.AssertNotCalled(r.T(), "Create")
 }
+
+func (r *replicationTestSuite) TestStartRejectsProxyOnlyRegistry() {
+	for name, p := range map[string]*repctlmodel.Policy{
+		"pull": {Enabled: true, SrcRegistry: &model.Registry{ID: 3, Type: typeProxyOnly}, DestRegistry: &model.Registry{ID: 0, Type: model.RegistryTypeHarbor}},
+		"push": {Enabled: true, SrcRegistry: &model.Registry{ID: 0, Type: model.RegistryTypeHarbor}, DestRegistry: &model.Registry{ID: 3, Type: typeProxyOnly}},
+	} {
+		_, err := r.ctl.Start(context.Background(), p, nil, task.ExecutionTriggerManual)
+		r.Require().Error(err, name)
+		r.True(errors.IsErr(err, errors.BadRequestCode), name)
+	}
+	r.execMgr.AssertNotCalled(r.T(), "Create")
+}

@@ -28,6 +28,9 @@ func init() {
 
 // AuditLogExt is the model for audit log ext
 type AuditLogExt struct {
+	// OperationFacts holds the values OperationDescription shows, as typed fields.
+	OperationFacts Facts `orm:"-" json:"-"`
+
 	ID                   int64     `orm:"pk;auto;column(id)" json:"id"`
 	ProjectID            int64     `orm:"column(project_id)" json:"project_id"`
 	Operation            string    `orm:"column(operation)" json:"operation"`

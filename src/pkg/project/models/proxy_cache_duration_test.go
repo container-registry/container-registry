@@ -15,11 +15,34 @@
 package models
 
 import (
+	"strconv"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 )
+
+func FuzzProxyCacheDuration(f *testing.F) {
+	for _, value := range []string{"", "-1", "0", "1", "04", "5", "30", "31", "525600", "525601", "1.5", "2147483648"} {
+		f.Add(value)
+	}
+	f.Fuzz(func(t *testing.T, value string) {
+		minutes, parseErr := strconv.ParseInt(value, 10, 64)
+		for _, limit := range []struct {
+			key      string
+			min, max int64
+		}{
+			{ProMetaProxyCacheRefreshDuration, 1, MaxProxyCacheRefreshMinutes},
+			{ProMetaProxyCacheMissDuration, MinProxyCacheMissMinutes, MaxProxyCacheMissMinutes},
+		} {
+			valid := parseErr == nil && (minutes == ProxyCacheNeverRecheck || (minutes >= limit.min && minutes <= limit.max))
+			got, err := ParseProxyCacheDuration(limit.key, value)
+			if (err == nil) != valid || (valid && got != minutes) {
+				t.Errorf("%s=%q: got (%d, %v), want valid=%t, minutes=%d", limit.key, value, got, err, valid, minutes)
+			}
+		}
+	})
+}
 
 func TestParseProxyCacheDuration(t *testing.T) {
 	cases := []struct {

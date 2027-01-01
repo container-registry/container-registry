@@ -294,12 +294,17 @@ func (oc *OIDCController) RedirectLogout() {
 		oc.Controller.Redirect("/account/sign-in", http.StatusFound)
 		return
 	}
-	if oidc.EndpointsClaims.EndSessionURL == "" {
+	endSessionURL, err := oidc.EndSessionURL(ctx)
+	if err != nil {
+		log.Warningf("Unable to logout OIDC session, failed to get the end session endpoint: %v", err)
+		oc.Controller.Redirect("/account/sign-in", http.StatusFound)
+		return
+	}
+	if endSessionURL == "" {
 		log.Warning("Unable to logout OIDC session since the 'end_session_point' is not set.")
 		oc.Controller.Redirect("/account/sign-in", http.StatusFound)
 		return
 	}
-	endSessionURL := oidc.EndpointsClaims.EndSessionURL
 	baseURL, err := config.ExtEndpoint()
 	if err != nil {
 		log.Errorf("Failed to get external endpoint: %v", err)
@@ -313,7 +318,8 @@ func (oc *OIDCController) RedirectLogout() {
 		url.QueryEscape(token.RawIDToken),
 		url.QueryEscape(postRedirectURL),
 	)
-	log.Debugf("Redirect user to logout page of OIDC provider: %s", logoutURL)
+	// logoutURL is not logged, it contains the ID token
+	log.Debugf("Redirect user to logout page of OIDC provider: %s", endSessionURL)
 	oc.Controller.Redirect(logoutURL, http.StatusFound)
 }
 

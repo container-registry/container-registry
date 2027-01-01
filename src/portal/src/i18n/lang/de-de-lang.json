@@ -132,7 +132,9 @@
         "NEW_PWD": "Neues Password",
         "CONFIRM_PWD": "Passwort bestätigen",
         "SAVE_SUCCESS": "Nutzerpasswort erfolgreich geändert.",
-        "PASS_TIPS": "8-128 Zeichen mit einem Groß-, einem Kleinbuchstaben und einer Ziffer"
+        "PASS_TIPS": "8-128 Zeichen mit einem Groß-, einem Kleinbuchstaben und einer Ziffer",
+        "FORCED_TITLE": "Set a New Admin Password",
+        "FORCED_TIPS": "The admin account still uses the default password. Set a new password to continue."
     },
     "CHANGE_PREF": {
         "TITLE": "Preferences",
@@ -149,7 +151,8 @@
         "LOGOUT": "Ausloggen"
     },
     "GLOBAL_SEARCH": {
-        "PLACEHOLDER": "Suche {{param}}..."
+        "PLACEHOLDER": "Suche {{param}}...",
+        "SHORTCUT": "Press Ctrl+K (Cmd+K on Mac) to search from any page"
     },
     "TOP_NAV": {
         "DATETIME_RENDERING_DEFAULT": "Standard"
@@ -186,10 +189,14 @@
         "LEGACY_LOGS": "Audit Logs (Legacy)",
         "TASKS": "Aufgaben",
         "HARBOR_API_MANAGEMENT": "Harbor API V2.0",
+        "WHATS_NEW": "What's new",
+        "DOCUMENTATION": "Documentation",
+        "FEEDBACK": "Feedback",
         "DISTRIBUTIONS": {
             "NAME": "P2P-Verteilung",
             "INSTANCES": "Instanzen"
-        }
+        },
+        "DOCUMENTATION": "Documentation"
     },
     "USER": {
         "ADD_ACTION": "Neuer Nutzer",
@@ -353,7 +360,9 @@
         "GROUP_NAME_REQUIRED": "Ein Gruppenname ist erforderlich",
         "NON_EXISTENT_GROUP": "Der Gruppenname existiert nicht",
         "GROUP_ALREADY_ADDED": "Die Gruppe wurde bereits dem Projekt hinzugefügt",
-        "BUILT_IN": "Vordefiniert"
+        "BUILT_IN": "Vordefiniert",
+        "BUILT_IN_ROLES": "Vordefinierte Rollen",
+        "CUSTOM_ROLES": "Benutzerdefinierte Rollen"
     },
     "ROBOT_ACCOUNT": {
         "NAME": "Name",
@@ -395,6 +404,7 @@
         "REGISTRY": "Registry",
         "SCAN_ALL": "Scan All",
         "SYSTEM_VOLUMES": "System Volumes",
+        "SYSTEM_QUOTA": "Globales Speicherkontingent",
         "GARBAGE_COLLECTION": "Garbage Collection",
         "PURGE_AUDIT": "Purge Audit",
         "JOBSERVICE_MONITOR": "Job Service Monitor",
@@ -854,7 +864,8 @@
         "ADDITIONAL_INFO": "Zusätzliche Informationen hinzufügen",
         "REPO_NAME": "Repository",
         "MARKDOWN": "Markdown wird unterstützt",
-        "LAST_MODIFIED": "Geändert am"
+        "LAST_MODIFIED": "Geändert am",
+        "MORE_PULL_COMMANDS": "More pull commands"
     },
     "SUMMARY": {
         "QUOTAS": "Beschränkungen",
@@ -1116,6 +1127,8 @@
             "OTHER_STATUS": "Nicht gescannt",
             "QUEUED": "In Warteschlange",
             "ERROR": "Log anzeigen",
+            "SCAN_FAILED": "The scan failed. No result is available.",
+            "SCAN_STOPPED": "The scan was stopped. No result is available.",
             "SCANNING": "Scan wird ausgeführt",
             "STOPPED": "Scan angehalten"
         },
@@ -1161,7 +1174,8 @@
         "REPORTED_BY": "GEMELDET VON {{scanner}}",
         "NO_SCANNER": "KEIN SCANNER",
         "TRIGGER_STOP_SUCCESS": "Alle Scans erfolgreich zum Anhalten aufgefordert!",
-        "STOP_NOW": "Stop Scan Vulnerability"
+        "STOP_NOW": "Stop Scan Vulnerability",
+        "NOT_SCANNED_HELP": "No scan report exists for this artifact yet. Not scanned does not mean it has no vulnerabilities: scan it to find out."
     },
     "PUSH_IMAGE": {
         "TITLE": "Push Befehl",
@@ -1283,7 +1297,19 @@
         "INVALID_INPUT": "ungültige Eingabe",
         "PLACEHOLDER": "Es konnten keine Begrenzungen gefunden werden",
         "FILTER_PLACEHOLDER": "Suche nach Name (genaue Übereinstimmung)",
-        "QUOTA_USED": "Quota used"
+        "QUOTA_USED": "Quota used",
+        "SYSTEM_QUOTA": "Globales Speicherkontingent",
+        "SYSTEM_QUOTA_NOT_SET": "nicht gesetzt",
+        "EDIT_SYSTEM_QUOTA": "Globales Speicherkontingent bearbeiten",
+        "SET_SYSTEM_QUOTA": "Speicherkontingent für die gesamte Instanz festlegen. -1 eingeben, um es zu entfernen.",
+        "SYSTEM_QUOTA_LIMIT": "Globales Limit",
+        "SYSTEM_QUOTA_ENFORCE": "Bei Registry-Schreibzugriffen durchsetzen",
+        "SYSTEM_QUOTA_ENFORCE_TIP": "Wenn aktiviert, werden Pushes abgelehnt, sobald die Nutzung das Limit erreicht. Löschen und Garbage Collection bleiben erlaubt.",
+        "SYSTEM_QUOTA_ENFORCED": "durchgesetzt",
+        "SYSTEM_QUOTA_ALLOCATED": "Projekten zugewiesen",
+        "SYSTEM_QUOTA_UNLIMITED_PROJECTS": "{{count}} Projekte ohne Limit",
+        "SYSTEM_QUOTA_MEASURED": "auf dem Speichervolume gemessen",
+        "SYSTEM_QUOTA_ACCOUNTED": "aus Harbors Blob-Tabelle berechnet"
     },
     "WEEKLY": {
         "MONDAY": "Montag",
@@ -1369,7 +1395,6 @@
         "MSG_SCHEDULE_RESET": "Speicherbereinigungs-Intervall wurde zurückgesetzt",
         "PARAMETERS": "Parameter",
         "DELETE_UNTAGGED": "Erlaube Speicherbereinigung auf Artefakte ohne Tag",
-        "DELETE_TAG": "Allow garbage collection to remove tag files from backend storage",
         "EXPLAIN": "Speicherbereinigung (Garbage Collection / GC) ist eine rechenintensive Operation, die die Registry-Leistung beeinflussen kann",
         "EXPLAIN_TIME_WINDOW": "Artifacts uploaded in the past 2 hours(the default window) are excluded from garbage collection",
         "DRY_RUN_SUCCESS": "Probelauf erfolgreich gestartet",
@@ -1448,6 +1473,11 @@
         "MATCHES_TAGS": "Entspricht Tags",
         "MATCHES_EXCEPT_TAGS": "Entspricht nicht Tags",
         "TAG_SEPARATOR": "Mehrere kommaseparierte Tags: tag*, oder **. Optional können alle ungetaggten Artefakte inkludiert werden, über den Selektor in der obigen Box.",
+        "PATTERN_ENGINE": "Muster-Engine",
+        "ENGINE_DOUBLESTAR": "Doublestar",
+        "ENGINE_REGEX": "RegEx",
+        "REGEX_REP_SEPARATOR": "Regulärer Ausdruck, der auf den vollständigen Repository-Namen passt, zum Beispiel library/.*",
+        "REGEX_TAG_SEPARATOR": "Regulärer Ausdruck, der auf den vollständigen Tag passt, zum Beispiel v\\d+\\.\\d+\\.\\d+. Optional können alle ungetaggten Artefakte über die obige Box inkludiert werden.",
         "LABELS": "Label",
         "MATCHES_LABELS": "Entspricht Label",
         "MATCHES_EXCEPT_LABELS": "Entspricht nicht Label",
@@ -1514,6 +1544,8 @@
         "REP_SEPARATOR": "Mehrere kommaseparierte Repositories: repos,repo*,oder **",
         "TAGS": "Tags",
         "TAG_SEPARATOR": "Mehrere kommaseparierte Tags: tag*, oder **.",
+        "REGEX_REP_SEPARATOR": "Regulärer Ausdruck, der auf den vollständigen Repository-Namen passt, zum Beispiel library/.*",
+        "REGEX_TAG_SEPARATOR": "Regulärer Ausdruck, der auf den vollständigen Tag passt, zum Beispiel v\\d+\\.\\d+\\.\\d+",
         "EDIT_TITLE": "Tag Immutability Regel hinzufügen",
         "EXC": " ausgeschlossen ",
         "MAT": " entspricht ",
@@ -1608,8 +1640,7 @@
         "SCANNED_BY": "Gescannt von:",
         "IMAGE_SCANNERS": "Image Scanner",
         "ALL_SCANNERS": "Alle Scanner",
-        "HELP_INFO_1": "Der Standardscanner wurde installiert. Um andere Scanner zu installieren, siehe ",
-        "HELP_INFO_2": "Dokumentation.",
+        "DEFAULT_SCANNER_INSTALLED": "Der Standardscanner wurde installiert.",
         "NO_DEFAULT_SCANNER": "Kein Standardscanner"
     },
     "DISTRIBUTION": {
@@ -2156,5 +2187,10 @@
         "PUSH_PERMISSION_TOOLTIP": "Die Push-Berechtigung setzt die Pull-Berechtigung voraus.",
         "NOT_FOUND": "Es konnten keine Rollen gefunden werden!",
         "SEARCH_BY_NAME": "Rolle mittels Namen suchen"
+    },
+    "WHATS_NEW": {
+        "TITLE": "What's new in Harbor",
+        "EMPTY": "No summary for this version yet.",
+        "FULL_NOTES": "Full release notes on GitHub"
     }
 }

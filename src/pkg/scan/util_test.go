@@ -19,8 +19,12 @@ import (
 	"net/url"
 	"testing"
 
+	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/registry"
+	"github.com/google/go-containerregistry/pkg/v1/empty"
+	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/goharbor/harbor/src/pkg/robot/model"
 	v1sq "github.com/goharbor/harbor/src/pkg/scan/rest/v1"
@@ -34,6 +38,14 @@ func TestGenAccessoryArt(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	subject, err := empty.Image.RawManifest()
+	require.NoError(t, err)
+	subjectDigest, err := empty.Image.Digest()
+	require.NoError(t, err)
+	subjectRef, err := accessoryRef(u.Host, "library/hello-world", subjectDigest.String(), true)
+	require.NoError(t, err)
+	require.NoError(t, remote.Write(subjectRef, empty.Image))
+
 	sq := v1sq.ScanRequest{
 		Registry: &v1sq.Registry{
 			URL: u.Host,
@@ -41,9 +53,9 @@ func TestGenAccessoryArt(t *testing.T) {
 		Artifact: &v1sq.Artifact{
 			Repository: "library/hello-world",
 			Tag:        "latest",
-			Size:       1234,
+			Size:       3982039, // whole image, layers included
 			MimeType:   "application/vnd.docker.distribution.manifest.v2+json",
-			Digest:     "sha256:d37ada95d47ad12224c205a938129df7a3e52345828b4fa27b03a98825d1e2e7",
+			Digest:     subjectDigest.String(),
 		},
 	}
 	r := &model.Robot{
@@ -56,8 +68,45 @@ func TestGenAccessoryArt(t *testing.T) {
 		"org.opencontainers.artifact.description": "SPDX JSON SBOM",
 	}
 	s, err := GenAccessoryArt(sq, []byte(`{"name": "harborAccTest", "version": "1.0"}`), annotations, "application/vnd.goharbor.harbor.main.v1", r)
-	assert.Nil(t, err)
-	assert.Equal(t, "sha256:a39c6456d3cd1d87b7ee5706f67133d7a6d27a2dbc9ed66d50e504ff8920efc3", s)
+	require.NoError(t, err)
+
+	ref, err := accessoryRef(u.Host, "library/hello-world", s, true)
+	require.NoError(t, err)
+	acc, err := remote.Image(ref)
+	require.NoError(t, err)
+	mf, err := acc.Manifest()
+	require.NoError(t, err)
+	require.NotNil(t, mf.Subject)
+	assert.Equal(t, subjectDigest, mf.Subject.Digest)
+	assert.Equal(t, sq.Artifact.MimeType, string(mf.Subject.MediaType))
+	assert.Equal(t, int64(len(subject)), mf.Subject.Size, "subject size must be the size of its manifest")
+}
+
+func TestGenAccessoryArtSubjectHeadFails(t *testing.T) {
+	server := httptest.NewServer(registry.New(registry.WithReferrersSupport(true)))
+	defer server.Close()
+	u, err := url.Parse(server.URL)
+	require.NoError(t, err)
+
+	// the subject is never pushed, so its HEAD request gets a 404
+	subjectDigest, err := empty.Image.Digest()
+	require.NoError(t, err)
+	sq := v1sq.ScanRequest{
+		Registry: &v1sq.Registry{URL: u.Host},
+		Artifact: &v1sq.Artifact{
+			Repository: "library/hello-world",
+			MimeType:   "application/vnd.docker.distribution.manifest.v2+json",
+			Digest:     subjectDigest.String(),
+		},
+	}
+	_, err = GenAccessoryArt(sq, []byte(`{}`), nil, "application/vnd.goharbor.harbor.main.v1", &model.Robot{Name: "admin", Secret: "Harbor12345"})
+	assert.ErrorContains(t, err, "getting the manifest size of")
+
+	reg, err := name.NewRegistry(u.Host)
+	require.NoError(t, err)
+	repos, err := remote.Catalog(t.Context(), reg)
+	require.NoError(t, err)
+	assert.Empty(t, repos, "no accessory must be written")
 }
 
 func TestAccessoryRef(t *testing.T) {
