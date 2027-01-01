@@ -458,6 +458,30 @@ describe('ArtifactListTabComponent', () => {
         comp.scanNow();
         expect(comp.onScanArtifactsLength).toBe(1);
     });
+    it('should deselect a scanned artifact that has no SBOM', () => {
+        const row: any = { digest: 'sha256:1' };
+        const scan_overview: any = { report: { scan_status: 'Success' } };
+        comp.selectedRow = [row];
+        comp.scanFinished({
+            digest: 'sha256:1',
+            scan_overview,
+            accessories: [],
+        });
+        expect(comp.selectedRow).toEqual([]);
+        expect(row.scan_overview).toBe(scan_overview);
+    });
+    it('should deselect an artifact without accessories when its SBOM failed', () => {
+        const row: any = { digest: 'sha256:1' };
+        const sbom_overview: any = { scan_status: 'Error' };
+        comp.selectedRow = [row];
+        comp.sbomFinished({
+            digest: 'sha256:1',
+            sbom_overview,
+            accessories: null,
+        });
+        expect(comp.selectedRow).toEqual([]);
+        expect(row.sbom_overview).toBe(sbom_overview);
+    });
     it('Test stopNow', async () => {
         fixture = TestBed.createComponent(ArtifactListTabComponent);
         comp = fixture.componentInstance;

@@ -12,7 +12,7 @@ includes:
 vars:
   # Packages we still exclude from CI by default because they need external
   # services or a full Harbor stack we do not provision in unit-test jobs.
-  DEFAULT_DB_EXCLUDE: '/controller/ldap$|/core/auth/ldap$|/pkg/ldap$|/core/api$|/core/controllers$|/server/middleware/security$|/controller/systeminfo$|/common/utils/email$|/jobservice/runner$|/jobservice/logger/getter$|/jobservice/logger/backend$|/jobservice/logger/sweeper$|/controller/usergroup/test$|/pkg/exporter$|/pkg/scan/dao/scan$|/pkg/scan/postprocessors$|/pkg/systemartifact$'
+  DEFAULT_DB_EXCLUDE: '/controller/ldap$|/core/auth/ldap$|/pkg/ldap$|/core/api$|/core/controllers$|/controller/systeminfo$|/common/utils/email$|/jobservice/runner$|/jobservice/logger/getter$|/jobservice/logger/backend$|/jobservice/logger/sweeper$|/controller/usergroup/test$|/pkg/exporter$|/pkg/scan/dao/scan$|/pkg/scan/postprocessors$|/pkg/systemartifact$'
   # Packages excluded from the pure lane because they require Redis/Postgres
   # setup or have db-tagged tests that should only run in the DB lane.
   DEFAULT_PURE_EXCLUDE: '/controller/ldap$|/core/auth/ldap$|/pkg/ldap$|/core/controllers$|/server/middleware/security$|/controller/systeminfo$|/common/utils/email$|/jobservice/runner$|/jobservice/logger/getter$|/jobservice/logger/backend$|/jobservice/logger/sweeper$|/controller/usergroup/test$|/pkg/exporter$|/pkg/scan/dao/scan$|/pkg/systemartifact$|/core/session$|/jobservice/job/impl/gc$|/lib/cache/redis$|/pkg/jobmonitor$|/pkg/proxy/connection$|/pkg/scan/dao/scanner$|/pkg/scan/export$|/server/middleware/blob$'
@@ -60,6 +60,23 @@ tasks:
       - _require-golangci-lint
     dir: src
     cmd: "{{.GOPATH_BIN}}/golangci-lint -v run --timeout=10m {{.LINT_ARGS}}"
+
+  lint:changes:
+    desc: "Check changed Go lines, including tests, with default Staticcheck, govet and gosec rules"
+    deps: [build:gen-apis, _require-golangci-lint]
+    dir: src
+    env:
+      LINT_BASE: '{{.LINT_BASE | default ""}}'
+    cmd: |
+      set -e
+      base="${LINT_BASE:-HEAD^1}"
+      # A push that creates a branch has no previous tip.
+      if [ "$base" = 0000000000000000000000000000000000000000 ]; then
+        base=HEAD^1
+      fi
+      base=$(git rev-parse --verify --end-of-options "$base^{commit}")
+      {{.GOPATH_BIN}}/golangci-lint run --timeout=10m --no-config --tests \
+        --enable-only=staticcheck,govet,gosec --new-from-rev="$base" ./...
 
   lint:report:
     desc: "Lint Go code and write report to golangci-lint.report"
@@ -109,6 +126,17 @@ tasks:
     cmds:
       - task: build:gen-apis
 
+  fuzz:
+    desc: "Fuzz cache durations and quota serialization (FUZZ_TIME per target)"
+    deps: [_prepare-go-tests]
+    dir: src
+    env:
+      UTTEST: "true"
+      FUZZ_TIME: '{{.FUZZ_TIME | default "10s"}}'
+    cmds:
+      - go test -run='^$' -fuzz='^FuzzProxyCacheDuration$' -fuzztime="$FUZZ_TIME" -parallel=2 ./pkg/project/models
+      - go test -run='^$' -fuzz='^FuzzResourceListRoundTrip$' -fuzztime="$FUZZ_TIME" -parallel=2 ./pkg/quota/types
+
   unit:coverage:
     desc: "Run pure unit tests and generate HTML coverage report"
     cmds:
@@ -124,8 +152,7 @@ tasks:
   #   - LDAP packages (/controller/ldap, /core/auth/ldap, /pkg/ldap): need LDAP
   #     server we don't provision
   #   - /core/api, /core/controllers: need full Harbor stack
-  #   - /server/middleware/security, /controller/systeminfo: need /etc/core/
-  #     cert files
+  #   - /controller/systeminfo: needs /etc/core/ cert files
   #   - /common/utils/email: reaches external SMTP (smtp.gmail.com) from tests
   #   - /jobservice/runner: Redis job tracker state ordering issues
   #   - /jobservice/logger/getter: DB state ordering when packages run in parallel
@@ -157,6 +184,19 @@ tasks:
           # shellcheck disable=SC2086
           UTTEST=true go test {{.RACE_FLAGS | default ""}} -timeout=15m {{.COVER_FLAGS}} {{.TEST_FLAGS}} $pkgs
 
+  distribution-patches:
+    desc: "Run the Distribution tests the patches in DISTRIBUTION_PATCHES touch"
+    # The registry build only compiles the patched tree, so patch tests run nowhere else.
+    cmd: |
+      DIST_DIR=$(mktemp -d)
+      trap 'rm -rf "$DIST_DIR"' EXIT
+      git -c advice.detachedHead=false clone --quiet --branch {{.DISTRIBUTION_VERSION}} --depth 1 {{.DISTRIBUTION_SRC}} "$DIST_DIR"
+      cd "$DIST_DIR"
+      {{- range .DISTRIBUTION_PATCHES}}
+      git apply "{{$.ROOT_DIR}}/{{.}}"
+      {{- end}}
+      go test {{.RACE_FLAGS | default ""}} -count=1 {{.TEST_FLAGS}} ./registry/handlers/ ./registry/storage/
+
   unit:db:
     desc: "Run DB-dependent unit tests serially (needs PostgreSQL + Redis)"
     cmds:
@@ -178,7 +218,7 @@ tasks:
             exit 1
           fi
           # shellcheck disable=SC2086
-          UTTEST=true go test {{.RACE_FLAGS | default ""}} -timeout=15m -tags db -p 1 -parallel 1 {{.COVER_FLAGS}} {{.TEST_FLAGS}} $pkgs
+          TOKEN_PRIVATE_KEY_PATH="{{.ROOT_DIR}}/tests/private_key.pem" UTTEST=true go test {{.RACE_FLAGS | default ""}} -timeout=15m -tags db -p 1 -parallel 1 {{.COVER_FLAGS}} {{.TEST_FLAGS}} $pkgs
 
   unit:
     desc: "Alias for pure unit tests"

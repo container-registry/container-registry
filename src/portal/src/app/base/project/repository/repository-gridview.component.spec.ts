@@ -323,6 +323,38 @@ describe('RepositoryComponentGridview (inline template)', () => {
             expect(compRepo.pushButton.activeId).toEqual('helm');
         });
 
+        [8, 50].forEach(count =>
+            it(`keeps ${count} formats inside the page`, async () => {
+                const many = (): PushSection[] =>
+                    Array.from({ length: count }, (_, i) => ({
+                        id: `format-${i}`,
+                        titleKey: `Format ${i}`,
+                        group: { id: 'many', titleKey: 'MANY' },
+                        steps: [],
+                    }));
+                PUSH_SECTION_SOURCES.unshift(many);
+                try {
+                    await createEmpty();
+                    const page: HTMLElement = fixtureRepo.nativeElement;
+                    page.style.display = 'block';
+                    page.style.width = '1000px';
+                    const { left, right } = page.getBoundingClientRect();
+                    const buttons = Array.from(
+                        guide().querySelectorAll(
+                            '.btn'
+                        ) as NodeListOf<HTMLElement>
+                    ).map(button => button.getBoundingClientRect());
+                    expect(buttons.length).toEqual(count + 4);
+                    expect(
+                        buttons.filter(b => b.left < left || b.right > right)
+                            .length
+                    ).toEqual(0);
+                } finally {
+                    PUSH_SECTION_SOURCES.shift();
+                }
+            })
+        );
+
         it('shows the guide in card view', async () => {
             await createEmpty(true);
             expect(guide().closest('hbr-gridview')).toBeTruthy();

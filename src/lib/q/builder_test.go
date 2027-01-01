@@ -324,3 +324,10 @@ func TestParseSorting(t *testing.T) {
 		})
 	}
 }
+
+func TestParseKeywordsKeepsADecodedPlus(t *testing.T) {
+	keywords, err := parseKeywords("resource=~1.0.0+build,tags%3Dnil")
+	require.Nil(t, err)
+	assert.Equal(t, &FuzzyMatchValue{Value: "1.0.0+build"}, keywords["resource"])
+	assert.Equal(t, "nil", keywords["tags"])
+}

@@ -1,9 +1,9 @@
-# container-registry/8gcr: Go services (core, jobservice, registryctl, exporter, db migrator) and the Angular portal.
-FROM oven/bun:1.4.4 AS bun
+# container-registry/container-registry: Go services (core, jobservice, exporter, db migrator) and the Angular portal.
+FROM oven/bun:1.4.5 AS bun
 # dockerfile/portal.dockerfile builds the portal with Alpine's Node 22, not NODE_VERSION from versions.env.
 FROM node:26.13.1-bookworm AS node
 
-FROM golang:1.27.4-bookworm
+FROM golang:1.27.5-bookworm
 COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
@@ -75,7 +75,6 @@ WORKDIR /src/src
 RUN go mod download
 RUN go build -o /usr/local/bin/harbor-core ./core \
     && go build -o /usr/local/bin/harbor-jobservice ./jobservice \
-    && go build -o /usr/local/bin/harbor-registryctl ./registryctl \
     && go build -o /usr/local/bin/harbor-exporter ./cmd/exporter \
     && go build -o /usr/local/bin/harbor-db-migrator ./cmd/standalone-db-migrator
 

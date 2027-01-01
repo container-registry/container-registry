@@ -145,8 +145,20 @@ func applyPoolConfig(poolCfg *pgxpool.Config, cfg *models.PostGreSQL) error {
 	// Beego ORM uses string interpolation, not prepared statements.
 	// Simple protocol avoids statement cache issues.
 	poolCfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
+	poolCfg.ConnConfig.OnNotice = logServerWarning
 
 	return nil
+}
+
+// logServerWarning surfaces RAISE WARNING from schema scripts; plain notices stay quiet.
+func logServerWarning(_ *pgconn.PgConn, n *pgconn.Notice) {
+	severity := n.SeverityUnlocalized // empty before PostgreSQL 9.6
+	if severity == "" {
+		severity = n.Severity
+	}
+	if severity == "WARNING" {
+		log.Warningf("postgres: %s", n.Message)
+	}
 }
 
 // RegisterWithOrm registers the bridged *sql.DB with Beego ORM.

@@ -184,6 +184,35 @@ func (d *daoTestSuite) TestUpdateUsernameMasksTheSummary() {
 	d.Len(audit.OperationDescription, 1024, "the masked summary still fits the column")
 }
 
+func (d *daoTestSuite) TestUpdateUsernameForUserResourceMasksTheTarget() {
+	create := func(resourceType, desc string) int64 {
+		id, err := d.dao.Create(d.ctx, &model.AuditLogExt{
+			Operation: "create", ResourceType: resourceType, Resource: "carol",
+			Username: "admin", OperationDescription: desc, IsSuccessful: true, OpTime: time.Now(),
+		})
+		d.Require().Nil(err)
+		return id
+	}
+	user := create("user", "admin created user carol")
+	member := create("member", "admin created member carol (user in project carol)")
+	group := create("member", "admin created member carol (group in project carol)")
+	d.Require().Nil(d.dao.UpdateUsernameForUserResource(d.ctx, "carol", "5ac0176b"))
+
+	for _, c := range []struct {
+		id             int64
+		resource, desc string
+	}{
+		{user, "5ac0176b", "admin created user 5ac0176b"},
+		{member, "5ac0176b", "admin created member 5ac0176b (user in project carol)"},
+		{group, "carol", "admin created member carol (group in project carol)"},
+	} {
+		audit, err := d.dao.Get(d.ctx, c.id)
+		d.Require().Nil(err)
+		d.Equal(c.resource, audit.Resource)
+		d.Equal(c.desc, audit.OperationDescription)
+	}
+}
+
 func (d *daoTestSuite) TestPurge() {
 	// try to purge the audit log ext with the time range of 30 days, false
 	result, err := d.dao.Purge(d.ctx, 24*30, []string{"create_user"}, true)

@@ -138,7 +138,9 @@
         "NEW_PWD": "Nova senha",
         "CONFIRM_PWD": "Confirmar senha",
         "SAVE_SUCCESS": "Senha do usuário alterada com sucesso.",
-        "PASS_TIPS": "Senhas devem ter entre 8 e 128 caracteres. Pecisam de pelo menos 1 letra maiuscula, 1 letra minuscula e 1 número"
+        "PASS_TIPS": "Senhas devem ter entre 8 e 128 caracteres. Pecisam de pelo menos 1 letra maiuscula, 1 letra minuscula e 1 número",
+        "FORCED_TITLE": "Set a New Admin Password",
+        "FORCED_TIPS": "The admin account still uses the default password. Set a new password to continue."
     },
     "ACCOUNT_SETTINGS": {
         "PROFILE": "Perfil do usuário",
@@ -186,6 +188,9 @@
         "LEGACY_LOGS": "Audit Logs (Legacy)",
         "TASKS": "Tarefas",
         "HARBOR_API_MANAGEMENT": "Harbor API V2.0",
+        "WHATS_NEW": "What's new",
+        "DOCUMENTATION": "Documentation",
+        "FEEDBACK": "Feedback",
         "DISTRIBUTIONS": {
             "NAME": "Distribuições",
             "INSTANCES": "Repositórios remotos para distribuição"
@@ -263,6 +268,12 @@
         "CONNECTION_LIMIT": "Conexão máxima ao repositório remoto",
         "PROXY_CACHE_MAX_UPSTREAM_CONN_TIP": "A conexão máxima ao repositório remoto para este projeto de cache proxy, se -1, então não há limite",
         "PROXY_CACHE_MAX_UPSTREAM_CONN_INPUT_TIP": "Por favor, insira -1 ou um número inteiro maior que 0.",
+        "PROXY_CACHE_REFRESH_DURATION": "Cache refresh duration (minutes)",
+        "PROXY_CACHE_REFRESH_DURATION_TOOLTIP": "A cached tag is served without asking the upstream registry for this many minutes (at most 525600, one year). After that Harbor checks the tag upstream and pulls it again only if its digest changed. If the upstream registry is unreachable, the cached copy is served. -1 never re-checks.",
+        "PROXY_CACHE_REFRESH_DURATION_TIP": "Please enter -1 or an integer from 1 to 525600 (one year).",
+        "PROXY_CACHE_MISS_DURATION": "Cache miss duration (minutes)",
+        "PROXY_CACHE_MISS_DURATION_TOOLTIP": "When the upstream registry answers that an image does not exist, Harbor remembers it for this many minutes and does not ask again. During that time the pull gets a 404, or the cached copy when \"Serve stale content locally\" is enabled. -1 keeps the answer for 7 days.",
+        "PROXY_CACHE_MISS_DURATION_TIP": "Please enter -1 or an integer from 5 to 30.",
         "PROXY_CACHE_MAX_UPSTREAM_CONN_PLACEHOLDER": "Por favor, insira -1 ou um número inteiro maior que 0.",
         "PROXY_CACHE_LOCAL_ON_NOT_FOUND": "Servir conteúdo desatualizado localmente",
         "PROXY_CACHE_LOCAL_ON_NOT_FOUND_TOOLTIP": "Habilite esta opção para permitir que este projeto continue servindo conteúdo em cache mesmo se o artefato não for encontrado no registro upstream. Isso pode resultar em conteúdo desatualizado sendo servido.",
@@ -1113,6 +1124,8 @@
             "OTHER_STATUS": "Não analisado",
             "QUEUED": "Solicitado",
             "ERROR": "Ver erros...",
+            "SCAN_FAILED": "The scan failed. No result is available.",
+            "SCAN_STOPPED": "The scan was stopped. No result is available.",
             "SCANNING": "Analisando",
             "STOPPED": "Scan stopped"
         },
@@ -2159,5 +2172,10 @@
         "PUSH_PERMISSION_TOOLTIP": "A permissão de push também exige a permissão de pull.",
         "NOT_FOUND": "Nenhuma função encontrada!",
         "SEARCH_BY_NAME": "Procurar por nome"
+    },
+    "WHATS_NEW": {
+        "TITLE": "What's new in Harbor",
+        "EMPTY": "No summary for this version yet.",
+        "FULL_NOTES": "Full release notes on GitHub"
     }
 }

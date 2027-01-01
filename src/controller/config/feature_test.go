@@ -17,6 +17,7 @@ package config
 import (
 	"context"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -59,6 +60,43 @@ func TestConvertForGetReportsEnvironmentControlledFeature(t *testing.T) {
 		if got.Val != envValue || got.Editable {
 			t.Errorf("env=%v: {value: %v, editable: %v}, want {%v, false}", envValue, got.Val, got.Editable, envValue)
 		}
+	}
+}
+
+func TestConvertForGetReportsEnvironmentControlledFeatureNeverSaved(t *testing.T) {
+	for _, envValue := range []bool{true, false} {
+		t.Setenv(featureTestEnvKey, strconv.FormatBool(envValue))
+
+		result, err := newFeatureTestController().ConvertForGet(t.Context(), map[string]any{
+			common.AUTHMode: common.DBAuth,
+		}, true)
+		if err != nil {
+			t.Fatalf("ConvertForGet: %v", err)
+		}
+		got, ok := result[featureTestKey]
+		if !ok {
+			t.Fatalf("env=%v: %s is missing, jobservice would use the default", envValue, featureTestKey)
+		}
+		if got.Val != envValue || got.Editable {
+			t.Errorf("env=%v: {value: %v, editable: %v}, want {%v, false}", envValue, got.Val, got.Editable, envValue)
+		}
+	}
+}
+
+func TestConvertForGetSkipsAFeatureNeverSavedWithoutVariable(t *testing.T) {
+	t.Setenv(featureTestEnvKey, "")
+	if err := os.Unsetenv(featureTestEnvKey); err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := newFeatureTestController().ConvertForGet(t.Context(), map[string]any{
+		common.AUTHMode: common.DBAuth,
+	}, true)
+	if err != nil {
+		t.Fatalf("ConvertForGet: %v", err)
+	}
+	if got, ok := result[featureTestKey]; ok {
+		t.Errorf("%s = %v, want it left out", featureTestKey, got.Val)
 	}
 }
 
