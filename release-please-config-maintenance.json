@@ -1,5 +1,6 @@
 {
   "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "last-release-sha": "7ad01f12c0132c6d30b23eb7f891c3bbe11ab3b1",
   "pull-request-header": "This PR prepares the next patch release for this maintenance branch based on conventional commits.",
   "pull-request-title-pattern": "chore: release ${version}",
   "release-type": "simple",

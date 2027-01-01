@@ -4,13 +4,13 @@ description: A modern, production-ready Helm chart for [Harbor distribution
   8gcr](https://github.com/container-registry/container-registry) - the
   cloud-native container registry for Kubernetes.
 type: application
-version: 2.2.4
+version: 2.2.3
 # appVersion is stamped by the app release commit through the markers below;
 # version is stamped by the chart release PR on the same release branch.
 # Keep the markers on their own lines: the chart release PR rewrites this file
 # with one space before inline comments, which fails yamllint.
 # x-release-please-start-version
-appVersion: "v2.16.3"
+appVersion: "v2.16.2"
 # x-release-please-end
 kubeVersion: ">=1.28.0-0"
 
