@@ -45,8 +45,9 @@ anything. Set up `.env` and the two key files as in the [Quick Start](../README.
 
 Use both `-f` options for every later command too, or set
 `COMPOSE_FILE=docker-compose.yaml:docker-compose.swag.yaml` in `.env`.
-When you have a `docker-compose.override.yaml`, add `-f docker-compose.override.yaml` at the end:
-with `-f`, Compose no longer loads it by itself.
+With `-f`, Compose no longer loads a `docker-compose.override.yaml` by itself. When you have one, add
+`-f docker-compose.override.yaml` before `-f docker-compose.swag.yaml`, not after it: the last file
+wins, and ports for the portal in your override would open a way around the proxy.
 
 The log says that permissions of three files could not be set. That is expected: they are mounted
 read-only from this folder.

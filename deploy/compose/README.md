@@ -272,8 +272,9 @@ the OWASP rules, automatic HTTPS and login rate limits. It is opt-in:
 docker compose -f docker-compose.yaml -f docker-compose.waf.yaml up -d --build --remove-orphans
 ```
 
-When you have a `docker-compose.override.yaml`, add `-f docker-compose.override.yaml` at the end:
-with `-f`, Compose no longer loads it by itself.
+With `-f`, Compose no longer loads a `docker-compose.override.yaml` by itself. When you have one, add
+`-f docker-compose.override.yaml` before `-f docker-compose.waf.yaml`, not after it: the last file
+wins, and ports for the portal in your override would open a way around the firewall.
 
 See [`waf/README.md`](waf/README.md) for the settings and for a variant with BunkerWeb.
 For only automatic HTTPS and bans for password guessing, without a firewall, see

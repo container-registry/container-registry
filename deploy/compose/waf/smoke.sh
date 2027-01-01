@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 image=${1:-harbor-waf:local}
 name=waf-smoke-$$
 url=https://localhost:18444
-trap 'docker rm -f "$name" "$name-stub" >/dev/null 2>&1; docker network rm "$name" >/dev/null 2>&1' EXIT
+trap 'docker rm -f "$name" "$name-stub" >/dev/null 2>&1 || true; docker network rm "$name" >/dev/null 2>&1 || true' EXIT
 
 waf() { # extra docker options, such as -e WAF_LOGIN_RATE=3
   docker rm -f "$name" >/dev/null 2>&1 || true

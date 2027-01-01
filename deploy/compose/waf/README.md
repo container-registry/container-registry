@@ -30,8 +30,9 @@ docker compose -f docker-compose.yaml -f docker-compose.waf.yaml up -d --build -
 
 The first start builds the image, which takes a few minutes. Use both `-f` options for every
 later command too, or set `COMPOSE_FILE=docker-compose.yaml:docker-compose.waf.yaml` in `.env`.
-When you have a `docker-compose.override.yaml`, add `-f docker-compose.override.yaml` at the end:
-with `-f`, Compose no longer loads it by itself.
+With `-f`, Compose no longer loads a `docker-compose.override.yaml` by itself. When you have one, add
+`-f docker-compose.override.yaml` before `-f docker-compose.waf.yaml`, not after it: the last file
+wins, and ports for the portal in your override would open a way around the firewall.
 
 Check that Harbor works and attacks are blocked:
 
