@@ -24,4 +24,6 @@ const (
 	MatrixTopic = "matrix"
 	// EmailTopic is topic for sending email payload
 	EmailTopic = "email"
+	// TeamsTopic is topic for sending teams payload
+	TeamsTopic = "teams"
 )

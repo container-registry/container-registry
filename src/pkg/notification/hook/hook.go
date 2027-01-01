@@ -54,6 +54,8 @@ func (hm *DefaultManager) StartHook(ctx context.Context, event *model.HookEvent,
 		vendorType = job.SlackJobVendorType
 	case model.NotifyTypeMatrix:
 		vendorType = job.MatrixJobVendorType
+	case model.NotifyTypeTeams:
+		vendorType = job.TeamsJobVendorType
 	}
 
 	if len(vendorType) == 0 {

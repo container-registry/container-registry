@@ -610,6 +610,21 @@
         },
         "persistence": {
           "$ref": "#/$defs/persistence"
+        },
+        "tmpVolume": {
+          "type": "object",
+          "description": "emptyDir spec of the registry pod's /tmp volume, which holds the S3 spooldir when one is set.",
+          "additionalProperties": false,
+          "properties": {
+            "sizeLimit": {
+              "type": ["string", "integer"],
+              "description": "Kubernetes quantity, e.g. 2Gi."
+            },
+            "medium": {
+              "type": "string",
+              "enum": ["", "Memory"]
+            }
+          }
         }
       }
     },

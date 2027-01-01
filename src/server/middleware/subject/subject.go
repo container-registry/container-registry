@@ -27,6 +27,7 @@ import (
 	"github.com/goharbor/harbor/src/common/security"
 	"github.com/goharbor/harbor/src/common/security/proxycachesecret"
 	"github.com/goharbor/harbor/src/controller/artifact"
+	"github.com/goharbor/harbor/src/controller/artifact/processor/sbom"
 	"github.com/goharbor/harbor/src/lib"
 	"github.com/goharbor/harbor/src/lib/errors"
 	"github.com/goharbor/harbor/src/lib/log"
@@ -222,6 +223,10 @@ func CreateAccessory(ctx context.Context, art *artifact.Artifact, mf *ocispec.Ma
 		accData.Type = model.TypeHarborSBOM
 	case mediaTypeBuildKitAttestation:
 		accData.Type = model.TypeInTotoAttestation
+	case sbom.MediaTypeSPDX:
+		accData.Type = model.TypeExternalSPDX
+	case sbom.MediaTypeCycloneDX:
+		accData.Type = model.TypeExternalCycloneDX
 	}
 	if subjectArt != nil {
 		accData.SubArtifactID = subjectArt.ID

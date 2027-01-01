@@ -26,7 +26,7 @@ import {
     ScanningResultDefaultService,
     ScanningResultService,
 } from '../../../../../../../shared/services';
-import { ArtifactFront as Artifact, ArtifactFront } from '../../../artifact';
+import { ArtifactFront as Artifact, ArtifactFront, AccessoryType } from '../../../artifact';
 import { ErrorHandler } from '../../../../../../../shared/units/error-handler';
 import { OperationService } from '../../../../../../../shared/components/operation/operation.service';
 import { ArtifactService as NewArtifactService } from '../../../../../../../../../ng-swagger-gen/services/artifact.service';
@@ -350,6 +350,44 @@ describe('ArtifactListTabComponent', () => {
         expect(el.textContent.trim()).toEqual('sha256:4875cda3');
     });
 
+    it('should show the platforms of an image index on its row', async () => {
+        const index = {
+            ...mockArtifacts[0],
+            references: [
+                {
+                    child_digest: 'sha256:a',
+                    platform: { os: 'linux', architecture: 'amd64' },
+                },
+                {
+                    child_digest: 'sha256:b',
+                    platform: {
+                        os: 'linux',
+                        architecture: 'arm',
+                        variant: 'v7',
+                    },
+                },
+                {
+                    child_digest: 'sha256:c',
+                    platform: { os: 'windows', architecture: 'amd64' },
+                },
+                { child_digest: 'sha256:d' },
+            ],
+        };
+        expect(comp.platformsOf(index)).toEqual([
+            'amd64',
+            'arm/v7',
+            'windows/amd64',
+        ]);
+        expect(comp.platformsOf(index)).toBe(comp.platformsOf(index));
+        comp.artifactList = [index];
+        fixture.detectChanges();
+        await fixture.whenStable();
+        const chips = fixture.nativeElement.querySelectorAll(
+            '.platform-chips .label'
+        );
+        expect(chips.length).toEqual(3);
+    });
+
     it('should keep the digest and its icons inside the artifact column', async () => {
         comp.depth = 'sha256:index';
         comp.artifactList = mockArtifacts;
@@ -591,6 +629,56 @@ describe('ArtifactListTabComponent', () => {
         expect(comp.canScanNow()).toBeFalsy();
         expect(comp.hasEnabledSbom()).toBeTruthy();
         expect(comp.canAddLabel()).toBeFalsy();
+    });
+    it('checkCosignAndSbomAsync should classify accessories correctly', () => {
+        fixture = TestBed.createComponent(ArtifactListTabComponent);
+        comp = fixture.componentInstance;
+
+        const mockSbomHarbor = {
+            type: AccessoryType.SBOM,
+            digest: 'digest-harbor',
+        } as Accessory;
+        const mockSbomSpdx = {
+            type: AccessoryType.EXTERNAL_SPDX,
+            digest: 'digest-spdx',
+        } as Accessory;
+        const mockSbomCycloneDx = {
+            type: AccessoryType.EXTERNAL_CYCLONEDX,
+            digest: 'digest-cyclonedx',
+        } as Accessory;
+        const mockCosign = {
+            type: AccessoryType.COSIGN,
+            digest: 'digest-cosign',
+        } as Accessory;
+
+        const listSpy = spyOn(comp['newArtifactService'], 'listAccessories');
+
+        // Prefer Harbor SBOM
+        listSpy.and.returnValue(of([mockSbomSpdx, mockSbomHarbor]));
+        let artifact = { digest: 'test' } as ArtifactFront;
+        comp.checkCosignAndSbomAsync([artifact]);
+        expect(artifact.sbomDigest).toBe('digest-harbor');
+        expect(artifact.signed).toBe('false');
+
+        // Fallback to SPDX
+        listSpy.and.returnValue(of([mockSbomSpdx, mockSbomCycloneDx]));
+        artifact = { digest: 'test' } as ArtifactFront;
+        comp.checkCosignAndSbomAsync([artifact]);
+        expect(artifact.sbomDigest).toBe('digest-spdx');
+        expect(artifact.signed).toBe('false');
+
+        // Ignore CycloneDX for sbomDigest
+        listSpy.and.returnValue(of([mockSbomCycloneDx]));
+        artifact = { digest: 'test' } as ArtifactFront;
+        comp.checkCosignAndSbomAsync([artifact]);
+        expect(artifact.sbomDigest).toBeUndefined();
+        expect(artifact.signed).toBe('false');
+
+        // Signature classification
+        listSpy.and.returnValue(of([mockCosign]));
+        artifact = { digest: 'test' } as ArtifactFront;
+        comp.checkCosignAndSbomAsync([artifact]);
+        expect(artifact.signed).toBe('true');
     });
 });
 

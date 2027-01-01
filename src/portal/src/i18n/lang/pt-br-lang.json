@@ -868,6 +868,15 @@
         "ADDITIONAL_INFO": "Adicionar informação adicional",
         "MARKDOWN": "Estilização com Markdown suportada",
         "LAST_MODIFIED": "Data da última alteração",
+        "LATEST": "Latest",
+        "PUSHED": "Pushed",
+        "OVERVIEW_VERSION": "Version",
+        "OVERVIEW_LICENSES": "Licenses",
+        "OVERVIEW_VENDOR": "Vendor",
+        "OVERVIEW_SOURCE": "Source code",
+        "OVERVIEW_DOCUMENTATION": "Documentation",
+        "OVERVIEW_URL": "Website",
+        "OVERVIEW_FROM": "No description has been written yet. This overview comes from the image annotations of {{artifact}}.",
         "MORE_PULL_COMMANDS": "More pull commands"
     },
     "SUMMARY": {
@@ -1163,7 +1172,8 @@
             "HIGH": "Alta",
             "MEDIUM": "Média",
             "LOW": "Baixa",
-            "NONE": "Nenhuma"
+            "NONE": "Nenhuma",
+            "UNKNOWN": "Unknown"
         },
         "SINGULAR": "vulnerabilidade",
         "OVERALL_SEVERITY": "Severidade:",
