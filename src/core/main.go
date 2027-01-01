@@ -40,6 +40,7 @@ import (
 	"github.com/goharbor/harbor/src/controller/registry"
 	"github.com/goharbor/harbor/src/controller/systemartifact"
 	"github.com/goharbor/harbor/src/controller/task"
+	"github.com/goharbor/harbor/src/controller/vulnrecord"
 	"github.com/goharbor/harbor/src/core/api"
 	_ "github.com/goharbor/harbor/src/core/auth/authproxy"
 	_ "github.com/goharbor/harbor/src/core/auth/db"
@@ -90,6 +91,7 @@ import (
 	pkguser "github.com/goharbor/harbor/src/pkg/user"
 	"github.com/goharbor/harbor/src/pkg/version"
 	"github.com/goharbor/harbor/src/server"
+	"github.com/goharbor/harbor/src/server/middleware/adminpassword"
 	sessionmiddleware "github.com/goharbor/harbor/src/server/middleware/session"
 )
 
@@ -98,15 +100,20 @@ const (
 )
 
 func updateInitPassword(ctx context.Context, userID int, password string) error {
-	return updateInitPasswordWithMgr(ctx, pkguser.Mgr, userID, password)
+	return updateInitPasswordWithMgr(ctx, pkguser.Mgr, adminpassword.MarkNewInstall, userID, password)
 }
 
-func updateInitPasswordWithMgr(ctx context.Context, userMgr pkguser.Manager, userID int, password string) error {
+func updateInitPasswordWithMgr(ctx context.Context, userMgr pkguser.Manager, markNewInstall func(context.Context) error, userID int, password string) error {
 	user, err := userMgr.Get(ctx, userID)
 	if err != nil {
 		return fmt.Errorf("failed to get user, userID: %d %v", userID, err)
 	}
 	if user.Salt == "" {
+		if userID == adminUserID && password == adminpassword.DefaultPassword {
+			if err := markNewInstall(ctx); err != nil {
+				return fmt.Errorf("failed to mark the new install: %w", err)
+			}
+		}
 		err = userMgr.UpdatePassword(ctx, userID, password)
 		if err != nil {
 			return fmt.Errorf("failed to update user encrypted password, userID: %d, err: %v", userID, err)
@@ -360,6 +367,12 @@ func main() {
 			return systemartifact.ScheduleCleanupTask(ctx)
 		}, options...); err != nil {
 			log.Errorf("failed to schedule system artifact cleanup job, error: %v", err)
+		}
+		// schedule the cleanup of vulnerability records no scan report links to
+		if err := retry.Retry(func() error {
+			return vulnrecord.ScheduleCleanup(ctx)
+		}, options...); err != nil {
+			log.Errorf("failed to schedule vulnerability record cleanup job, error: %v", err)
 		}
 		// schedule system execution sweep job
 		if err := retry.Retry(func() error {

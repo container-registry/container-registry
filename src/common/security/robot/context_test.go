@@ -250,6 +250,35 @@ func TestSysAndProPerm(t *testing.T) {
 	assert.True(t, ctx.Can(context.TODO(), rbac.ActionCreate, resource))
 }
 
+// A project robot keeps the rights in its project when another one is asked about first.
+func TestProjectRobotAskedAboutSeveralProjects(t *testing.T) {
+	r := &robot.Robot{
+		Level: robot.LEVELPROJECT,
+		Robot: model.Robot{Name: "project-robot", ProjectID: 1},
+		Permissions: []*robot.Permission{{
+			Kind:      "project",
+			Namespace: "own",
+			Scope:     "/project/1",
+			Access:    []*types.Policy{{Resource: rbac.ResourceRepository, Action: rbac.ActionPush}},
+		}},
+	}
+	ctl := &projecttesting.Controller{}
+	for id, name := range map[int64]string{1: "own", 2: "other"} {
+		ctl.On("Get", mock.Anything, id, mock.Anything).Return(&proModels.Project{ProjectID: id, Name: name}, nil)
+	}
+	ctx := NewSecurityContext(r)
+	ctx.ctl = ctl
+
+	for _, step := range []struct {
+		projectID int64
+		want      bool
+	}{{2, false}, {1, true}, {2, false}, {1, true}} {
+		resource := project.NewNamespace(step.projectID).Resource(rbac.ResourceRepository)
+		assert.Equal(t, step.want, ctx.Can(context.TODO(), rbac.ActionPush, resource), "push to project %d", step.projectID)
+		assert.Equal(t, step.want, ctx.Can(context.TODO(), rbac.ActionPull, resource), "pull from project %d", step.projectID)
+	}
+}
+
 func Test_filterRobotPolicies(t *testing.T) {
 	type args struct {
 		p        *proModels.Project

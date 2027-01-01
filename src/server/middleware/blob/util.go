@@ -15,7 +15,9 @@
 package blob
 
 import (
+	"context"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/goharbor/harbor/src/controller/blob"
@@ -56,6 +58,19 @@ func shouldTouchNone(bb *models.Blob) bool {
 		return true
 	}
 	return time.Since(bb.UpdateTime) > touchSkipMaxAge
+}
+
+// linkBlobs links the blobs to the project in blob ID order, the order in which a delete locks
+// the links too. Transactions that lock the same links in different orders deadlock.
+func linkBlobs(ctx context.Context, projectID int64, blobIDs []int64) error {
+	slices.Sort(blobIDs)
+	for _, blobID := range slices.Compact(blobIDs) {
+		if err := blobController.AssociateWithProjectByID(ctx, blobID, projectID); err != nil {
+			log.G(ctx).Errorf("associate blob %d with project %d failed, error: %v", blobID, projectID, err)
+			return err
+		}
+	}
+	return nil
 }
 
 // probeBlob handles config/layer and manifest status in the PUT Blob & Manifest middleware, and update the status before it passed into proxy(distribution).

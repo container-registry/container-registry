@@ -85,13 +85,6 @@ func PutManifestMiddleware() func(http.Handler) http.Handler {
 			return err
 		}
 
-		// NOTE: associate all blobs with project because the already exist associations may cleanup by others
-		for _, reference := range manifest.References() {
-			if err := blobController.AssociateWithProjectByDigest(ctx, reference.Digest.String(), p.ProjectID); err != nil {
-				return err
-			}
-		}
-
 		// ensure Blob for the manifest
 		blobID, err := blobController.Ensure(ctx, descriptor.Digest.String(), contentType, descriptor.Size)
 		if err != nil {
@@ -99,14 +92,20 @@ func PutManifestMiddleware() func(http.Handler) http.Handler {
 			return err
 		}
 
-		if err := blobController.AssociateWithProjectByID(ctx, blobID, p.ProjectID); err != nil {
-			logger.Errorf("associate manifest with artifact %s failed, error: %v", descriptor.Digest.String(), err)
-			return err
-		}
-
+		blobIDs := []int64{blobID}
 		var blobDigests []string
 		for _, reference := range manifest.References() {
+			blob, err := blobController.Get(ctx, reference.Digest.String())
+			if err != nil {
+				return err
+			}
+			blobIDs = append(blobIDs, blob.ID)
 			blobDigests = append(blobDigests, reference.Digest.String())
+		}
+
+		// NOTE: associate all blobs with project because the already exist associations may cleanup by others
+		if err := linkBlobs(ctx, p.ProjectID, blobIDs); err != nil {
+			return err
 		}
 
 		// associate blobs of the manifest with artifact

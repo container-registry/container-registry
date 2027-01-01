@@ -20,14 +20,19 @@ import (
 	"hash/fnv"
 	"time"
 
+	"github.com/goharbor/harbor/src/lib"
 	"github.com/goharbor/harbor/src/lib/cache"
 	"github.com/goharbor/harbor/src/lib/errors"
 	"github.com/goharbor/harbor/src/lib/log"
+	"github.com/goharbor/harbor/src/lib/orm"
 	proModels "github.com/goharbor/harbor/src/pkg/project/models"
 )
 
 // now is replaced in tests
 var now = time.Now
+
+// detach is replaced in tests, which have no database
+var detach = orm.Copy
 
 // tagCheck records the upstream digest of a tag and when it was asked for.
 type tagCheck struct {
@@ -79,8 +84,14 @@ func (c *controller) tagStillUpstream(ctx context.Context, p *proModels.Project,
 	return rec.Digest == dig
 }
 
-func (c *controller) saveTagCheck(ctx context.Context, p *proModels.Project, upstream string, repo, tag, dig string) {
+// saveTagCheck records the digest upstream answered to a check sent at asked, unless a later check already answered.
+func (c *controller) saveTagCheck(ctx context.Context, p *proModels.Project, upstream string, repo, tag, dig string, asked time.Time) {
 	if c.cache == nil || p == nil || dig == "" {
+		return
+	}
+	key := tagCheckKey(recordScope(p.ProjectID, upstream), repo, tag)
+	var last tagCheck
+	if c.fetchRecord(ctx, key, &last) && last.CheckedAt.After(asked) {
 		return
 	}
 	// kept past the window so an unreachable upstream can still be answered with the last digest
@@ -88,7 +99,7 @@ func (c *controller) saveTagCheck(ctx context.Context, p *proModels.Project, ups
 	if ttl > 0 {
 		ttl += manifestListCacheInterval
 	}
-	c.saveRecord(ctx, tagCheckKey(recordScope(p.ProjectID, upstream), repo, tag), tagCheck{Digest: dig, CheckedAt: now()}, ttl)
+	c.saveRecord(ctx, key, tagCheck{Digest: dig, CheckedAt: asked}, ttl)
 }
 
 // recentMiss reports whether upstream answered 404 for ref inside the miss window.
@@ -125,6 +136,42 @@ func (c *controller) clearMiss(ctx context.Context, p *proModels.Project, upstre
 	if c.cache != nil && p != nil {
 		c.deleteRecord(ctx, upstreamMissKey(recordScope(p.ProjectID, upstream), repo, ref))
 	}
+}
+
+// dropDeletedIndex reports whether a fill stored the index dig before, and forgets the cached original if that copy is gone.
+func (c *controller) dropDeletedIndex(ctx context.Context, repo, dig string) bool {
+	if c.cache == nil || dig == "" {
+		return false
+	}
+	var stored string
+	if !c.fetchRecord(ctx, trimmedManifestKey(repo, dig), &stored) {
+		return false
+	}
+	a, err := c.local.GetManifest(ctx, lib.ArtifactInfo{Repository: repo, Digest: stored})
+	if err != nil {
+		log.Warningf("failed to look up the stored index %s@%s: %v", repo, stored, err)
+	}
+	if err == nil && a == nil {
+		orig := lib.ArtifactInfo{Repository: repo, Digest: dig}
+		c.deleteRecord(ctx, manifestListKey(repo, orig))
+		c.deleteRecord(ctx, manifestListContentTypeKey(repo, orig))
+		c.deleteRecord(ctx, trimmedManifestKey(repo, dig))
+	}
+	return true
+}
+
+// restoreTag tags the stored index dig, so that later pulls of the tag find it locally. A skipped one is retried by the next pull.
+func (c *controller) restoreTag(ctx context.Context, p *proModels.Project, upstream string, art lib.ArtifactInfo, dig string) {
+	GoCacheFill("restore-tag:"+art.Repository, func() {
+		bCtx := detach(ctx)
+		if !c.tagStillUpstream(bCtx, p, upstream, art.Repository, art.Tag, dig) {
+			return
+		}
+		stored := lib.ArtifactInfo{ProjectName: art.ProjectName, Repository: art.Repository, Digest: dig}
+		if err := c.EnsureTag(bCtx, stored, art.Tag); err != nil {
+			log.Debugf("failed to tag the cached index %s@%s as %s: %v", art.Repository, dig, art.Tag, err)
+		}
+	})
 }
 
 func (c *controller) deleteRecord(ctx context.Context, key string) {

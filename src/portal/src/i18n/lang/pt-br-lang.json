@@ -138,7 +138,9 @@
         "NEW_PWD": "Nova senha",
         "CONFIRM_PWD": "Confirmar senha",
         "SAVE_SUCCESS": "Senha do usuário alterada com sucesso.",
-        "PASS_TIPS": "Senhas devem ter entre 8 e 128 caracteres. Pecisam de pelo menos 1 letra maiuscula, 1 letra minuscula e 1 número"
+        "PASS_TIPS": "Senhas devem ter entre 8 e 128 caracteres. Pecisam de pelo menos 1 letra maiuscula, 1 letra minuscula e 1 número",
+        "FORCED_TITLE": "Set a New Admin Password",
+        "FORCED_TIPS": "The admin account still uses the default password. Set a new password to continue."
     },
     "ACCOUNT_SETTINGS": {
         "PROFILE": "Perfil do usuário",
@@ -149,7 +151,8 @@
         "LOGOUT": "Sair"
     },
     "GLOBAL_SEARCH": {
-        "PLACEHOLDER": "Busca {{param}}..."
+        "PLACEHOLDER": "Busca {{param}}...",
+        "SHORTCUT": "Press Ctrl+K (Cmd+K on Mac) to search from any page"
     },
     "TOP_NAV": {
         "DATETIME_RENDERING_DEFAULT": "Padrão"
@@ -186,6 +189,9 @@
         "LEGACY_LOGS": "Audit Logs (Legacy)",
         "TASKS": "Tarefas",
         "HARBOR_API_MANAGEMENT": "Harbor API V2.0",
+        "WHATS_NEW": "What's new",
+        "DOCUMENTATION": "Documentation",
+        "FEEDBACK": "Feedback",
         "DISTRIBUTIONS": {
             "NAME": "Distribuições",
             "INSTANCES": "Repositórios remotos para distribuição"
@@ -353,7 +359,9 @@
         "GROUP_NAME_REQUIRED": "Nome do grupo é obrigatório",
         "NON_EXISTENT_GROUP": "Grupo não existe",
         "GROUP_ALREADY_ADDED": "Este nome de grupo já existe no projeto",
-        "BUILT_IN": "Integrado"
+        "BUILT_IN": "Integrado",
+        "BUILT_IN_ROLES": "Funções integradas",
+        "CUSTOM_ROLES": "Funções personalizadas"
     },
     "ROBOT_ACCOUNT": {
         "NAME": "Nome",
@@ -395,6 +403,7 @@
         "REGISTRY": "Registry",
         "SCAN_ALL": "Scan All",
         "SYSTEM_VOLUMES": "System Volumes",
+        "SYSTEM_QUOTA": "Global Storage Quota",
         "GARBAGE_COLLECTION": "Garbage Collection",
         "PURGE_AUDIT": "Purge Audit",
         "JOBSERVICE_MONITOR": "Job Service Monitor",
@@ -857,7 +866,15 @@
         "ACTION": "AÇÃO",
         "ADDITIONAL_INFO": "Adicionar informação adicional",
         "MARKDOWN": "Estilização com Markdown suportada",
-        "LAST_MODIFIED": "Data da última alteração"
+        "LAST_MODIFIED": "Data da última alteração",
+        "OVERVIEW_VERSION": "Version",
+        "OVERVIEW_LICENSES": "Licenses",
+        "OVERVIEW_VENDOR": "Vendor",
+        "OVERVIEW_SOURCE": "Source code",
+        "OVERVIEW_DOCUMENTATION": "Documentation",
+        "OVERVIEW_URL": "Website",
+        "OVERVIEW_FROM": "No description has been written yet. This overview comes from the image annotations of {{artifact}}.",
+        "MORE_PULL_COMMANDS": "More pull commands"
     },
     "SUMMARY": {
         "QUOTAS": "cotas",
@@ -1120,6 +1137,8 @@
             "OTHER_STATUS": "Não analisado",
             "QUEUED": "Solicitado",
             "ERROR": "Ver erros...",
+            "SCAN_FAILED": "The scan failed. No result is available.",
+            "SCAN_STOPPED": "The scan was stopped. No result is available.",
             "SCANNING": "Analisando",
             "STOPPED": "Scan stopped"
         },
@@ -1166,7 +1185,8 @@
         "NO_SCANNER": "NENHUM",
         "TRIGGER_STOP_SUCCESS": "Exame foi interrompido",
         "STOP_NOW": "Stop Scan Vulnerability",
-        "EXPORT_CSV": "Export CSV"
+        "EXPORT_CSV": "Export CSV",
+        "NOT_SCANNED_HELP": "No scan report exists for this artifact yet. Not scanned does not mean it has no vulnerabilities: scan it to find out."
     },
     "PUSH_IMAGE": {
         "TITLE": "Comando Push",
@@ -1214,6 +1234,9 @@
         "NO_FILES": "Nenhum arquivo fornecido para este modelo.",
         "MODEL_NO_README": "Não há arquivo README fornecido para este modelo.",
         "FILE_TOO_LARGE": "O arquivo é muito grande para ser processado.",
+        "DOCKERFILE": "Dockerfile",
+        "NO_DOCKERFILE_EXPLANATION": "Nenhum Dockerfile encontrado na imagem. O conteúdo do Dockerfile das labels da imagem não está disponível.",
+        "NO_DOCKERFILE_SUGGESTION": "Ver o",
         "ITEMS": "itens",
         "SHOW_KV": "Pares chave-valor",
         "SHOW_YAML": "Arquivo YAML"
@@ -1288,7 +1311,19 @@
         "INVALID_INPUT": "valor inválido",
         "PLACEHOLDER": "Nenhuma limite encontrado nos projetos",
         "FILTER_PLACEHOLDER": "Buscar pelo nome (exato)",
-        "QUOTA_USED": "Quota used"
+        "QUOTA_USED": "Quota used",
+        "SYSTEM_QUOTA": "Global storage quota",
+        "SYSTEM_QUOTA_NOT_SET": "not set",
+        "EDIT_SYSTEM_QUOTA": "Edit Global Storage Quota",
+        "SET_SYSTEM_QUOTA": "Set the storage quota for the whole instance. Enter -1 to remove it.",
+        "SYSTEM_QUOTA_LIMIT": "Global quota limit",
+        "SYSTEM_QUOTA_ENFORCE": "Enforce on registry writes",
+        "SYSTEM_QUOTA_ENFORCE_TIP": "When enabled, pushes are denied once usage reaches the limit. Deletions and garbage collection stay allowed.",
+        "SYSTEM_QUOTA_ENFORCED": "enforced",
+        "SYSTEM_QUOTA_ALLOCATED": "Allocated to projects",
+        "SYSTEM_QUOTA_UNLIMITED_PROJECTS": "{{count}} projects without limit",
+        "SYSTEM_QUOTA_MEASURED": "measured on the storage volume",
+        "SYSTEM_QUOTA_ACCOUNTED": "accounted from Harbor's blob table"
     },
     "WEEKLY": {
         "MONDAY": "Segunda Feira",
@@ -1380,7 +1415,6 @@
         "MSG_SCHEDULE_RESET": "Agendamento da limpeza redefinido",
         "PARAMETERS": "Parâmetros",
         "DELETE_UNTAGGED": "Permitir coleta de artefatos sem tags",
-        "DELETE_TAG": "Allow garbage collection to remove tag files from backend storage",
         "EXPLAIN": "A limpeza exige recursos computacionais e pode impactar performance.",
         "EXPLAIN_TIME_WINDOW": "Artifacts uploaded in the past 2 hours(the default window) are excluded from garbage collection",
         "DRY_RUN_SUCCESS": "Teste executado com sucesso",
@@ -1459,6 +1493,11 @@
         "MATCHES_TAGS": "Tags que possuem",
         "MATCHES_EXCEPT_TAGS": "Tags que não possuem",
         "TAG_SEPARATOR": "Valores múltiplos separados por vírgula. Exemplo: tag* ou **. Para incluir artefatos sem tag, marque a opção acima 'artefatos sem tag'",
+        "PATTERN_ENGINE": "Pattern engine",
+        "ENGINE_DOUBLESTAR": "Doublestar",
+        "ENGINE_REGEX": "RegEx",
+        "REGEX_REP_SEPARATOR": "Enter a regular expression that matches the full repository name, for example library/.*",
+        "REGEX_TAG_SEPARATOR": "Enter a regular expression that matches the full tag, for example v\\d+\\.\\d+\\.\\d+. Optionally include all untagged artifacts by checking the box above.",
         "LABELS": "Marcadores",
         "MATCHES_LABELS": "Incluir estes marcadores",
         "MATCHES_EXCEPT_LABELS": "Não incluir estes marcadores",
@@ -1525,6 +1564,8 @@
         "REP_SEPARATOR": "Lista de repositórios: meurepo,repo* or **",
         "TAGS": "Tags",
         "TAG_SEPARATOR": "Lista de tags: minhatag,tag*,or **",
+        "REGEX_REP_SEPARATOR": "Enter a regular expression that matches the full repository name, for example library/.*",
+        "REGEX_TAG_SEPARATOR": "Enter a regular expression that matches the full tag, for example v\\d+\\.\\d+\\.\\d+",
         "EDIT_TITLE": "Editar Regra de Imutabilidade",
         "EXC": " excluindo ",
         "MAT": " incluindo ",
@@ -1619,8 +1660,7 @@
         "SCANNED_BY": "Analisado por:",
         "IMAGE_SCANNERS": "Examinadores de Imagens",
         "ALL_SCANNERS": "Todos os examinadores",
-        "HELP_INFO_1": "O examinador padrão foi instalado. Para incluir outros, confira a ",
-        "HELP_INFO_2": "documentação.",
+        "DEFAULT_SCANNER_INSTALLED": "O examinador padrão foi instalado.",
         "NO_DEFAULT_SCANNER": "Nenhum examinador padrão definido"
     },
     "DISTRIBUTION": {
@@ -2167,5 +2207,10 @@
         "PUSH_PERMISSION_TOOLTIP": "A permissão de push também exige a permissão de pull.",
         "NOT_FOUND": "Nenhuma função encontrada!",
         "SEARCH_BY_NAME": "Procurar por nome"
+    },
+    "WHATS_NEW": {
+        "TITLE": "What's new in Harbor",
+        "EMPTY": "No summary for this version yet.",
+        "FULL_NOTES": "Full release notes on GitHub"
     }
 }

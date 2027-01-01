@@ -35,6 +35,9 @@ import { ErrorHandler } from '../../../../../../shared/units/error-handler';
 import { SessionService } from '../../../../../../shared/services/session.service';
 import { SessionUser } from '../../../../../../shared/entities/session-user';
 import { delay } from 'rxjs/operators';
+import { HttpClientTestingModule } from '@angular/common/http/testing';
+import { ResultBarChartComponent } from '../../vulnerability-scanning/result-bar-chart.component';
+import { VULNERABILITY_SCAN_STATUS } from '../../../../../../shared/units/utils';
 
 describe('ArtifactVulnerabilitiesComponent', () => {
     let component: ArtifactVulnerabilitiesComponent;
@@ -113,6 +116,7 @@ describe('ArtifactVulnerabilitiesComponent', () => {
         TestBed.configureTestingModule({
             imports: [
                 BrowserAnimationsModule,
+                HttpClientTestingModule,
                 ClarityModule,
                 TranslateModule.forRoot({
                     loader: {
@@ -121,7 +125,10 @@ describe('ArtifactVulnerabilitiesComponent', () => {
                     },
                 }),
             ],
-            declarations: [ArtifactVulnerabilitiesComponent],
+            declarations: [
+                ArtifactVulnerabilitiesComponent,
+                ResultBarChartComponent,
+            ],
             providers: [
                 ErrorHandler,
                 SystemInfoService,
@@ -201,5 +208,45 @@ describe('ArtifactVulnerabilitiesComponent', () => {
         expect(lines[1]).toEqual(
             '"123","low","","fixed","test","1.0","1.1.1","testLink"'
         );
+    });
+
+    async function getPlaceholderText(
+        scanStatus: string,
+        addition: object
+    ): Promise<string> {
+        spyOn(fakedAdditionsService, 'getDetailByLink').and.returnValue(
+            of(addition)
+        );
+        component.scanningResults = [];
+        component.artifact = {
+            scan_overview: { keyForTest: { scan_status: scanStatus } },
+        };
+        component.refresh();
+        fixture.detectChanges();
+        await fixture.whenStable();
+        fixture.detectChanges();
+        return fixture.nativeElement
+            .querySelector('clr-dg-placeholder')
+            .innerText.trim();
+    }
+
+    it('should say that the scan failed when there is no result', async () => {
+        expect(
+            await getPlaceholderText(VULNERABILITY_SCAN_STATUS.ERROR, {})
+        ).toEqual('VULNERABILITY.STATE.SCAN_FAILED');
+    });
+
+    it('should say that the scan was stopped when there is no result', async () => {
+        expect(
+            await getPlaceholderText(VULNERABILITY_SCAN_STATUS.STOPPED, {})
+        ).toEqual('VULNERABILITY.STATE.SCAN_STOPPED');
+    });
+
+    it('should say that nothing was found after a successful scan', async () => {
+        expect(
+            await getPlaceholderText(VULNERABILITY_SCAN_STATUS.SUCCESS, {
+                keyForTest: { vulnerabilities: [] },
+            })
+        ).toEqual('VULNERABILITY.CHART.TOOLTIPS_TITLE_ZERO');
     });
 });
