@@ -2126,6 +2126,7 @@
     "REPO_NAME": "Репозиторий",
     "MARKDOWN": "Поддерживается оформление с помощью Markdown",
     "LAST_MODIFIED": "Время Последнего Изменения",
+    "NO_INFO_READONLY": "No description for this repository.",
     "LATEST": "Latest",
     "PUSHED": "Pushed",
     "OVERVIEW_VERSION": "Version",

@@ -879,6 +879,7 @@
         "REPO_NAME": "Repository",
         "MARKDOWN": "Styling with Markdown is supported",
         "LAST_MODIFIED": "Last Modified Time",
+        "NO_INFO_READONLY": "No description for this repository.",
         "LATEST": "Latest",
         "PUSHED": "Pushed",
         "OVERVIEW_VERSION": "Version",

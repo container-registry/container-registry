@@ -878,6 +878,7 @@
         "ADDITIONAL_INFO": "Adicionar informação adicional",
         "MARKDOWN": "Estilização com Markdown suportada",
         "LAST_MODIFIED": "Data da última alteração",
+        "NO_INFO_READONLY": "No description for this repository.",
         "LATEST": "Latest",
         "PUSHED": "Pushed",
         "OVERVIEW_VERSION": "Version",
