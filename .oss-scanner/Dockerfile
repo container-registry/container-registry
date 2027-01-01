@@ -12,7 +12,7 @@ RUN ln -sf /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
 
 # PostgreSQL 19 matches POSTGRES_VERSION in versions.env; Redis stands in for Valkey. Several tests hardcode
 # redis://localhost:6379. Chromium runs the karma portal tests.
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git make gcc libc6-dev \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git make gcc libc6-dev openssl \
       postgresql-common redis-server chromium \
     && /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y \
     && apt-get install -y --no-install-recommends postgresql-19 \
@@ -38,6 +38,11 @@ RUN printf '%s\n' '#!/bin/sh' 'set -e' \
       > /usr/local/bin/harbor-test-services \
     && chmod +x /usr/local/bin/harbor-test-services
 
+# Ephemeral test signing key for this image build; no private key fixture is committed.
+RUN mkdir -p /etc/harbor-test \
+    && openssl genrsa -out /etc/harbor-test/private_key.pem 2048 \
+    && chmod 600 /etc/harbor-test/private_key.pem
+
 # Same variables as the test-db job in .github/workflows/test.yml.
 ENV POSTGRESQL_HOST=localhost \
     POSTGRESQL_PORT=5432 \
@@ -57,12 +62,12 @@ ENV POSTGRESQL_HOST=localhost \
     UTTEST=true \
     GOFLAGS=-buildvcs=false \
     CHROME_BIN=/usr/bin/chromium \
-    TOKEN_PRIVATE_KEY_PATH=/src/tests/private_key.pem
+    TOKEN_PRIVATE_KEY_PATH=/etc/harbor-test/private_key.pem
 
 RUN go install github.com/go-swagger/go-swagger/cmd/swagger@v0.33.1
 
 # scanner contract: the checkout lives inside the image, at /src
-# Dockerfile.dockerignore replaces the root .dockerignore, which drops tests/ fixtures such as tests/private_key.pem.
+# Dockerfile.dockerignore replaces the root .dockerignore for this build.
 COPY . /src
 WORKDIR /src
 

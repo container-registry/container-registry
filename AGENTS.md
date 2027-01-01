@@ -35,7 +35,7 @@ Go test/build need generated API first: `task build:gen-apis`.
 
 `main` uses `always-bump-minor`; `VERSION` on `main` tracks the next development release while `.release-please-manifest.json` tracks the published release. `release-X.Y` branches use patch-only versioning. `ci:`, `build:`, `chore:`, `test:` are hidden from release notes.
 
-**exclude-paths:** changes touching only `.github/`, `docs/`, `tests/`, or `taskfile/` don't bump version. Use `ci:` for CI-only changes.
+**exclude-paths:** changes touching only `.github/`, `docs/`, or `taskfile/` don't bump version. Use `ci:` for CI-only changes.
 
 ## Release Statistics for `.0` Releases
 

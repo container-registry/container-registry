@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // Command stubscanner is a pluggable scanner adapter that returns canned reports, so a Harbor
-// instance can be driven through recorded scan scenarios (tests/scan-drift).
+// instance can be driven through recorded scan scenarios.
 //
 // The test driver stores the report for an artifact with PUT /stub/reports?key=<repository>:<tag>.
 // A scan request snapshots the report stored for its artifact, and the report endpoint returns that

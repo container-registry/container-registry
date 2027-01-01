@@ -30,7 +30,7 @@ import (
 )
 
 // Scenario is one recorded sequence of operations against the scan report persistence path. The
-// same files drive the API-level replay in tests/scan-drift, so the format is plain data.
+// format is plain YAML so scenarios can be generated and reviewed outside Go.
 type Scenario struct {
 	Name        string    `json:"name"`
 	Description string    `json:"description"`

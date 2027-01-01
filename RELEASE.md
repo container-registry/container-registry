@@ -131,7 +131,6 @@ Release-please ignores changes that only touch:
 
 - `.github/`
 - `docs/`
-- `tests/`
 - `taskfile/`
 
 Use `ci:` for workflow-only changes.

@@ -57,7 +57,6 @@ src/server/v2.0/restapi/
 
 harborclient/
 openapi-generator-cli.jar
-tests/e2e_setup/robotvars.py
 .task/checksum
 .task/
 deploy/chart/charts/
