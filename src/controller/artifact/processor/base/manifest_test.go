@@ -15,6 +15,7 @@
 package base
 
 import (
+	"context"
 	"io"
 	"strings"
 	"testing"
@@ -22,10 +23,22 @@ import (
 	v1 "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/stretchr/testify/suite"
 
+	"github.com/goharbor/harbor/src/lib/errors"
 	"github.com/goharbor/harbor/src/pkg/artifact"
 	"github.com/goharbor/harbor/src/testing/mock"
 	"github.com/goharbor/harbor/src/testing/pkg/registry"
 )
+
+type countingReader struct {
+	r io.Reader
+	n int64
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += int64(n)
+	return n, err
+}
 
 const (
 	manifest = `{
@@ -159,9 +172,48 @@ func (m *manifestTestSuite) TestAbstractMetadata() {
 func (m *manifestTestSuite) TestUnmarshalConfig() {
 	m.regCli.On("PullBlob", mock.Anything, mock.Anything).Return(int64(0), io.NopCloser(strings.NewReader(config)), nil)
 	config := &v1.Image{}
-	err := m.processor.UnmarshalConfig(nil, "library/hello-world", []byte(manifest), config)
+	err := m.processor.UnmarshalConfig(context.TODO(), "library/hello-world", []byte(manifest), config)
 	m.Require().Nil(err)
 	m.Equal("amd64", config.Architecture)
+	m.regCli.AssertExpectations(m.T())
+}
+
+func (m *manifestTestSuite) TestUnmarshalConfigRejectsActualOversizedBlob() {
+	body := &countingReader{
+		r: strings.NewReader(strings.Repeat("A", int(MaxConfigBlobSize)+100)),
+	}
+	m.regCli.On("PullBlob", mock.Anything, mock.Anything).
+		Return(int64(0), io.NopCloser(body), nil).Once()
+	config := &v1.Image{}
+	err := m.processor.UnmarshalConfig(context.TODO(), "library/hello-world", []byte(manifest), config)
+	m.True(errors.IsErr(err, errors.RequestEntityTooLargeCode))
+	m.LessOrEqual(body.n, MaxConfigBlobSize+1)
+	m.regCli.AssertExpectations(m.T())
+}
+
+func (m *manifestTestSuite) TestUnmarshalConfigRejectsNegativeDeclaredSize() {
+	negativeManifest := strings.Replace(manifest, `"size": 1510,`, `"size": -1,`, 1)
+	config := &v1.Image{}
+	err := m.processor.UnmarshalConfig(context.TODO(), "library/hello-world", []byte(negativeManifest), config)
+	m.True(errors.IsErr(err, errors.BadRequestCode))
+	m.regCli.AssertNotCalled(m.T(), "PullBlob", mock.Anything, mock.Anything)
+}
+
+func (m *manifestTestSuite) TestUnmarshalConfigRejectsOversizedDeclaredSize() {
+	oversizedManifest := strings.Replace(manifest, `"size": 1510,`,
+		`"size": 8388609,`, 1)
+	config := &v1.Image{}
+	err := m.processor.UnmarshalConfig(context.TODO(), "library/hello-world", []byte(oversizedManifest), config)
+	m.True(errors.IsErr(err, errors.RequestEntityTooLargeCode))
+	m.regCli.AssertNotCalled(m.T(), "PullBlob", mock.Anything, mock.Anything)
+}
+
+func (m *manifestTestSuite) TestUnmarshalConfigRejectsOversizedPulledBlob() {
+	m.regCli.On("PullBlob", mock.Anything, mock.Anything).
+		Return(MaxConfigBlobSize+1, io.NopCloser(strings.NewReader("{}")), nil).Once()
+	config := &v1.Image{}
+	err := m.processor.UnmarshalConfig(context.TODO(), "library/hello-world", []byte(manifest), config)
+	m.True(errors.IsErr(err, errors.RequestEntityTooLargeCode))
 	m.regCli.AssertExpectations(m.T())
 }
 

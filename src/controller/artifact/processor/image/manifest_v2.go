@@ -31,12 +31,6 @@ import (
 const (
 	// maxDockerfileSize is the maximum size of Dockerfile content in bytes (4MB)
 	maxDockerfileSize = 4 * 1024 * 1024
-	// maxDockerfileConfigBlobSize bounds the config blob we'll pull and decode when
-	// serving the Dockerfile addition, so a request for Dockerfile content can't force
-	// unbounded memory use decoding an oversized config blob. This limit only applies
-	// to the Dockerfile addition path; other addition types and metadata extraction
-	// are unaffected.
-	maxDockerfileConfigBlobSize = 8 * 1024 * 1024
 )
 
 // const definitions
@@ -116,9 +110,13 @@ func (m *manifestV2Processor) AbstractAddition(ctx context.Context, artifact *ar
 		if err != nil {
 			return nil, err
 		}
-		if configSize > maxDockerfileConfigBlobSize {
+		if configSize < 0 {
+			return nil, errors.New(nil).WithCode(errors.BadRequestCode).
+				WithMessagef("invalid image config blob size %d", configSize)
+		}
+		if configSize > base.MaxConfigBlobSize {
 			return nil, errors.New(nil).WithCode(errors.RequestEntityTooLargeCode).
-				WithMessagef("image config blob size %d exceeds maximum size limit %d", configSize, maxDockerfileConfigBlobSize)
+				WithMessagef("image config blob size %d exceeds maximum size limit %d", configSize, base.MaxConfigBlobSize)
 		}
 	}
 

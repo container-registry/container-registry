@@ -16,6 +16,7 @@ package image
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"strings"
 	"testing"
@@ -156,7 +157,7 @@ func (m *manifestV2ProcessorTestSuite) TestAbstractMetadata() {
 
 func (m *manifestV2ProcessorTestSuite) TestAbstractAddition() {
 	// unknown addition
-	_, err := m.processor.AbstractAddition(nil, nil, "unknown_addition")
+	_, err := m.processor.AbstractAddition(context.TODO(), nil, "unknown_addition")
 	m.True(errors.IsErr(err, errors.BadRequestCode))
 
 	// build history
@@ -165,7 +166,7 @@ func (m *manifestV2ProcessorTestSuite) TestAbstractAddition() {
 	m.Require().Nil(err)
 	m.regCli.On("PullManifest", mock.Anything, mock.Anything).Return(manifest, "", nil)
 	m.regCli.On("PullBlob", mock.Anything, mock.Anything).Return(int64(0), io.NopCloser(strings.NewReader(config)), nil)
-	addition, err := m.processor.AbstractAddition(nil, artifact, AdditionTypeBuildHistory)
+	addition, err := m.processor.AbstractAddition(context.TODO(), artifact, AdditionTypeBuildHistory)
 	m.Require().Nil(err)
 	m.Equal("application/json; charset=utf-8", addition.ContentType)
 	m.Equal(`[{"created":"2019-01-01T01:29:27.416803627Z","created_by":"/bin/sh -c #(nop) COPY file:f77490f70ce51da25bd21bfc30cb5e1a24b2b65eb37d4af0c327ddc24f0986a6 in / "},{"created":"2019-01-01T01:29:27.650294696Z","created_by":"/bin/sh -c #(nop)  CMD [\"/hello\"]","empty_layer":true}]`, string(addition.Content))
@@ -182,7 +183,7 @@ func (m *manifestV2ProcessorTestSuite) TestAbstractAdditionDockerfileFromLabels(
 	m.regCli.On("PullManifest", mock.Anything, mock.Anything).Return(mani, "", nil).Once()
 	m.regCli.On("PullBlob", mock.Anything, mock.Anything).Return(int64(0), io.NopCloser(strings.NewReader(configWithDockerfile)), nil).Once()
 
-	addition, err := m.processor.AbstractAddition(nil, artifact, AdditionTypeDockerfile)
+	addition, err := m.processor.AbstractAddition(context.TODO(), artifact, AdditionTypeDockerfile)
 	m.Require().Nil(err)
 	m.Equal("text/plain; charset=utf-8", addition.ContentType)
 	m.Equal("FROM alpine\nCMD [\"/hello\"]", string(addition.Content))
@@ -200,7 +201,7 @@ func (m *manifestV2ProcessorTestSuite) TestAbstractAdditionDockerfileTooLarge() 
 	m.regCli.On("PullManifest", mock.Anything, mock.Anything).Return(mani, "", nil).Once()
 	m.regCli.On("PullBlob", mock.Anything, mock.Anything).Return(int64(0), io.NopCloser(strings.NewReader(configWithDockerfile)), nil).Once()
 
-	_, err = m.processor.AbstractAddition(nil, artifact, AdditionTypeDockerfile)
+	_, err = m.processor.AbstractAddition(context.TODO(), artifact, AdditionTypeDockerfile)
 	m.True(errors.IsErr(err, errors.RequestEntityTooLargeCode))
 }
 
@@ -213,9 +214,49 @@ func (m *manifestV2ProcessorTestSuite) TestAbstractAdditionDockerfileOversizedCo
 	m.Require().Nil(err)
 	m.regCli.On("PullManifest", mock.Anything, mock.Anything).Return(mani, "", nil).Once()
 
-	_, err = m.processor.AbstractAddition(nil, artifact, AdditionTypeDockerfile)
+	_, err = m.processor.AbstractAddition(context.TODO(), artifact, AdditionTypeDockerfile)
 	m.True(errors.IsErr(err, errors.RequestEntityTooLargeCode))
 	// PullBlob must not be called when the declared config size already exceeds the limit
+	m.regCli.AssertNotCalled(m.T(), "PullBlob", mock.Anything, mock.Anything)
+}
+
+func (m *manifestV2ProcessorTestSuite) TestAbstractAdditionDockerfileLyingConfigSize() {
+	oversizedBlob := strings.Repeat("A", int(base.MaxConfigBlobSize)+1)
+	artifact := &artifact.Artifact{}
+	mani, _, err := distribution.UnmarshalManifest(schema2.MediaTypeManifest, []byte(manifest))
+	m.Require().Nil(err)
+	m.regCli.On("PullManifest", mock.Anything, mock.Anything).Return(mani, "", nil).Once()
+	m.regCli.On("PullBlob", mock.Anything, mock.Anything).
+		Return(int64(0), io.NopCloser(strings.NewReader(oversizedBlob)), nil).Once()
+
+	_, err = m.processor.AbstractAddition(context.TODO(), artifact, AdditionTypeDockerfile)
+	m.True(errors.IsErr(err, errors.RequestEntityTooLargeCode))
+	m.regCli.AssertExpectations(m.T())
+}
+
+func (m *manifestV2ProcessorTestSuite) TestAbstractAdditionBuildHistoryLyingConfigSize() {
+	oversizedBlob := strings.Repeat("A", int(base.MaxConfigBlobSize)+1)
+	artifact := &artifact.Artifact{}
+	mani, _, err := distribution.UnmarshalManifest(schema2.MediaTypeManifest, []byte(manifest))
+	m.Require().Nil(err)
+	m.regCli.On("PullManifest", mock.Anything, mock.Anything).Return(mani, "", nil).Once()
+	m.regCli.On("PullBlob", mock.Anything, mock.Anything).
+		Return(int64(0), io.NopCloser(strings.NewReader(oversizedBlob)), nil).Once()
+
+	_, err = m.processor.AbstractAddition(context.TODO(), artifact, AdditionTypeBuildHistory)
+	m.True(errors.IsErr(err, errors.RequestEntityTooLargeCode))
+	m.regCli.AssertExpectations(m.T())
+}
+
+func (m *manifestV2ProcessorTestSuite) TestAbstractAdditionDockerfileNegativeConfigSize() {
+	negativeManifest := strings.Replace(manifest, `"size": 1510,`, `"size": -1,`, 1)
+	artifact := &artifact.Artifact{}
+	mani, _, err := distribution.UnmarshalManifest(schema2.MediaTypeManifest, []byte(negativeManifest))
+	m.Require().Nil(err)
+	m.regCli.On("PullManifest", mock.Anything, mock.Anything).Return(mani, "", nil).Once()
+
+	_, err = m.processor.AbstractAddition(context.TODO(), artifact, AdditionTypeDockerfile)
+	m.True(errors.IsErr(err, errors.BadRequestCode))
 	m.regCli.AssertNotCalled(m.T(), "PullBlob", mock.Anything, mock.Anything)
 }
 
@@ -226,7 +267,7 @@ func (m *manifestV2ProcessorTestSuite) TestAbstractAdditionDockerfileNotFound() 
 	m.regCli.On("PullManifest", mock.Anything, mock.Anything).Return(mani, "", nil).Once()
 	m.regCli.On("PullBlob", mock.Anything, mock.Anything).Return(int64(0), io.NopCloser(strings.NewReader(config)), nil).Once()
 
-	_, err = m.processor.AbstractAddition(nil, artifact, AdditionTypeDockerfile)
+	_, err = m.processor.AbstractAddition(context.TODO(), artifact, AdditionTypeDockerfile)
 	m.True(errors.IsErr(err, errors.NotFoundCode))
 }
 

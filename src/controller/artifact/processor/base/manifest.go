@@ -17,6 +17,7 @@ package base
 import (
 	"context"
 	"encoding/json"
+	"io"
 
 	v1 "github.com/opencontainers/image-spec/specs-go/v1"
 
@@ -25,6 +26,11 @@ import (
 	"github.com/goharbor/harbor/src/pkg/artifact"
 	"github.com/goharbor/harbor/src/pkg/registry"
 )
+
+// MaxConfigBlobSize is the maximum number of bytes of an artifact config blob
+// that will be pulled and decoded. The manifest-declared size is attacker
+// controlled, so the limit is enforced against the actual bytes read.
+const MaxConfigBlobSize int64 = 8 * 1024 * 1024
 
 // NewManifestProcessor creates a new base manifest processor.
 // All metadata read from config layer will be populated if specifying no "properties"
@@ -90,15 +96,47 @@ func (m *ManifestProcessor) UnmarshalConfig(_ context.Context, repository string
 	if mani.Config.Size == 0 {
 		return nil
 	}
+	// reject negative and obviously oversized declared sizes before pulling.
+	// The declared size can lie, so the actual bytes are bounded below as well.
+	if mani.Config.Size < 0 {
+		return errors.New(nil).WithCode(errors.BadRequestCode).
+			WithMessagef("invalid image config blob size %d", mani.Config.Size)
+	}
+	if mani.Config.Size > MaxConfigBlobSize {
+		return configBlobTooLargeError(mani.Config.Size)
+	}
 	// get config layer
-	_, blob, err := m.RegCli.PullBlob(repository, mani.Config.Digest.String())
+	size, blob, err := m.RegCli.PullBlob(repository, mani.Config.Digest.String())
 	if err != nil {
 		return err
 	}
 	defer blob.Close()
 
+	if size < 0 {
+		return errors.New(nil).WithCode(errors.BadRequestCode).
+			WithMessagef("invalid image config blob size %d", size)
+	}
+	if size > MaxConfigBlobSize {
+		return configBlobTooLargeError(size)
+	}
+
+	// Read at most limit+1 bytes so an oversized actual blob is rejected
+	// without materializing the whole stream in memory.
+	content, err := io.ReadAll(io.LimitReader(blob, MaxConfigBlobSize+1))
+	if err != nil {
+		return err
+	}
+	if int64(len(content)) > MaxConfigBlobSize {
+		return configBlobTooLargeError(int64(len(content)))
+	}
+
 	// unmarshal config layer
-	return json.NewDecoder(blob).Decode(v)
+	return json.Unmarshal(content, v)
+}
+
+func configBlobTooLargeError(size int64) error {
+	return errors.New(nil).WithCode(errors.RequestEntityTooLargeCode).
+		WithMessagef("image config blob size %d exceeds maximum size limit %d", size, MaxConfigBlobSize)
 }
 
 // ConfigSize returns the size of the config blob declared by the given manifest payload,
