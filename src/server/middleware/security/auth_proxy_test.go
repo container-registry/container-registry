@@ -46,7 +46,8 @@ import (
 )
 
 func TestAuthProxy(t *testing.T) {
-	config.Init()
+	origMgr := config.DefaultCfgManager
+	t.Cleanup(func() { config.DefaultCfgManager = origMgr })
 	authProxy := &authProxy{}
 
 	server, err := newAuthProxyTestServer()
@@ -60,7 +61,8 @@ func TestAuthProxy(t *testing.T) {
 		common.HTTPAuthProxyTokenReviewEndpoint: server.URL,
 		common.AUTHMode:                         common.HTTPAuth,
 	}
-	config.Upload(c)
+	// In memory, so the shared database keeps its auth mode.
+	config.InitWithSettings(c)
 	v, e := config.HTTPAuthProxySetting(orm.Context())
 	require.Nil(t, e)
 	assert.Equal(t, *v, models.HTTPAuthProxy{
@@ -102,7 +104,7 @@ func TestAuthProxy(t *testing.T) {
 	assert.False(t, ctx.IsSysAdmin())
 
 	// Backward-compat arm: an explicitly allowlisted authproxy admin still gets sysadmin, now sourced
-	// from AdminRoleInAuth rather than the leaked local flag. The config store is process/DB backed,
+	// from AdminRoleInAuth rather than the leaked local flag. The config store is process-wide,
 	// so reset the allowlist afterwards to leave no cross-test state.
 	t.Cleanup(func() {
 		c[common.HTTPAuthProxyAdminUsernames] = ""

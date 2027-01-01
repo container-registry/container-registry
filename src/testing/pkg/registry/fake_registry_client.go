@@ -45,6 +45,34 @@ func (_m *Client) BlobExist(repository string, digest string) (bool, error) {
 	return r0, r1
 }
 
+// BlobSize provides a mock function with given fields: repository, digest
+func (_m *Client) BlobSize(repository string, digest string) (int64, error) {
+	ret := _m.Called(repository, digest)
+
+	if len(ret) == 0 {
+		panic("no return value specified for BlobSize")
+	}
+
+	var r0 int64
+	var r1 error
+	if rf, ok := ret.Get(0).(func(string, string) (int64, error)); ok {
+		return rf(repository, digest)
+	}
+	if rf, ok := ret.Get(0).(func(string, string) int64); ok {
+		r0 = rf(repository, digest)
+	} else {
+		r0 = ret.Get(0).(int64)
+	}
+
+	if rf, ok := ret.Get(1).(func(string, string) error); ok {
+		r1 = rf(repository, digest)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
 // Catalog provides a mock function with no fields
 func (_m *Client) Catalog() ([]string, error) {
 	ret := _m.Called()
@@ -373,6 +401,50 @@ func (_m *Client) PullBlobChunk(repository string, digest string, blobSize int64
 	}
 
 	return r0, r1, r2
+}
+
+// PullBlobRange provides a mock function with given fields: repository, digest, byteRange
+func (_m *Client) PullBlobRange(repository string, digest string, byteRange string) (int64, string, io.ReadCloser, error) {
+	ret := _m.Called(repository, digest, byteRange)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PullBlobRange")
+	}
+
+	var r0 int64
+	var r1 string
+	var r2 io.ReadCloser
+	var r3 error
+	if rf, ok := ret.Get(0).(func(string, string, string) (int64, string, io.ReadCloser, error)); ok {
+		return rf(repository, digest, byteRange)
+	}
+	if rf, ok := ret.Get(0).(func(string, string, string) int64); ok {
+		r0 = rf(repository, digest, byteRange)
+	} else {
+		r0 = ret.Get(0).(int64)
+	}
+
+	if rf, ok := ret.Get(1).(func(string, string, string) string); ok {
+		r1 = rf(repository, digest, byteRange)
+	} else {
+		r1 = ret.Get(1).(string)
+	}
+
+	if rf, ok := ret.Get(2).(func(string, string, string) io.ReadCloser); ok {
+		r2 = rf(repository, digest, byteRange)
+	} else {
+		if ret.Get(2) != nil {
+			r2 = ret.Get(2).(io.ReadCloser)
+		}
+	}
+
+	if rf, ok := ret.Get(3).(func(string, string, string) error); ok {
+		r3 = rf(repository, digest, byteRange)
+	} else {
+		r3 = ret.Error(3)
+	}
+
+	return r0, r1, r2, r3
 }
 
 // PullManifest provides a mock function with given fields: repository, reference, acceptedMediaTypes

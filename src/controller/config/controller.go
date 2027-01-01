@@ -300,8 +300,9 @@ func (c *controller) ConvertForGet(ctx context.Context, cfg map[string]any, inte
 
 	for _, item := range mList {
 		val, exist := cfg[item.Name]
-		// skip undefined items
-		if !exist {
+		enabled, overridden := feature.ConfigOverride(item.Name)
+		// a switch set by variable counts even if it was never saved, jobservice reads it here
+		if !exist && !overridden {
 			continue
 		}
 
@@ -321,7 +322,7 @@ func (c *controller) ConvertForGet(ctx context.Context, cfg map[string]any, inte
 			val = string(valByte)
 		}
 		editable := !readOnlyForAll
-		if enabled, overridden := feature.ConfigOverride(item.Name); overridden {
+		if overridden {
 			val = enabled
 			editable = false
 		}

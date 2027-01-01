@@ -62,14 +62,16 @@ func NewBuilderForUser(user *models.User, ctl project.Controller) RBACUserBuilde
 func NewBuilderForPolicies(username string, policies []*types.Policy,
 	filters ...func(*proModels.Project, []*types.Policy) []*types.Policy) RBACUserBuilder {
 	return func(_ context.Context, p *proModels.Project) types.RBACUser {
+		// the builder runs once per project, so each one starts from the full list
+		kept := policies
 		for _, filter := range filters {
-			policies = filter(p, policies)
+			kept = filter(p, kept)
 		}
 
 		return &rbacUser{
 			project:  p,
 			username: username,
-			policies: policies,
+			policies: kept,
 		}
 	}
 }

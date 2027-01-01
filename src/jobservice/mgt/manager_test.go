@@ -98,14 +98,24 @@ func TestBasicManagerTestSuite(t *testing.T) {
 
 // TestBasicManagerGetJobs tests get jobs
 func (suite *BasicManagerTestSuite) TestBasicManagerGetJobs() {
-	jobs, _, err := suite.manager.GetJobs(&query.Parameter{
-		PageSize:   25,
-		PageNumber: 1,
-	})
-	require.NoError(suite.T(), err)
-	assert.Condition(suite.T(), func() bool {
-		return len(jobs) > 0
-	})
+	extras := make(query.ExtraParameters)
+	found := 0
+	// A SCAN page can be empty when Redis holds other keys, so follow the cursor to its end.
+	for cursor := int64(0); ; {
+		extras.Set(query.ExtraParamKeyCursor, cursor)
+		jobs, next, err := suite.manager.GetJobs(&query.Parameter{
+			PageSize:   25,
+			PageNumber: 1,
+			Extras:     extras,
+		})
+		require.NoError(suite.T(), err)
+		found += len(jobs)
+		if next == 0 {
+			break
+		}
+		cursor = next
+	}
+	assert.Positive(suite.T(), found)
 }
 
 // TestGetPeriodicExecutions tests get periodic executions

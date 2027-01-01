@@ -32,6 +32,10 @@ import (
 const (
 	// defaultRefreshInterval is the default interval with seconds of refreshing report
 	defaultRefreshInterval = 5
+	// maxRefreshInterval caps Refresh-After at the scan job check timeout
+	// (src/pkg/scan/job.go checkTimeout, 30 minutes). A longer wait cannot
+	// finish before that timeout, so there is no point in honoring it.
+	maxRefreshInterval = 30 * 60
 	// refreshAfterHeader provides the refresh interval value
 	refreshAfterHeader = "Refresh-After"
 )
@@ -237,24 +241,39 @@ func generalResponseHandler(expectedCode int) responseHandler {
 func reportResponseHandler() responseHandler {
 	return func(code int, resp *http.Response) ([]byte, error) {
 		if code == http.StatusFound {
-			// Set default
-			retryAfter := defaultRefreshInterval // seconds
-			// Read `retry after` info from header
-			v := resp.Header.Get(refreshAfterHeader)
-			if len(v) > 0 {
-				if i, err := strconv.ParseInt(v, 10, 8); err == nil {
-					retryAfter = int(i)
-				} else {
-					// log error
-					logger.Errorf("Parse `%s` error: %s", refreshAfterHeader, err)
-				}
+			return nil, &ReportNotReadyError{
+				RetryAfter: refreshInterval(resp.Header.Get(refreshAfterHeader)),
 			}
-
-			return nil, &ReportNotReadyError{RetryAfter: retryAfter}
 		}
 
 		return generalRespHandlerFunc(http.StatusOK, code, resp)
 	}
+}
+
+// refreshInterval reads the scanner Refresh-After header in seconds.
+// A missing header uses defaultRefreshInterval. A value above maxRefreshInterval
+// is clamped. A malformed or non-positive value falls back to the default so
+// the scan job timer is never reset with a zero or negative duration.
+func refreshInterval(header string) int {
+	if header == "" {
+		return defaultRefreshInterval
+	}
+	seconds, err := strconv.ParseInt(header, 10, 64)
+	// A positive value beyond int64 is still above the cap.
+	if ne, ok := err.(*strconv.NumError); ok && ne.Err == strconv.ErrRange && seconds > 0 {
+		return maxRefreshInterval
+	}
+	if err != nil || seconds <= 0 {
+		if err == nil {
+			err = fmt.Errorf("non-positive value %d", seconds)
+		}
+		logger.Errorf("Parse `%s` error: %s", refreshAfterHeader, err)
+		return defaultRefreshInterval
+	}
+	if seconds > maxRefreshInterval {
+		return maxRefreshInterval
+	}
+	return int(seconds)
 }
 
 // generalRespHandlerFunc is a handler to cover the general cases

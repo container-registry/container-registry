@@ -138,7 +138,9 @@
         "NEW_PWD": "Yeni Şifre",
         "CONFIRM_PWD": "Şifreyi Onayla",
         "SAVE_SUCCESS": "Kullanıcı şifresi başarıyla değiştirildi.",
-        "PASS_TIPS": "1 büyük harf, 1 küçük harf ve 1 sayı ile 8-128 karakter"
+        "PASS_TIPS": "1 büyük harf, 1 küçük harf ve 1 sayı ile 8-128 karakter",
+        "FORCED_TITLE": "Set a New Admin Password",
+        "FORCED_TIPS": "The admin account still uses the default password. Set a new password to continue."
     },
     "ACCOUNT_SETTINGS": {
         "PROFILE": "Kullanıcı Profili",
@@ -149,7 +151,8 @@
         "LOGOUT": "Çıkış"
     },
     "GLOBAL_SEARCH": {
-        "PLACEHOLDER": "Ara {{param}}..."
+        "PLACEHOLDER": "Ara {{param}}...",
+        "SHORTCUT": "Press Ctrl+K (Cmd+K on Mac) to search from any page"
     },
     "TOP_NAV": {
         "DATETIME_RENDERING_DEFAULT": "Default"
@@ -186,10 +189,14 @@
         "LEGACY_LOGS": "Audit Logs (Legacy)",
         "TASKS": "Görevler",
         "HARBOR_API_MANAGEMENT": "Harbor API V2.0",
+        "WHATS_NEW": "What's new",
+        "DOCUMENTATION": "Documentation",
+        "FEEDBACK": "Feedback",
         "DISTRIBUTIONS": {
             "NAME": "Distributions",
             "INSTANCES": "Instances"
-        }
+        },
+        "DOCUMENTATION": "Documentation"
     },
     "USER": {
         "ADD_ACTION": "Yeni Kullanıcı",
@@ -353,7 +360,9 @@
         "GROUP_NAME_REQUIRED": "Group name is required",
         "NON_EXISTENT_GROUP": "Group name does not exists",
         "GROUP_ALREADY_ADDED": "Group name has been already added to this project",
-        "BUILT_IN": "Yerleşik"
+        "BUILT_IN": "Yerleşik",
+        "BUILT_IN_ROLES": "Yerleşik roller",
+        "CUSTOM_ROLES": "Özel roller"
     },
     "ROBOT_ACCOUNT": {
         "NAME": "İsim",
@@ -854,7 +863,8 @@
         "ADDITIONAL_INFO": "Ek Bilgi Ekle",
         "REPO_NAME": "Depo",
         "MARKDOWN": "Markdown ile stil desteklenir",
-        "LAST_MODIFIED": "Last Modified Time"
+        "LAST_MODIFIED": "Last Modified Time",
+        "MORE_PULL_COMMANDS": "More pull commands"
     },
     "SUMMARY": {
         "QUOTAS": "kotalar",
@@ -1116,6 +1126,8 @@
             "OTHER_STATUS": "Taranmadı",
             "QUEUED": "Sıraya alındı",
             "ERROR": "Günlüğü Görüntüle",
+            "SCAN_FAILED": "The scan failed. No result is available.",
+            "SCAN_STOPPED": "The scan was stopped. No result is available.",
             "SCANNING": "Taranıyor",
             "STOPPED": "Scan stopped"
         },
@@ -1163,7 +1175,8 @@
         "TRIGGER_STOP_SUCCESS": "Trigger stopping scan successfully",
         "STOP_NOW": "Stop Scan Vulnerability",
         "CVSS3_VECTOR": "CVSS v3 vector",
-        "CVSS3_SOURCES": "CVSS v3 score by source"
+        "CVSS3_SOURCES": "CVSS v3 score by source",
+        "NOT_SCANNED_HELP": "No scan report exists for this artifact yet. Not scanned does not mean it has no vulnerabilities: scan it to find out."
     },
     "PUSH_IMAGE": {
         "TITLE": "Push Command",
@@ -1371,7 +1384,6 @@
         "MSG_SCHEDULE_RESET": "Çöp Toplama programı sıfırlandı",
         "PARAMETERS": "Parameters",
         "DELETE_UNTAGGED": "Allow garbage collection on untagged artifacts",
-        "DELETE_TAG": "Allow garbage collection to remove tag files from backend storage",
         "EXPLAIN": "GC is a compute intensive operation that may impact registry performance",
         "EXPLAIN_TIME_WINDOW": "Artifacts uploaded in the past 2 hours(the default window) are excluded from garbage collection",
         "DRY_RUN_SUCCESS": "Triggered dry run successfully",
@@ -1610,8 +1622,7 @@
         "SCANNED_BY": "Scanned by:",
         "IMAGE_SCANNERS": "Image Scanners",
         "ALL_SCANNERS": "All scanners",
-        "HELP_INFO_1": "The default scanner has been installed. To install other scanners refer to the ",
-        "HELP_INFO_2": "documentation.",
+        "DEFAULT_SCANNER_INSTALLED": "The default scanner has been installed.",
         "NO_DEFAULT_SCANNER": "No default scanner"
     },
     "DISTRIBUTION": {
@@ -2158,5 +2169,10 @@
         "PUSH_PERMISSION_TOOLTIP": "Push izni aynı zamanda pull iznini de gerektirir.",
         "NOT_FOUND": "Hiçbir rol bulunamadı!",
         "SEARCH_BY_NAME": "İsme göre ara"
+    },
+    "WHATS_NEW": {
+        "TITLE": "What's new in Harbor",
+        "EMPTY": "No summary for this version yet.",
+        "FULL_NOTES": "Full release notes on GitHub"
     }
 }

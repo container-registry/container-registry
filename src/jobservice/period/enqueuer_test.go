@@ -170,7 +170,7 @@ func (suite *EnqueuerTestSuite) TestScheduleNextJobsUnreachableCron() {
 }
 
 func (suite *EnqueuerTestSuite) prepare() {
-	now := time.Now()
+	now := time.Now().UTC()
 	minute := now.Minute()
 
 	// Make sure we at least schedule jobs in the 3 minutes cycle

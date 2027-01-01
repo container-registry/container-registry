@@ -134,52 +134,68 @@ func SignatureMiddleware() func(http.Handler) http.Handler {
 			return err
 		}
 
-		var hasSignature bool
-		for _, descriptor := range manifest.References() {
-			if descriptor.MediaType == mediaTypeCosignLayer {
-				hasSignature = true
-				break
-			}
+		if !hasSignature(manifest) {
+			return nil
 		}
 
-		if hasSignature {
-			subjectArt, err := artifact.Ctl.GetByReference(ctx, info.Repository, fmt.Sprintf("%s:%s", digest.SHA256, subjectArtDigest), nil)
-			if err != nil {
-				if !errors.IsNotFoundErr(err) {
-					logger.Errorf("failed to get subject artifact: %s, error: %v", subjectArtDigest, err)
-					return err
-				}
-				log.Debug("the subject of the signature doesn't exist.")
-			}
-			art, err := artifact.Ctl.GetByReference(ctx, info.Repository, desc.Digest.String(), nil)
-			if err != nil {
-				logger.Errorf("failed to get cosign signature artifact: %s, error: %v", desc.Digest.String(), err)
-				return err
-			}
-			accData := model.AccessoryData{
-				ArtifactID:        art.ID,
-				SubArtifactRepo:   info.Repository,
-				SubArtifactDigest: fmt.Sprintf("%s:%s", digest.SHA256, subjectArtDigest),
-				Size:              art.Size,
-				Digest:            art.Digest,
-				Type:              model.TypeCosignSignature,
-			}
-			if subjectArt != nil {
-				accData.SubArtifactID = subjectArt.ID
-			}
-			if err := orm.WithTransaction(func(ctx context.Context) error {
-				_, err := accessory.Mgr.Create(ctx, accData)
-				return err
-			})(orm.SetTransactionOpNameToContext(ctx, "tx-create-cosign-accessory")); err != nil {
-				if !errors.IsConflictErr(err) {
-					logger.Errorf("failed to create cosign signature artifact: %s, error: %v", desc.Digest.String(), err)
-					return err
-				}
-			}
+		art, err := artifact.Ctl.GetByReference(ctx, info.Repository, desc.Digest.String(), nil)
+		if err != nil {
+			logger.Errorf("failed to get cosign signature artifact: %s, error: %v", desc.Digest.String(), err)
+			return err
 		}
 
-		return nil
+		return CreateAccessory(ctx, art, manifest, fmt.Sprintf("%s:%s", digest.SHA256, subjectArtDigest))
 	})
+}
+
+// CreateAccessory records the artifact as a cosign signature of the subject, the subject may not exist yet.
+// The subject digest comes from the tag of the signature, its manifest does not hold it.
+func CreateAccessory(ctx context.Context, art *artifact.Artifact, manifest distribution.Manifest, subjectDigest string) error {
+	if !hasSignature(manifest) {
+		return nil
+	}
+
+	logger := log.G(ctx).WithFields(log.Fields{"middleware": "cosign"})
+
+	subjectArt, err := artifact.Ctl.GetByReference(ctx, art.RepositoryName, subjectDigest, nil)
+	if err != nil {
+		if !errors.IsNotFoundErr(err) {
+			logger.Errorf("failed to get subject artifact: %s, error: %v", subjectDigest, err)
+			return err
+		}
+		log.Debug("the subject of the signature doesn't exist.")
+	}
+	accData := model.AccessoryData{
+		ArtifactID:        art.ID,
+		SubArtifactRepo:   art.RepositoryName,
+		SubArtifactDigest: subjectDigest,
+		Size:              art.Size,
+		Digest:            art.Digest,
+		Type:              model.TypeCosignSignature,
+	}
+	if subjectArt != nil {
+		accData.SubArtifactID = subjectArt.ID
+	}
+	if err := orm.WithTransaction(func(ctx context.Context) error {
+		_, err := accessory.Mgr.Create(ctx, accData)
+		return err
+	})(orm.SetTransactionOpNameToContext(ctx, "tx-create-cosign-accessory")); err != nil {
+		if !errors.IsConflictErr(err) {
+			logger.Errorf("failed to create cosign signature artifact: %s, error: %v", art.Digest, err)
+			return err
+		}
+	}
+
+	return nil
+}
+
+func hasSignature(manifest distribution.Manifest) bool {
+	for _, descriptor := range manifest.References() {
+		if descriptor.MediaType == mediaTypeCosignLayer {
+			return true
+		}
+	}
+	return false
 }
 
 // matchCosignSignaturePattern checks whether the provided path matches the blob upload URL pattern,

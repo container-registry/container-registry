@@ -1,0 +1,34 @@
+============================================================
+  harbor-migrate: tests/migrate/values-defaults-2x.yaml -> 8gcr chart values
+  This chart is NOT a drop-in upgrade. Plan a new install
+  plus data migration (docs/MIGRATION.md). Full mapping
+  tables: docs/MIGRATION-REFERENCE.md
+============================================================
+
+WARN — migrated, but review the changed behavior (1)
+  * expose.tls.enabled=false
+      -> ingress.autoGenCert=false
+      Plain HTTP kept. Docker clients must include the port and/or configure an insecure registry exactly as before.
+
+INFO — mapped automatically (7)
+  * secretKey
+      -> secretKey
+      Carried over. Keep it identical to the old install whenever you reuse the 2.x database — replication endpoints and scanner credentials are encrypted with it.
+  * expose.ingress.annotations
+      -> ingress.annotations
+      This chart pre-sets only nginx.ingress.kubernetes.io/proxy-body-size "0" (2.x also shipped ssl-redirect). Add what else your controller needs; your annotations merge over the default.
+  * trivy.enabled
+      -> trivy.enabled
+      Default flipped to false in this chart — kept enabled because 2.x runs Trivy unless trivy.enabled is false.
+  * persistence.enabled
+      -> <component>.persistence.enabled
+      Persistence is per-component now and defaults to FALSE — enabled here for the components that had it in 2.x.
+  * database.external.existingSecret
+      -> database.existingSecret
+      Reused with existingSecretKey set to the 2.x key name "password" (the chart default key is POSTGRESQL_PASSWORD).
+  * database.external.*
+      -> database.*
+      Flattened one level; coreDatabase is now database.database and the port is numeric.
+  * redis.type=internal
+      -> valkey.enabled=true
+      Internal Redis became a Valkey subchart (default-enabled, no values needed). Redis only holds caches and job queues — starting fresh is safe.

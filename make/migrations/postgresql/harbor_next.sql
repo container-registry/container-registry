@@ -105,7 +105,14 @@ WHERE ip.audience = ''
                      WHERE sc.identity_provider_id = same.id
                        AND sc.robot_id = 0
                        AND sc.claim_path = 'aud'
-                       AND sc.value = cr.value)))
+                       AND sc.value = cr.value)
+                 AND NOT EXISTS (
+                     SELECT 1
+                     FROM claim_rules other_sc
+                     WHERE other_sc.identity_provider_id = same.id
+                       AND other_sc.robot_id = 0
+                       AND other_sc.claim_path = 'aud'
+                       AND other_sc.value <> cr.value)))
   );
 
 CREATE INDEX IF NOT EXISTS idx_identity_providers_jwks_cache
@@ -854,5 +861,23 @@ BEGIN
        AND NOT EXISTS (
            SELECT 1 FROM role_permission rp
             WHERE rp.role_type = 'project-role' AND rp.role_id = 1 AND rp.permission_policy_id = pp.id);
+END
+$$;
+
+-- Registry endpoints: armored OpenPGP public keys the endpoint's content is signed with.
+-- Guarded on the catalog so a repeat run takes no ACCESS EXCLUSIVE lock on registry.
+DO $$
+BEGIN
+    -- relkind skips a non-table relation named registry earlier in search_path.
+    IF EXISTS (
+        SELECT 1 FROM pg_class
+        WHERE oid = to_regclass('registry') AND relkind IN ('r', 'p')
+    ) AND NOT EXISTS (
+        SELECT 1 FROM pg_attribute
+        WHERE attrelid = to_regclass('registry')
+          AND attname = 'signing_keys' AND NOT attisdropped
+    ) THEN
+        ALTER TABLE registry ADD COLUMN signing_keys TEXT;
+    END IF;
 END
 $$;
