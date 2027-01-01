@@ -50,12 +50,28 @@ var (
 	}
 )
 
+// ownRetryAfter returns the time that a 503 of this server asks to wait, not the one of a failed upstream answer.
+func ownRetryAfter(err error) string {
+	var e *errors.Error
+	for errors.As(err, &e) {
+		if e.RetryAfter != "" && e.UpstreamStatus == 0 {
+			return e.RetryAfter
+		}
+		err = e.Cause
+	}
+	return ""
+}
+
 // SendError tries to parse the HTTP status code from the specified error, envelops it into
 // an error array as the error payload and returns the code and payload to the response.
 // And the error is logged as well
 func SendError(w http.ResponseWriter, err error) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	statusCode, errPayload, stackTrace := apiError(err)
+	retryAfter := errors.RetryAfter(err)
+	if statusCode == http.StatusServiceUnavailable {
+		retryAfter = ownRetryAfter(err)
+	}
 	// the error detail is logged only, and will not be sent to the client to avoid leaking server information
 	if statusCode >= http.StatusInternalServerError {
 		log.Errorf("%s %s", errPayload, stackTrace)
@@ -69,8 +85,8 @@ func SendError(w http.ResponseWriter, err error) {
 		// only log the error whose status code < 500 when debugging to avoid log flooding
 		log.Debug(errPayload)
 	}
-	if v := errors.RetryAfter(err); v != "" && statusCode == http.StatusTooManyRequests {
-		w.Header().Set("Retry-After", v)
+	if retryAfter != "" && (statusCode == http.StatusTooManyRequests || statusCode == http.StatusServiceUnavailable) {
+		w.Header().Set("Retry-After", retryAfter)
 	}
 	w.WriteHeader(statusCode)
 	fmt.Fprintln(w, errPayload)

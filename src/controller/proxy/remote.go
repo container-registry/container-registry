@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"reflect"
 	"sync"
 	"time"
 
@@ -120,7 +121,7 @@ func sharedAdapter(reg *model.Registry) (adapter.ArtifactRegistry, error) {
 	shared.Lock()
 	entry, ok := shared.m[reg.ID]
 	shared.Unlock()
-	if ok && entry.settings == settings {
+	if ok && reflect.DeepEqual(entry.settings, settings) {
 		return entry.registry, nil
 	}
 

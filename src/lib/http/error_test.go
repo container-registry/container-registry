@@ -16,6 +16,7 @@ package http
 
 import (
 	std_errors "errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -47,6 +48,22 @@ func TestSendError(t *testing.T) {
 	SendError(rw, errors.ServiceUnavailableError(std_errors.New("dial tcp: connection refused")))
 	assert.Equal(t, http.StatusServiceUnavailable, rw.Code)
 	assert.Equal(t, `{"errors":[{"code":"SERVICE_UNAVAILABLE","message":"service unavailable"}]}`+"\n", rw.Body.String())
+
+	assert.Empty(t, rw.Header().Get("Retry-After"))
+
+	// the time to wait is kept, also below a cause
+	rw = httptest.NewRecorder()
+	SendError(rw, errors.ServiceUnavailableError(fmt.Errorf("busy: %w", errors.ServiceUnavailableError(nil).WithRetryAfter("60"))))
+	assert.Equal(t, http.StatusServiceUnavailable, rw.Code)
+	assert.Equal(t, "60", rw.Header().Get("Retry-After"))
+
+	// the time of a failed upstream answer is not passed on with a 503
+	rw = httptest.NewRecorder()
+	up := errors.New(nil).WithCode(errors.GeneralCode).WithRetryAfter("7")
+	up.UpstreamStatus = http.StatusInternalServerError
+	SendError(rw, errors.ServiceUnavailableError(up))
+	assert.Equal(t, http.StatusServiceUnavailable, rw.Code)
+	assert.Empty(t, rw.Header().Get("Retry-After"))
 
 	// not internal server error
 	rw = httptest.NewRecorder()

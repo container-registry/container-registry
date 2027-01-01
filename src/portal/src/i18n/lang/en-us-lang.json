@@ -811,7 +811,17 @@
         "PLACEHOLDER": "We couldn't find any endpoints!",
         "CA_CERTIFICATE": "CA Certificate",
         "CA_CERTIFICATE_TOOLTIP": "Provide a PEM-encoded CA certificate to trust additional CA certificates for this registry. The custom CA will be added to the system CA pool, allowing Harbor to trust both system-signed and custom-signed certificates. Leave empty to use only the system CA pool. This field is only available when 'Verify Remote Cert' is enabled.",
-        "CA_CERTIFICATE_HELPER": "Optional. Paste the PEM-encoded CA certificate here to trust self-signed or private CA certificates for this endpoint. The certificate will be added to the system CA pool, not replace it."
+        "CA_CERTIFICATE_HELPER": "Optional. Paste the PEM-encoded CA certificate here to trust self-signed or private CA certificates for this endpoint. The certificate will be added to the system CA pool, not replace it.",
+        "HELM_REPOSITORIES": "More Chart Repositories",
+        "HELM_REPOSITORIES_HELPER": "A short chart name is looked up in the endpoint URL first, then in these repositories from top to bottom. The first one that has the chart is used.",
+        "HELM_REPOSITORY_URL": "Chart repository {{number}}",
+        "HELM_REPOSITORY_ADD": "Add chart repository",
+        "HELM_REPOSITORY_UP": "Move up",
+        "HELM_REPOSITORY_DOWN": "Move down",
+        "HELM_REPOSITORY_REMOVE": "Remove",
+        "HELM_ANY_PUBLIC": "Any Public Repository",
+        "HELM_ANY_PUBLIC_HELPER": "Turning this on needs the permission to edit registries, so use it with care: every user of the project can then make Harbor fetch charts from any public host, by their long name (host/path/chart).",
+        "HELM_NO_LOGIN": "A login is only possible with exactly one chart repository and Any Public Repository off. Saving removes a stored login."
     },
     "REPOSITORY": {
         "COPY_DIGEST_ID": "Copy Digest",
@@ -869,6 +879,16 @@
         "REPO_NAME": "Repository",
         "MARKDOWN": "Styling with Markdown is supported",
         "LAST_MODIFIED": "Last Modified Time",
+        "NO_INFO_READONLY": "No description for this repository.",
+        "LATEST": "Latest",
+        "PUSHED": "Pushed",
+        "OVERVIEW_VERSION": "Version",
+        "OVERVIEW_LICENSES": "Licenses",
+        "OVERVIEW_VENDOR": "Vendor",
+        "OVERVIEW_SOURCE": "Source code",
+        "OVERVIEW_DOCUMENTATION": "Documentation",
+        "OVERVIEW_URL": "Website",
+        "OVERVIEW_FROM": "No description has been written yet. This overview comes from the image annotations of {{artifact}}.",
         "MORE_PULL_COMMANDS": "More pull commands"
     },
     "SUMMARY": {
@@ -1164,7 +1184,8 @@
             "HIGH": "High",
             "MEDIUM": "Medium",
             "LOW": "Low",
-            "NONE": "None"
+            "NONE": "None",
+            "UNKNOWN": "Unknown"
         },
         "SINGULAR": "vulnerability",
         "OVERALL_SEVERITY": "Vulnerability Severity:",
@@ -1179,6 +1200,8 @@
         "NO_SCANNER": "NO SCANNER",
         "TRIGGER_STOP_SUCCESS": "Triggered stopping scan successfully",
         "STOP_NOW": "Stop Scan Vulnerability",
+        "CVSS3_VECTOR": "CVSS v3 vector",
+        "CVSS3_SOURCES": "CVSS v3 score by source",
         "NOT_SCANNED_HELP": "No scan report exists for this artifact yet. Not scanned does not mean it has no vulnerabilities: scan it to find out."
     },
     "PUSH_IMAGE": {

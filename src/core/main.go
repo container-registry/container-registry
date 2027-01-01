@@ -39,6 +39,8 @@ import (
 	"github.com/goharbor/harbor/src/controller/health"
 	"github.com/goharbor/harbor/src/controller/registry"
 	"github.com/goharbor/harbor/src/controller/systemartifact"
+	"github.com/goharbor/harbor/src/controller/systeminfo"
+	"github.com/goharbor/harbor/src/controller/systemquota"
 	"github.com/goharbor/harbor/src/controller/task"
 	"github.com/goharbor/harbor/src/controller/vulnrecord"
 	"github.com/goharbor/harbor/src/core/api"
@@ -193,6 +195,8 @@ func main() {
 	log.Info("initializing configurations...")
 	config.Init()
 	log.Info("configurations initialization completed")
+
+	systemquota.SetMeasurer(systeminfo.NewMeasurer())
 
 	// default beego max memory and max upload size is 128GB, consider from some AI related image would be large,
 	// also support customize it from the environment variables if the default value cannot satisfy some scenarios.

@@ -515,6 +515,11 @@ func convertRegistry(registry *model.Registry) *models.Registry {
 		UpdateTime:   strfmt.DateTime(registry.UpdateTime),
 		URL:          registry.URL,
 	}
+	// only a chart repository endpoint has these, the answer for other types stays as it was
+	if registry.Type == model.RegistryTypeHelmRepository {
+		r.AdditionalUrls = append([]string{}, registry.AdditionalURLs...)
+		r.AnyPublicRepository = &registry.AnyPublicRepository
+	}
 	if registry.Credential != nil {
 		credential := &models.RegistryCredential{
 			AccessKey: registry.Credential.AccessKey,

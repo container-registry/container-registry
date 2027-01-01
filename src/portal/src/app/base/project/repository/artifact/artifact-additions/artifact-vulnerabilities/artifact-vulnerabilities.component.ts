@@ -47,6 +47,39 @@ import {
 import { severityText } from '../../../../../left-side-nav/interrogation-services/vulnerability-database/security-hub.interface';
 import { PAGE_SIZE_OPTIONS } from 'src/app/shared/entities/shared.const';
 
+const CVSS3_METRICS: { [key: string]: [string, { [v: string]: string }] } = {
+    AV: [
+        'Attack vector',
+        { N: 'Network', A: 'Adjacent', L: 'Local', P: 'Physical' },
+    ],
+    AC: ['Attack complexity', { L: 'Low', H: 'High' }],
+    PR: ['Privileges required', { N: 'None', L: 'Low', H: 'High' }],
+    UI: ['User interaction', { N: 'None', R: 'Required' }],
+    S: ['Scope', { U: 'Unchanged', C: 'Changed' }],
+    C: ['Confidentiality', { N: 'None', L: 'Low', H: 'High' }],
+    I: ['Integrity', { N: 'None', L: 'Low', H: 'High' }],
+    A: ['Availability', { N: 'None', L: 'Low', H: 'High' }],
+};
+
+// spells out the base metrics of a CVSS v3 vector, e.g. AV:N -> Attack vector: Network
+export function describeCvss3Vector(vector: string): string[] {
+    return (vector || '')
+        .split('/')
+        .map(part => part.split(':'))
+        .filter(
+            ([metric, value]) =>
+                Object.prototype.hasOwnProperty.call(CVSS3_METRICS, metric) &&
+                Object.prototype.hasOwnProperty.call(
+                    CVSS3_METRICS[metric][1],
+                    value
+                )
+        )
+        .map(
+            ([metric, value]) =>
+                `${CVSS3_METRICS[metric][0]}: ${CVSS3_METRICS[metric][1][value]}`
+        );
+}
+
 @Component({
     selector: 'hbr-artifact-vulnerabilities',
     templateUrl: './artifact-vulnerabilities.component.html',
@@ -226,6 +259,48 @@ export class ArtifactVulnerabilitiesComponent implements OnInit, OnDestroy {
     refresh(): void {
         this.getVulnerabilities();
     }
+
+    cvssScore(v: VulnerabilityItem): string | number {
+        const preferred = v?.preferred_cvss?.score_v3;
+        if (preferred !== undefined && preferred !== null && preferred !== '') {
+            return preferred;
+        }
+        const scores = this.cvssBySource(v)
+            .map(item => item.score)
+            .filter(score => score !== undefined);
+        return scores.length ? Math.max(...scores) : '';
+    }
+
+    cvssSources(v: VulnerabilityItem): string {
+        return this.cvssBySource(v)
+            .filter(item => item.score !== undefined)
+            .map(item => `${item.source}: ${item.score}`)
+            .join(', ');
+    }
+
+    cvssVector(v: VulnerabilityItem): string {
+        if (v?.preferred_cvss?.vector_v3) {
+            return `${v.preferred_cvss.vector_v3}`;
+        }
+        const sources = this.cvssBySource(v).filter(item => item.vector);
+        const nvd = sources.find(item => item.source === 'nvd');
+        return (nvd || sources[0])?.vector || '';
+    }
+
+    private cvssBySource(
+        v: VulnerabilityItem
+    ): Array<{ source: string; score?: number; vector?: string }> {
+        const cvss = (v?.vendor_attributes?.CVSS || {}) as {
+            [source: string]: { V3Score?: number; V3Vector?: string };
+        };
+        return Object.keys(cvss).map(source => ({
+            source,
+            score: cvss[source]?.V3Score,
+            vector: cvss[source]?.V3Vector,
+        }));
+    }
+
+    readonly describeCvss3Vector = describeCvss3Vector;
 
     scanNow() {
         this.onSendingScanCommand = true;
