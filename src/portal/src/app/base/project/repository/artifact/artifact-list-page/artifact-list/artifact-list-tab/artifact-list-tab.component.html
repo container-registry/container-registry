@@ -188,15 +188,22 @@
                         class="mr-1"></app-pull-command>
                     <app-artifact-filter
                         [withDivider]="true"
+                        [initialFilter]="initialFilter"
                         (filterEvent)="filterEvent($event)"
                         [projectId]="projectId"></app-artifact-filter>
+                    <bookmark-toggle
+                        *ngIf="filterBookmark"
+                        class="filter-bookmark"
+                        [size]="18"
+                        addTitleKey="BOOKMARKS.ADD_FILTER"
+                        [target]="filterBookmark"></bookmark-toggle>
                     <span class="refresh-btn" (click)="refresh()">
                         <clr-icon shape="refresh"></clr-icon>
                     </span>
                 </div>
             </clr-dg-action-bar>
 
-            <clr-dg-column [clrDgSortBy]="'digest'"
+            <clr-dg-column [clrDgSortBy]="'digest'" class="artifact-column"
                 ><ng-template
                     [clrDgHideableColumn]="{ hidden: hiddenArray[0] }">
                     {{ 'REPOSITORY.ARTIFACTS_COUNT' | translate }}
@@ -430,6 +437,21 @@
                         *ngIf="artifact.signed === 'true'"
                         size="20"
                         class="signed"></clr-icon>
+                    <clr-tooltip *ngIf="artifact.signed === 'inherited'">
+                        <clr-icon
+                            clrTooltipTrigger
+                            shape="check-circle"
+                            size="20"
+                            class="signed-inherited"></clr-icon>
+                        <clr-tooltip-content
+                            clrPosition="top-right"
+                            clrSize="lg"
+                            *clrIfOpen>
+                            <span>{{
+                                'ARTIFACT.INHERITED_SIGNATURE' | translate
+                            }}</span>
+                        </clr-tooltip-content>
+                    </clr-tooltip>
                     <clr-icon
                         shape="times-circle"
                         *ngIf="artifact.signed === 'false'"

@@ -174,11 +174,27 @@ var (
 					"repoExcludes",
 				},
 			},
+			{
+				DisplayText: "Repositories",
+				Kind:        "regex",
+				Decorations: []string{
+					"repoMatches",
+					"repoExcludes",
+				},
+			},
 		},
 		TagSelectors: []*models.RetentionSelectorMetadata{
 			{
 				DisplayText: "Tags",
 				Kind:        "doublestar",
+				Decorations: []string{
+					"matches",
+					"excludes",
+				},
+			},
+			{
+				DisplayText: "Tags",
+				Kind:        "regex",
 				Decorations: []string{
 					"matches",
 					"excludes",
@@ -215,6 +231,9 @@ func (r *retentionAPI) GetRetention(ctx context.Context, params operation.GetRet
 
 func (r *retentionAPI) CreateRetention(ctx context.Context, params operation.CreateRetentionParams) middleware.Responder {
 	p := model.NewRetentionPolicyFromSwagger(params.Policy).Metadata
+	if err := checkRequiredFields(p); err != nil {
+		return r.SendError(ctx, err)
+	}
 	if len(p.Rules) > 15 {
 		return r.SendError(ctx, errors.BadRequestError(fmt.Errorf("only 15 rules are allowed at most")))
 	}
@@ -224,11 +243,6 @@ func (r *retentionAPI) CreateRetention(ctx context.Context, params operation.Cre
 	err := r.requireAccess(ctx, p, rbac.ActionCreate)
 	if err != nil {
 		return r.SendError(ctx, err)
-	}
-	if hasActiveRetentionSchedule(p) {
-		if err := r.requireAccess(ctx, p, rbac.ActionDelete, rbac.ResourceArtifact); err != nil {
-			return r.SendError(ctx, err)
-		}
 	}
 
 	switch p.Scope.Level {
@@ -244,7 +258,7 @@ func (r *retentionAPI) CreateRetention(ctx context.Context, params operation.Cre
 			return r.SendError(ctx, errors.BadRequestError(err))
 		}
 	default:
-		return r.SendError(ctx, errors.BadRequestError(fmt.Errorf("scope %s is not support", p.Scope.Level)))
+		return r.SendError(ctx, errors.BadRequestError(fmt.Errorf("scope %s is not supported", p.Scope.Level)))
 	}
 
 	old, err := r.proMetaMgr.Get(ctx, p.Scope.Reference, "retention_id")
@@ -271,6 +285,9 @@ func (r *retentionAPI) CreateRetention(ctx context.Context, params operation.Cre
 
 func (r *retentionAPI) UpdateRetention(ctx context.Context, params operation.UpdateRetentionParams) middleware.Responder {
 	p := model.NewRetentionPolicyFromSwagger(params.Policy).Metadata
+	if err := checkRequiredFields(p); err != nil {
+		return r.SendError(ctx, err)
+	}
 	p.ID = params.ID
 	if len(p.Rules) > 15 {
 		return r.SendError(ctx, errors.BadRequestError(fmt.Errorf("only 15 rules are allowed at most")))
@@ -286,20 +303,23 @@ func (r *retentionAPI) UpdateRetention(ctx context.Context, params operation.Upd
 	if err := r.requirePolicyAccess(ctx, p); err != nil {
 		return r.SendError(ctx, err)
 	}
-	current, err := r.retentionCtl.GetRetention(ctx, params.ID)
-	if err != nil {
-		return r.SendError(ctx, errors.BadRequestError(err))
-	}
-	if hasActiveRetentionSchedule(current) || hasActiveRetentionSchedule(p) {
-		if err := r.requireAccess(ctx, p, rbac.ActionDelete, rbac.ResourceArtifact); err != nil {
-			return r.SendError(ctx, err)
-		}
-	}
 
 	if err := r.retentionCtl.UpdateRetention(ctx, p); err != nil {
 		return r.SendError(ctx, err)
 	}
 	return operation.NewUpdateRetentionOK()
+}
+
+// checkRequiredFields rejects a policy without the scope or trigger that the
+// handlers and the controller rely on
+func checkRequiredFields(p *policy.Metadata) error {
+	if p == nil || p.Scope == nil {
+		return errors.BadRequestError(nil).WithMessage("the scope of the retention policy is required")
+	}
+	if p.Trigger == nil {
+		return errors.BadRequestError(nil).WithMessage("the trigger of the retention policy is required")
+	}
+	return nil
 }
 
 func (r *retentionAPI) checkRuleConflict(p *policy.Metadata) error {
@@ -318,8 +338,15 @@ func (r *retentionAPI) checkRuleConflict(p *policy.Metadata) error {
 
 func (r *retentionAPI) DeleteRetention(ctx context.Context, params operation.DeleteRetentionParams) middleware.Responder {
 	p, err := r.retentionCtl.GetRetention(ctx, params.ID)
+	if errors.IsNotFoundErr(err) {
+		// DELETE is idempotent: an already missing policy is not an error
+		if err := r.RequireAuthenticated(ctx); err != nil {
+			return r.SendError(ctx, err)
+		}
+		return operation.NewDeleteRetentionOK()
+	}
 	if err != nil {
-		return r.SendError(ctx, errors.BadRequestError(err))
+		return r.SendError(ctx, err)
 	}
 	err = r.requireAccess(ctx, p, rbac.ActionDelete)
 	if err != nil {
@@ -327,6 +354,12 @@ func (r *retentionAPI) DeleteRetention(ctx context.Context, params operation.Del
 	}
 
 	if err = r.retentionCtl.DeleteRetention(ctx, params.ID); err != nil {
+		// policy gone now: a concurrent delete won and owns the metadata cleanup
+		if errors.IsNotFoundErr(err) {
+			if _, getErr := r.retentionCtl.GetRetention(ctx, params.ID); errors.IsNotFoundErr(getErr) {
+				return operation.NewDeleteRetentionOK()
+			}
+		}
 		return r.SendError(ctx, err)
 	}
 	// delete retention data in project_metadata
@@ -339,16 +372,11 @@ func (r *retentionAPI) DeleteRetention(ctx context.Context, params operation.Del
 func (r *retentionAPI) TriggerRetentionExecution(ctx context.Context, params operation.TriggerRetentionExecutionParams) middleware.Responder {
 	p, err := r.retentionCtl.GetRetention(ctx, params.ID)
 	if err != nil {
-		return r.SendError(ctx, errors.BadRequestError(err))
+		return r.SendError(ctx, err)
 	}
 	err = r.requireAccess(ctx, p, rbac.ActionUpdate)
 	if err != nil {
 		return r.SendError(ctx, err)
-	}
-	if !params.Body.DryRun {
-		if err := r.requireAccess(ctx, p, rbac.ActionDelete, rbac.ResourceArtifact); err != nil {
-			return r.SendError(ctx, err)
-		}
 	}
 
 	eid, err := r.retentionCtl.TriggerRetentionExec(ctx, params.ID, task.ExecutionTriggerManual, params.Body.DryRun)
@@ -366,7 +394,7 @@ func (r *retentionAPI) OperateRetentionExecution(ctx context.Context, params ope
 	}
 	p, err := r.retentionCtl.GetRetention(ctx, params.ID)
 	if err != nil {
-		return r.SendError(ctx, errors.BadRequestError(err))
+		return r.SendError(ctx, err)
 	}
 	if p == nil {
 		return r.SendError(ctx, errors.New("retention policy is not found").WithCode(errors.NotFoundCode))
@@ -393,7 +421,7 @@ func (r *retentionAPI) ListRetentionExecutions(ctx context.Context, params opera
 	}
 	p, err := r.retentionCtl.GetRetention(ctx, params.ID)
 	if err != nil {
-		return r.SendError(ctx, errors.BadRequestError(err))
+		return r.SendError(ctx, err)
 	}
 	err = r.requireAccess(ctx, p, rbac.ActionList)
 	if err != nil {
@@ -423,7 +451,7 @@ func (r *retentionAPI) ListRetentionTasks(ctx context.Context, params operation.
 	}
 	p, err := r.retentionCtl.GetRetention(ctx, params.ID)
 	if err != nil {
-		return r.SendError(ctx, errors.BadRequestError(err))
+		return r.SendError(ctx, err)
 	}
 	if p == nil {
 		return r.SendError(ctx, errors.New("retention policy is not found").WithCode(errors.NotFoundCode))
@@ -457,7 +485,7 @@ func (r *retentionAPI) ListRetentionTasks(ctx context.Context, params operation.
 func (r *retentionAPI) GetRetentionTaskLog(ctx context.Context, params operation.GetRetentionTaskLogParams) middleware.Responder {
 	p, err := r.retentionCtl.GetRetention(ctx, params.ID)
 	if err != nil {
-		return r.SendError(ctx, errors.BadRequestError(err))
+		return r.SendError(ctx, err)
 	}
 	if p == nil {
 		return r.SendError(ctx, errors.New("retention policy is not found").WithCode(errors.NotFoundCode))
@@ -489,14 +517,6 @@ func (r *retentionAPI) requireAccess(ctx context.Context, p *policy.Metadata, ac
 		return err
 	}
 	return r.RequireSystemAccess(ctx, action, rbac.ResourceTagRetention)
-}
-
-func hasActiveRetentionSchedule(p *policy.Metadata) bool {
-	if p == nil || p.Trigger == nil || p.Trigger.Kind != policy.TriggerKindSchedule {
-		return false
-	}
-	cron, ok := p.Trigger.Settings[policy.TriggerSettingsCron].(string)
-	return ok && cron != ""
 }
 
 // requirePolicyAccess checks the scope reference whether has the permission to

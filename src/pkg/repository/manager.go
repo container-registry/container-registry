@@ -43,6 +43,9 @@ type Manager interface {
 	AddPullCount(ctx context.Context, id int64, count uint64) error
 	// Touch bumps the repository's update_time to now
 	Touch(ctx context.Context, id int64) error
+	// HoldForPush keeps the repository from being deleted until the transaction of ctx ends.
+	// It returns a not found error when the repository is gone or being deleted.
+	HoldForPush(ctx context.Context, id int64) error
 	// NonEmptyRepos returns the repositories without any artifact or all the artifacts are untagged.
 	NonEmptyRepos(ctx context.Context) ([]*model.RepoRecord, error)
 }
@@ -107,6 +110,10 @@ func (m *manager) AddPullCount(ctx context.Context, id int64, count uint64) erro
 
 func (m *manager) Touch(ctx context.Context, id int64) error {
 	return m.dao.Touch(ctx, id)
+}
+
+func (m *manager) HoldForPush(ctx context.Context, id int64) error {
+	return m.dao.HoldForPush(ctx, id)
 }
 
 func (m *manager) NonEmptyRepos(ctx context.Context) ([]*model.RepoRecord, error) {

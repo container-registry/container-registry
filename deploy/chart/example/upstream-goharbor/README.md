@@ -1,8 +1,12 @@
 # Upstream goharbor images
 
 Run the chart against the upstream goharbor images on Docker Hub
-(`docker.io/goharbor/*`) instead of the default 8gcr Harbor Next builds.
+(`docker.io/goharbor/*`) instead of the default 8gcr builds.
 [`values.yaml`](values.yaml) carries the full configuration.
+
+`image.source: upstream` is deprecated and will be removed in the chart for
+Harbor 2.18. Use it as the rollback path to goharbor 2.15 and 2.16, not for new
+installations.
 
 The whole switch is one value:
 
@@ -35,3 +39,16 @@ helm install harbor . -n harbor -f example/upstream-goharbor/values.yaml
   image while preserving the repository path, and wins over `image.source`. The
   bundled valkey subchart image is not covered — mirror and override it via the
   `valkey.*` values separately.
+
+## Differences from the 8gcr images
+
+The chart adapts two defaults to the goharbor images:
+
+- **Read-only root filesystem.** The goharbor entrypoints run `install_cert.sh`,
+  which writes the CA bundle into the image. Core, jobservice, exporter,
+  registry and the registryctl sidecar keep `readOnlyRootFilesystem: true` and
+  get a `ca-bundle-<container>` init container plus an `emptyDir` mounted at the
+  paths the script writes. With `readOnlyRootFilesystem: false` the chart
+  renders neither.
+- **Registry Redis address.** `registry-photon` is distribution v2.8, so the
+  registry `config.yml` sets `redis.addr` instead of the v3 `redis.addrs` list.

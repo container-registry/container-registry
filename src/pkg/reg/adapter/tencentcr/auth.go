@@ -17,6 +17,7 @@ package tencentcr
 import (
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	tcr "github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/tcr/v20190924"
@@ -31,15 +32,22 @@ type Credential modifier.Modifier
 var _ Credential = &qcloudAuthCredential{}
 
 func (q *qcloudAuthCredential) Modify(r *http.Request) (err error) {
-	if !q.isCacheTokenValid() {
-		err = q.getTempInstanceToken()
-		log.Debugf("qcloudAuthCredential.Modify.isCacheTokenValid.updateToken=%s, err=%v", q.cacheTokenExpiredAt, err)
+	q.mu.Lock()
+	tokener, valid := q.cacheTokener, q.isCacheTokenValid()
+	q.mu.Unlock()
+	if !valid {
+		var expiredAt time.Time
+		tokener, expiredAt, err = q.getTempInstanceToken()
+		log.Debugf("qcloudAuthCredential.Modify.isCacheTokenValid.updateToken=%s, err=%v", expiredAt, err)
 		if err != nil {
 			return
 		}
+		q.mu.Lock()
+		q.cacheTokener, q.cacheTokenExpiredAt = tokener, expiredAt
+		q.mu.Unlock()
 	}
-	r.SetBasicAuth(q.cacheTokener.username, q.cacheTokener.token)
-	log.Debugf("[qcloudAuthCredential.Modify]Host: %v, header: %#v", r.Host, r.Header)
+	r.SetBasicAuth(tokener.username, tokener.token)
+	log.Debugf("[qcloudAuthCredential.Modify]Host: %v", r.Host)
 	return
 }
 
@@ -58,6 +66,7 @@ func (q *qcloudAuthCredential) isCacheTokenValid() (ok bool) {
 
 // Implements interface Credential
 type qcloudAuthCredential struct {
+	mu                  sync.Mutex // guards the cached credential, not held during the API call
 	registryID          *string
 	client              *tcr.Client
 	cacheTokener        *temporaryTokener
@@ -78,7 +87,7 @@ func NewAuth(registryID *string, client *tcr.Client) Credential {
 	}
 }
 
-func (q *qcloudAuthCredential) getTempInstanceToken() (err error) {
+func (q *qcloudAuthCredential) getTempInstanceToken() (tokener *temporaryTokener, expiredAt time.Time, err error) {
 	var req = tcr.NewCreateInstanceTokenRequest()
 	req.RegistryId = q.registryID
 	var resp *tcr.CreateInstanceTokenResponse
@@ -87,10 +96,10 @@ func (q *qcloudAuthCredential) getTempInstanceToken() (err error) {
 		return
 	}
 
-	q.cacheTokener = &temporaryTokener{*resp.Response.Username, *resp.Response.Token}
-	q.cacheTokenExpiredAt = time.Unix(*resp.Response.ExpTime/1e3, *resp.Response.ExpTime%1e3)
-	log.Debugf("[qcloudAuthCredential.getTempInstanceToken]Update temp token=%#v, cacheTokenExpiredAt=%s, unix=%v", q.cacheTokener,
-		q.cacheTokenExpiredAt.UTC().String(), *resp.Response.ExpTime)
+	tokener = &temporaryTokener{*resp.Response.Username, *resp.Response.Token}
+	expiredAt = time.Unix(*resp.Response.ExpTime/1e3, *resp.Response.ExpTime%1e3)
+	log.Debugf("[qcloudAuthCredential.getTempInstanceToken]Update temp token for user=%s, cacheTokenExpiredAt=%s, unix=%v", tokener.username,
+		expiredAt.UTC().String(), *resp.Response.ExpTime)
 
 	return
 }

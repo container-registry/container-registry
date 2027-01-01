@@ -120,6 +120,10 @@ func (r *replicationAPI) CreateReplicationPolicy(ctx context.Context, params ope
 		}
 		policy.SingleActiveReplication = *params.Policy.SingleActiveReplication
 	}
+	if params.Policy.RevisionTag != nil {
+		policy.RevisionTag = *params.Policy.RevisionTag
+	}
+	policy.DestRepository = params.Policy.DestRepository
 
 	id, err := r.ctl.CreatePolicy(ctx, policy)
 	if err != nil {
@@ -196,6 +200,10 @@ func (r *replicationAPI) UpdateReplicationPolicy(ctx context.Context, params ope
 		}
 		policy.SingleActiveReplication = *params.Policy.SingleActiveReplication
 	}
+	if params.Policy.RevisionTag != nil {
+		policy.RevisionTag = *params.Policy.RevisionTag
+	}
+	policy.DestRepository = params.Policy.DestRepository
 
 	if err := r.ctl.UpdatePolicy(ctx, policy); err != nil {
 		return r.SendError(ctx, err)
@@ -463,6 +471,8 @@ func convertReplicationPolicy(policy *repctlmodel.Policy) *models.ReplicationPol
 		UpdateTime:                strfmt.DateTime(policy.UpdateTime),
 		CopyByChunk:               &policy.CopyByChunk,
 		SingleActiveReplication:   &policy.SingleActiveReplication,
+		RevisionTag:               &policy.RevisionTag,
+		DestRepository:            policy.DestRepository,
 	}
 	if policy.SrcRegistry != nil {
 		p.SrcRegistry = convertRegistry(policy.SrcRegistry)
@@ -518,6 +528,9 @@ func convertRegistry(registry *model.Registry) *models.Registry {
 	if len(registry.CACertificate) > 0 {
 		r.CaCertificate = &registry.CACertificate
 	}
+	if len(registry.SigningKeys) > 0 {
+		r.SigningKeys = &registry.SigningKeys
+	}
 	return r
 }
 
@@ -562,15 +575,16 @@ func convertExecution(execution *replication.Execution) *models.ReplicationExecu
 
 func convertTask(task *replication.Task) *models.ReplicationTask {
 	tk := &models.ReplicationTask{
-		ID:           task.ID,
-		ExecutionID:  task.ExecutionID,
-		JobID:        task.JobID,
-		Operation:    task.Operation,
-		ResourceType: task.ResourceType,
-		SrcResource:  task.SourceResource,
-		DstResource:  task.DestinationResource,
-		StartTime:    strfmt.DateTime(task.StartTime),
-		EndTime:      strfmt.DateTime(task.EndTime),
+		ID:            task.ID,
+		ExecutionID:   task.ExecutionID,
+		JobID:         task.JobID,
+		Operation:     task.Operation,
+		ResourceType:  task.ResourceType,
+		SrcResource:   task.SourceResource,
+		DstResource:   task.DestinationResource,
+		StatusMessage: task.StatusMessage,
+		StartTime:     strfmt.DateTime(task.StartTime),
+		EndTime:       strfmt.DateTime(task.EndTime),
 	}
 	// keep backward compatibility
 	switch task.Status {

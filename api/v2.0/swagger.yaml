@@ -266,6 +266,7 @@ paths:
       operationId: updateConfigurations
       description: |
         This endpoint is for modifying system configurations that only provides for admin user.
+        Feature toggles are not configurations here: a body naming a feature key returns 400, use PUT /features/{feature_key} instead.
       tags:
         - configure
       parameters:
@@ -280,11 +281,73 @@ paths:
         '200':
           description: Modify system configurations successfully.
         '400':
+          description: Bad request, including a body that names a feature key.
+          headers:
+            X-Request-Id:
+              description: The ID of the corresponding request for the response
+              type: string
+          schema:
+            $ref: '#/definitions/Errors'
+        '401':
+          $ref: '#/responses/401'
+        '403':
+          $ref: '#/responses/403'
+        '422':
+          $ref: '#/responses/422'
+        '500':
+          $ref: '#/responses/500'
+  /features:
+    get:
+      summary: List feature toggles.
+      operationId: listFeatures
+      description: |
+        Lists the registered feature toggles with their effective state, grouped into sections. Only for system administrators.
+      tags:
+        - configure
+      parameters:
+        - $ref: '#/parameters/requestId'
+      responses:
+        '200':
+          description: The feature toggles.
+          schema:
+            $ref: '#/definitions/FeatureList'
+        '401':
+          $ref: '#/responses/401'
+        '403':
+          $ref: '#/responses/403'
+        '500':
+          $ref: '#/responses/500'
+  /features/{feature_key}:
+    put:
+      summary: Switch a feature on or off.
+      operationId: updateFeature
+      description: |
+        Stores the state of a feature toggle. A feature controlled by its environment variable or by CONFIG_OVERWRITE_JSON cannot be changed.
+      tags:
+        - configure
+      parameters:
+        - $ref: '#/parameters/requestId'
+        - name: feature_key
+          in: path
+          required: true
+          type: string
+          description: The configuration key of the feature, for example enable_huggingface_model_import.
+        - name: feature
+          in: body
+          required: true
+          schema:
+            $ref: '#/definitions/FeatureUpdate'
+      responses:
+        '200':
+          description: The feature state was stored.
+        '400':
           $ref: '#/responses/400'
         '401':
           $ref: '#/responses/401'
         '403':
           $ref: '#/responses/403'
+        '404':
+          $ref: '#/responses/404'
         '422':
           $ref: '#/responses/422'
         '500':
@@ -346,8 +409,8 @@ paths:
         '500':
           $ref: '#/responses/500'
     head:
-      summary: Check if a project exists by name.
-      description: Checks whether the named project exists after enforcing project read access.
+      summary: Check if the project name user provided already exists.
+      description: This endpoint is used to check if the project name provided already exist.
       tags:
         - project
       operationId: headProject
@@ -363,10 +426,6 @@ paths:
           $ref: '#/responses/200'
         '400':
           $ref: '#/responses/400'
-        '401':
-          $ref: '#/responses/401'
-        '403':
-          $ref: '#/responses/403'
         '404':
           $ref: '#/responses/404'
         '500':
@@ -1031,6 +1090,14 @@ paths:
               type: string
           schema:
             $ref: '#/definitions/Errors'
+        '409':
+          description: Conflict. Images are being pushed to the repository. The delete can be sent again when the pushes have finished.
+          headers:
+            X-Request-Id:
+              description: The ID of the corresponding request for the response
+              type: string
+          schema:
+            $ref: '#/definitions/Errors'
         '412':
           description: Precondition failed. The repository contains images protected by an immutable tag rule and cannot be deleted.
           headers:
@@ -1090,6 +1157,12 @@ paths:
         - name: with_accessory
           in: query
           description: Specify whether the accessories are included of the returning artifacts. Only works when setting "with_accessory=true"
+          type: boolean
+          required: false
+          default: false
+        - name: with_inherited_accessory
+          in: query
+          description: Specify whether the accessories of the parent OCI index(es) referencing the artifact are included, in the separate inherited_accessories field. Off by default because it costs an extra reference lookup per artifact.
           type: boolean
           required: false
           default: false
@@ -1203,6 +1276,12 @@ paths:
         - name: with_accessory
           in: query
           description: Specify whether the accessories are included of the returning artifacts.
+          type: boolean
+          required: false
+          default: false
+        - name: with_inherited_accessory
+          in: query
+          description: Specify whether the accessories of the parent OCI index(es) referencing the artifact are included, in the separate inherited_accessories field. Off by default because it costs an extra reference lookup per artifact.
           type: boolean
           required: false
           default: false
@@ -1593,6 +1672,7 @@ paths:
           type: string
           enum:
             - build_history
+            - dockerfile
             - values.yaml
             - readme.md
             - dependencies
@@ -1734,6 +1814,12 @@ paths:
         - name: with_accessory
           in: query
           description: Specify whether the accessories are included of the returning artifacts. Only works when setting "with_accessory=true"
+          type: boolean
+          required: false
+          default: false
+        - name: with_inherited_accessory
+          in: query
+          description: Specify whether the accessories of the parent OCI index(es) referencing the artifact are included, in the separate inherited_accessories field. Off by default because it costs an extra reference lookup per artifact.
           type: boolean
           required: false
           default: false
@@ -3368,6 +3454,162 @@ paths:
           $ref: '#/responses/404'
         '500':
           $ref: '#/responses/500'
+  /roles:
+    get:
+      summary: Get roles
+      description: >-
+        List the roles (built-in and custom) with their permissions. Readable by
+        any authenticated user (e.g. to populate member-role pickers), whereas
+        creating, updating and deleting roles is restricted to system admins.
+      tags:
+        - role
+      operationId: ListRole
+      parameters:
+        - $ref: '#/parameters/requestId'
+        - $ref: '#/parameters/query'
+        - $ref: '#/parameters/sort'
+        - $ref: '#/parameters/page'
+        - $ref: '#/parameters/pageSize'
+      responses:
+        '200':
+          description: Success
+          headers:
+            X-Total-Count:
+              description: The total count of roles
+              type: integer
+            Link:
+              description: Link refers to the previous page and next page
+              type: string
+          schema:
+            type: array
+            items:
+              $ref: '#/definitions/Role'
+        '400':
+          $ref: '#/responses/400'
+        '404':
+          $ref: '#/responses/404'
+        '500':
+          $ref: '#/responses/500'
+    post:
+      summary: Create a role
+      description: Create a role
+      tags:
+        - role
+      operationId: CreateRole
+      parameters:
+        - $ref: '#/parameters/requestId'
+        - name: role
+          in: body
+          description: The JSON object of a role.
+          required: true
+          schema:
+            $ref: '#/definitions/RoleCreate'
+      responses:
+        '201':
+          description: Created
+          headers:
+            X-Request-Id:
+              description: The ID of the corresponding request for the response
+              type: string
+            Location:
+              description: The location of the resource
+              type: string
+          schema:
+            $ref: '#/definitions/RoleCreated'
+        '400':
+          $ref: '#/responses/400'
+        '401':
+          $ref: '#/responses/401'
+        '403':
+          $ref: '#/responses/403'
+        '404':
+          $ref: '#/responses/404'
+        '409':
+          $ref: '#/responses/409'
+        '500':
+          $ref: '#/responses/500'
+
+  /roles/{role_id}:
+    get:
+      summary: Get a role
+      description: >-
+        Returns a role (built-in or custom) with its permissions by role ID.
+        Readable by any authenticated user; creating, updating and deleting roles
+        is restricted to system admins.
+      tags:
+        - role
+      operationId: GetRoleByID
+      parameters:
+        - $ref: '#/parameters/requestId'
+        - $ref: '#/parameters/roleId'
+      responses:
+        '200':
+          description: Return matched role information.
+          schema:
+            $ref: '#/definitions/Role'
+        '401':
+          $ref: '#/responses/401'
+        '403':
+          $ref: '#/responses/403'
+        '404':
+          $ref: '#/responses/404'
+        '500':
+          $ref: '#/responses/500'
+    put:
+      summary: Update a role account
+      description: This endpoint updates specific role information by role ID.
+      tags:
+        - role
+      operationId: UpdateRole
+      parameters:
+        - $ref: '#/parameters/requestId'
+        - $ref: '#/parameters/roleId'
+        - name: role
+          in: body
+          description: The JSON object of a role.
+          required: true
+          schema:
+            $ref: '#/definitions/Role'
+      responses:
+        '200':
+          $ref: '#/responses/200'
+        '400':
+          $ref: '#/responses/400'
+        '401':
+          $ref: '#/responses/401'
+        '403':
+          $ref: '#/responses/403'
+        '404':
+          $ref: '#/responses/404'
+        '409':
+          $ref: '#/responses/409'
+        '500':
+          $ref: '#/responses/500'
+    delete:
+      summary: Delete a role account
+      description: This endpoint deletes specific role information by role ID.
+      tags:
+        - role
+      operationId: DeleteRole
+      parameters:
+        - $ref: '#/parameters/requestId'
+        - $ref: '#/parameters/roleId'
+      responses:
+        '200':
+          $ref: '#/responses/200'
+        '400':
+          $ref: '#/responses/400'
+        '401':
+          $ref: '#/responses/401'
+        '403':
+          $ref: '#/responses/403'
+        '404':
+          $ref: '#/responses/404'
+        '412':
+          $ref: '#/responses/412'
+        '500':
+          $ref: '#/responses/500'
+
   '/quotas':
     get:
       summary: List quotas
@@ -3581,6 +3823,7 @@ paths:
           $ref: '#/responses/404'
         '500':
           $ref: '#/responses/500'
+
   /replication/policies:
     get:
       summary: List replication policies
@@ -4202,6 +4445,43 @@ paths:
           $ref: '#/responses/404'
         '500':
           $ref: '#/responses/500'
+  /registries/{id}/preview:
+    post:
+      summary: Preview a copy from the registry
+      description: Resolve what copying a repository reference from the registry with an optional file filter would produce (revision, tags, digest, files), without copying anything. Only registries whose info declares supported_preview support it; others answer 400.
+      tags:
+        - registry
+      operationId: previewRegistryArtifact
+      parameters:
+        - $ref: '#/parameters/requestId'
+        - name: id
+          in: path
+          type: integer
+          format: int64
+          required: true
+          description: Registry ID
+        - name: preview
+          in: body
+          required: true
+          schema:
+            $ref: '#/definitions/RegistryPreviewRequest'
+      responses:
+        '200':
+          description: Success
+          schema:
+            $ref: '#/definitions/RegistryPreview'
+        '400':
+          $ref: '#/responses/400'
+        '401':
+          $ref: '#/responses/401'
+        '403':
+          $ref: '#/responses/403'
+        '404':
+          $ref: '#/responses/404'
+        '409':
+          $ref: '#/responses/409'
+        '500':
+          $ref: '#/responses/500'
   /scans/all/metrics:
     get:
       summary: Get the metrics of the latest scan all process
@@ -4707,6 +4987,80 @@ paths:
         '500':
           $ref: '#/responses/500'
 
+  /system/quota:
+    get:
+      summary: Get the global storage quota
+      description: |
+        Returns the instance-wide storage quota together with the current usage, its source
+        (`accounted` from Harbor's blob table or `measured` on the storage volume), the advisory
+        sum of project quotas and whether the quota is enforced on registry writes.
+        Responds 404 when no global quota is set. Only system administrators, and system robot
+        accounts granted `system-quota:read`, can call this API.
+      operationId: getSystemQuota
+      tags:
+        - systemquota
+      parameters:
+        - $ref: '#/parameters/requestId'
+      responses:
+        '200':
+          description: Successfully retrieved the global storage quota.
+          schema:
+            $ref: '#/definitions/SystemQuota'
+        '401':
+          $ref: '#/responses/401'
+        '403':
+          $ref: '#/responses/403'
+        '404':
+          $ref: '#/responses/404'
+        '500':
+          $ref: '#/responses/500'
+    put:
+      summary: Set the global storage quota
+      description: |
+        Creates or replaces the instance-wide storage quota. The hard limit must be a positive number
+        of bytes for the `storage` resource; use DELETE to unset. When `enforce` is true, registry
+        writes are denied once usage reaches the limit. Only system administrators can call this API.
+      operationId: updateSystemQuota
+      tags:
+        - systemquota
+      parameters:
+        - $ref: '#/parameters/requestId'
+        - name: quota
+          in: body
+          description: The new global storage quota
+          required: true
+          schema:
+            $ref: '#/definitions/SystemQuotaUpdateReq'
+      responses:
+        '200':
+          description: Successfully updated the global storage quota.
+        '400':
+          $ref: '#/responses/400'
+        '401':
+          $ref: '#/responses/401'
+        '403':
+          $ref: '#/responses/403'
+        '422':
+          $ref: '#/responses/422'
+        '500':
+          $ref: '#/responses/500'
+    delete:
+      summary: Unset the global storage quota
+      description: Removes the instance-wide storage quota. Only system administrators can call this API.
+      operationId: deleteSystemQuota
+      tags:
+        - systemquota
+      parameters:
+        - $ref: '#/parameters/requestId'
+      responses:
+        '200':
+          description: Successfully removed the global storage quota.
+        '401':
+          $ref: '#/responses/401'
+        '403':
+          $ref: '#/responses/403'
+        '500':
+          $ref: '#/responses/500'
   /system/CVEAllowlist:
     get:
       summary: Get the system level allowlist of CVE.
@@ -5092,6 +5446,33 @@ paths:
           description: The API server is alive
           schema:
             type: string
+  /branding/favicon:
+    get:
+      operationId: getFavicon
+      summary: Redirect to the tab icon.
+      description: >-
+        Redirects to the browser tab icon for the light or dark color scheme.
+        Without a configured icon it redirects to the stock Harbor icon. This
+        path does not require any authentication.
+      tags:
+        - systeminfo
+      parameters:
+        - $ref: '#/parameters/requestId'
+        - name: theme
+          in: query
+          type: string
+          enum: [light, dark]
+          required: false
+          description: The color scheme of the icon; light when omitted.
+      responses:
+        '302':
+          description: Redirect to the icon.
+          headers:
+            Location:
+              type: string
+              description: The icon URL.
+        '404':
+          $ref: '#/responses/404'
   /retentions/metadatas:
     get:
       summary: Get Retention Metadatas
@@ -5165,6 +5546,8 @@ paths:
           $ref: '#/responses/401'
         '403':
           $ref: '#/responses/403'
+        '404':
+          $ref: '#/responses/404'
         '500':
           $ref: '#/responses/500'
     put:
@@ -5196,6 +5579,8 @@ paths:
           $ref: '#/responses/401'
         '403':
           $ref: '#/responses/403'
+        '404':
+          $ref: '#/responses/404'
         '500':
           $ref: '#/responses/500'
     delete:
@@ -5217,7 +5602,7 @@ paths:
           description: Retention ID.
       responses:
         '200':
-          description: Update Retention Policy successfully.
+          description: Delete Retention Policy successfully, or it does not exist.
         '401':
           $ref: '#/responses/401'
         '403':
@@ -5259,6 +5644,8 @@ paths:
           $ref: '#/responses/401'
         '403':
           $ref: '#/responses/403'
+        '404':
+          $ref: '#/responses/404'
         '500':
           $ref: '#/responses/500'
     get:
@@ -5306,6 +5693,8 @@ paths:
           $ref: '#/responses/401'
         '403':
           $ref: '#/responses/403'
+        '404':
+          $ref: '#/responses/404'
         '500':
           $ref: '#/responses/500'
 
@@ -5346,6 +5735,8 @@ paths:
           $ref: '#/responses/401'
         '403':
           $ref: '#/responses/403'
+        '404':
+          $ref: '#/responses/404'
         '500':
           $ref: '#/responses/500'
 
@@ -5401,6 +5792,8 @@ paths:
           $ref: '#/responses/401'
         '403':
           $ref: '#/responses/403'
+        '404':
+          $ref: '#/responses/404'
         '500':
           $ref: '#/responses/500'
 
@@ -5442,6 +5835,8 @@ paths:
           $ref: '#/responses/401'
         '403':
           $ref: '#/responses/403'
+        '404':
+          $ref: '#/responses/404'
         '500':
           $ref: '#/responses/500'
 
@@ -6364,7 +6759,7 @@ paths:
         - $ref: '#/parameters/pageSize'
         - name: tune_count
           in: query
-          description: Enable to ignore X-Total-Count when the total count > 1000, if the total count is less than 1000, the real total count is returned, else -1.
+          description: Enable to ignore X-Total-Count when the total count > 1000, if the total count is at most 1000, the real total count is returned, else -1.
           type: boolean
           required: false
           default: false
@@ -6400,7 +6795,7 @@ paths:
       summary: Get system or project level permissions info.
       operationId: getPermissions
       description: |
-        This endpoint is for retrieving resource and action info that only provides for admin user(system admin and project admin).
+        This endpoint is for retrieving resource and action info. Any authenticated user can read the project permissions; only a system admin gets the system and role permissions.
       tags:
         - permissions
       parameters:
@@ -6412,8 +6807,6 @@ paths:
             $ref: '#/definitions/Permissions'
         '401':
           $ref: '#/responses/401'
-        '403':
-          $ref: '#/responses/403'
         '404':
           $ref: '#/responses/404'
         '500':
@@ -6554,6 +6947,12 @@ parameters:
     required: true
     type: integer
     format: int64
+  roleId:
+    name: role_id
+    in: path
+    description: Role ID
+    required: true
+    type: integer
   gcId:
     name: gc_id
     in: path
@@ -6882,6 +7281,23 @@ definitions:
         items:
           $ref: '#/definitions/Accessory'
           description: The accessory of the artifact.
+      inherited_accessories:
+        type: array
+        # omitted rather than sent as null, so that responses which did not ask for the
+        # inherited accessories stay exactly as they are today
+        x-omitempty: true
+        description: |
+          The signatures of the parent OCI index(es) that reference this artifact, both
+          cosign and notation. A signature on an index covers the whole index, so a child
+          manifest of a signed index is covered by that signature even though it carries
+          none of its own. These entries describe the parent, not this artifact: their
+          subject_artifact_digest is the index digest, so verifying them against this
+          artifact's digest fails and they are not listed by the referrers API for this
+          digest. Only returned when the with_inherited_accessory query parameter is set
+          to true.
+        items:
+          $ref: '#/definitions/Accessory'
+          description: The accessory inherited from the parent OCI index.
   Tag:
     type: object
     properties:
@@ -7451,6 +7867,16 @@ definitions:
         format: int64
         description: The ID of referenced registry when creating the proxy cache project
         x-nullable: true
+      retention_days:
+        type: integer
+        format: int64
+        minimum: 0
+        maximum: 18250
+        description: >-
+          The number of days since the last pull for the retention policy created with a proxy cache project.
+          Omitted or null uses seven days. Zero is a valid retention threshold and does not disable retention.
+          Only supported when creating a proxy cache project; rejected for ordinary projects and project updates.
+        x-nullable: true
   Project:
     type: object
     properties:
@@ -7552,7 +7978,7 @@ definitions:
         x-nullable: true
       retention_id:
         type: string
-        description: 'The ID of the tag retention policy for the project'
+        description: 'The ID of the tag retention policy for the project.'
         x-nullable: true
       proxy_speed_kb:
         type: string
@@ -7569,6 +7995,14 @@ definitions:
       proxy_referrer_api:
         type: string
         description: 'Whether the proxy cache project should proxy OCI 1.1 referrer API requests to the upstream registry. The valid values are "true", "false".'
+        x-nullable: true
+      proxy_cache_refresh_duration:
+        type: string
+        description: 'Minutes a tag pull is served from the proxy cache without checking the upstream registry. After that the tag is checked with a HEAD request and pulled again only when its digest changed. -1 never re-checks, otherwise 1 to 525600 (one year), defaults to 1440. Only has value when the current project is a proxy cache project.'
+        x-nullable: true
+      proxy_cache_miss_duration:
+        type: string
+        description: 'Minutes an upstream "not found" answer is remembered, so repeated pulls of a missing image do not reach the upstream registry. -1 keeps the answer for 7 days, otherwise 5 to 30, defaults to 10. Only has value when the current project is a proxy cache project.'
         x-nullable: true
       proxy_cache_filter_pattern:
         type: string
@@ -7727,6 +8161,18 @@ definitions:
           Whether to skip execution until the previous active execution finishes,
           avoiding the execution of the same replication rules multiple times in parallel.
         x-isnullable: true # make this field optional to keep backward compatibility
+      revision_tag:
+        type: boolean
+        description: |-
+          Whether each copy also gets the immutable tag "sha-<first 12 hex of the source revision>"
+          next to its moving tags. Only sources whose registry info declares supported_revision_tag accept it.
+        x-isnullable: true
+      dest_repository:
+        type: string
+        description: |-
+          Optional name that replaces the last path component of the source repository before the
+          destination namespace is applied, e.g. "smollm2" copies "HuggingFaceTB/SmolLM2-135M" with
+          dest_namespace "models" to "models/smollm2". The policy must then match one source repository.
   ReplicationTrigger:
     type: object
     properties:
@@ -7748,7 +8194,7 @@ definitions:
         type: string
         description: 'The replication policy filter type.'
       value:
-        description: 'The value of replication policy filter. For name, tag, and resource filters, this should be a string. For label filters, this should be an array of strings.'
+        description: 'The value of replication policy filter. For name, tag, and resource filters, this should be a string. For label filters, this should be an array of strings. For file filters (only on sources that list the "file" filter in their registry info), this is either an object {"include": [patterns], "exclude": [patterns]} or a string of doublestar patterns separated by commas or whitespace, where a leading "!" excludes.'
       decoration:
         type: string
         description: 'matches or excludes the result'
@@ -7789,6 +8235,10 @@ definitions:
       ca_certificate:
         type: string
         description: The PEM-encoded CA certificate for this registry endpoint. If provided, this CA will be used to verify the registry's certificate instead of the system CA pool.
+        x-nullable: true
+      signing_keys:
+        type: string
+        description: Armored OpenPGP public keys that the content of this registry endpoint is signed with.
         x-nullable: true
       description:
         type: string
@@ -7838,6 +8288,10 @@ definitions:
       ca_certificate:
         type: string
         description: The PEM-encoded CA certificate for this registry endpoint.
+        x-nullable: true
+      signing_keys:
+        type: string
+        description: Armored OpenPGP public keys that the content of this registry endpoint is signed with.
         x-nullable: true
   RegistryPing:
     type: object
@@ -7900,16 +8354,132 @@ definitions:
         description: The registry whether support copy by chunk.
         x-omitempty: true
         x-isnullable: true
+      supported_revision_tag:
+        type: boolean
+        description: Whether the registry as a replication source can add the immutable revision tag to copies.
+        x-omitempty: true
+        x-isnullable: true
+      source_only:
+        type: boolean
+        description: Whether the registry can only be a replication source, never a destination.
+        x-omitempty: true
+        x-isnullable: true
+      supported_preview:
+        type: boolean
+        description: Whether the registry can preview a copy without copying, see POST /registries/{id}/preview.
+        x-omitempty: true
+        x-isnullable: true
   RegistryProviderInfo:
     type: object
     description: The registry provider info contains the base info and capability declarations of the registry provider
     properties:
+      supported_preview:
+        type: boolean
+        description: Whether registries of this type can preview a copy, see POST /registries/{id}/preview.
+        x-omitempty: true
+      proxy_only:
+        type: boolean
+        description: Whether registries of this type only back proxy cache projects and cannot be used in replication policies.
+        x-omitempty: true
       endpoint_pattern:
         description: The endpoint pattern
         $ref: '#/definitions/RegistryProviderEndpointPattern'
       credential_pattern:
         description: The credential pattern
         $ref: '#/definitions/RegistryProviderCredentialPattern'
+  RegistryPreviewRequest:
+    type: object
+    required:
+      - repository
+    properties:
+      repository:
+        type: string
+        description: The repository at the source, e.g. a Hugging Face model ID "org/model".
+      reference:
+        type: string
+        description: The tag, branch or revision at the source. Empty means the source default.
+      file_filter:
+        $ref: '#/definitions/FileFilter'
+  FileFilter:
+    type: object
+    description: Doublestar path patterns; a pattern without "/" matches the base name at any depth.
+    properties:
+      include:
+        type: array
+        items:
+          type: string
+      exclude:
+        type: array
+        items:
+          type: string
+  RegistryPreview:
+    type: object
+    description: What a copy of the reference would produce.
+    properties:
+      repository:
+        type: string
+        description: The repository name at the source as used by replication, before destination namespace rewriting.
+      source_id:
+        type: string
+        description: The canonical identifier at the source.
+      reference:
+        type: string
+      revision:
+        type: string
+        description: The immutable source revision the reference resolves to.
+      revision_tag:
+        type: string
+        description: The tag a copy gets when the policy enables revision_tag.
+      source_url:
+        type: string
+      tags:
+        type: array
+        description: The moving tags of the source that point at the revision.
+        items:
+          type: string
+      digest:
+        type: string
+        description: The manifest digest a copy with this filter produces; empty when no file matches.
+      licenses:
+        type: array
+        items:
+          type: string
+      task:
+        type: string
+      last_modified:
+        type: string
+        format: date-time
+        x-nullable: true
+      total_files:
+        type: integer
+      total_size:
+        type: integer
+        format: int64
+      matched_files:
+        type: integer
+      matched_size:
+        type: integer
+        format: int64
+      files:
+        type: array
+        items:
+          $ref: '#/definitions/RegistryPreviewFile'
+  RegistryPreviewFile:
+    type: object
+    properties:
+      path:
+        type: string
+      size:
+        type: integer
+        format: int64
+      class:
+        type: string
+        description: weight, config, code or doc
+      sha256:
+        type: string
+      matched:
+        type: boolean
+        description: Whether the file filter selects the file.
   RegistryProviderEndpointPattern:
     type: object
     description: The registry endpoint pattern
@@ -8036,6 +8606,9 @@ definitions:
       status:
         type: string
         description: The status of the task
+      status_message:
+        type: string
+        description: The status message of the task
       job_id:
         type: string
         description: The ID of the underlying job that the task related to
@@ -8183,6 +8756,103 @@ definitions:
         type: array
         items:
           $ref: '#/definitions/Access'
+  Role:
+    type: object
+    properties:
+      id:
+        type: integer
+        format: int64
+        description: The ID of the role
+      name:
+        type: string
+        description: The name of the role
+      role_mask:
+        type: integer
+        description: The mask of the role, not used
+      role_code:
+        type: string
+        description: The code of the role, not used
+      permissions:
+        type: array
+        items:
+          $ref: '#/definitions/RolePermission'
+      is_builtin:
+        type: boolean
+        description: Whether this is a role Harbor ships. Project admin (role 1) can be neither modified nor deleted. The other built-in roles can be edited like custom roles and deleted while no project member holds them.
+      description:
+        type: string
+        description: Human-readable description of the role
+      modified:
+        type: boolean
+        description: Whether the role has been modified since creation
+      created_by:
+        type: string
+        description: Username of the admin who created the role
+      created_at:
+        type: string
+        format: date-time
+        x-nullable: true
+        description: When the role was created. Absent for the roles Harbor ships, which a migration creates rather than a user.
+      modified_by:
+        type: string
+        description: Username of the admin who last modified the role
+      modified_at:
+        type: string
+        format: date-time
+        x-nullable: true
+        description: When the role was last modified. Absent when no modification timestamp has been recorded.
+  RoleCreate:
+    type: object
+    description: The request for role creation.
+    properties:
+      name:
+        type: string
+        description: The name of the role
+      role_mask:
+        type: integer
+        description: The mask of the role, not used
+      role_code:
+        type: string
+        description: The code of the role, not used
+      description:
+        type: string
+        description: Human-readable description of the role
+      permissions:
+        type: array
+        items:
+          $ref: '#/definitions/RolePermission'
+  RoleCreated:
+    type: object
+    description: The response for role creation.
+    properties:
+      id:
+        type: integer
+        format: int64
+        description: The ID of the role
+      name:
+        type: string
+        description: The name of the role
+      secret:
+        type: string
+        description: The secret of the role
+      creation_time:
+        type: string
+        format: date-time
+        description: The creation time of the role.
+  RolePermission:
+    type: object
+    properties:
+      kind:
+        type: string
+        description: The kind of the permission
+      namespace:
+        type: string
+        description: The namespace of the permission
+      access:
+        type: array
+        items:
+          $ref: '#/definitions/Access'
+
   Access:
     type: object
     properties:
@@ -8195,6 +8865,7 @@ definitions:
       effect:
         type: string
         description: The effect of the access
+
   RobotCreateV1:
     type: object
     properties:
@@ -8223,9 +8894,78 @@ definitions:
         type: integer
         format: int64
         description: Free volume size.
+  FeatureList:
+    type: object
+    properties:
+      sections:
+        type: array
+        items:
+          $ref: '#/definitions/FeatureSection'
+      features:
+        type: array
+        items:
+          $ref: '#/definitions/Feature'
+  FeatureSection:
+    type: object
+    properties:
+      id:
+        type: string
+      title:
+        type: string
+        description: Display title, an i18n key or plain text.
+      description:
+        type: string
+        description: Display description, an i18n key or plain text.
+      link_text:
+        type: string
+      link:
+        type: string
+        description: Link resolved for the current state, for example a prefilled mailto URL.
+  Feature:
+    type: object
+    properties:
+      key:
+        type: string
+        description: The configuration key, also used as the flag key.
+      section:
+        type: string
+      name:
+        type: string
+        description: Display name, an i18n key or plain text.
+      description:
+        type: string
+        description: Display description, an i18n key or plain text.
+      beta:
+        type: boolean
+        x-omitempty: false
+      enabled:
+        type: boolean
+        x-omitempty: false
+        description: The effective state.
+      editable:
+        type: boolean
+        x-omitempty: false
+      locked_by:
+        type: string
+        description: The environment variable or CONFIG_OVERWRITE_JSON when the feature cannot be changed in Harbor.
+  FeatureUpdate:
+    type: object
+    required:
+      - enabled
+    properties:
+      enabled:
+        type: boolean
+        x-nullable: true
   GeneralInfo:
     type: object
     properties:
+      features:
+        type: object
+        x-nullable: true
+        x-omitempty: true
+        description: The effective state of every registered feature toggle, keyed by configuration key.
+        additionalProperties:
+          type: boolean
       banner_message:
         type: string
         x-nullable: true
@@ -8686,6 +9426,79 @@ definitions:
       hard:
         $ref: "#/definitions/ResourceList"
         description: The new hard limits for the quota
+
+  SystemQuotaHard:
+    type: object
+    description: The hard limit of the global storage quota
+    required:
+      - storage
+    properties:
+      storage:
+        type: integer
+        format: int64
+        minimum: 1
+        description: The storage limit in bytes, at most 1024 TiB
+
+  SystemQuotaUpdateReq:
+    type: object
+    description: The request body for setting the global storage quota
+    required:
+      - hard
+      - enforce
+    properties:
+      hard:
+        $ref: "#/definitions/SystemQuotaHard"
+      enforce:
+        type: boolean
+        description: Deny registry writes once usage reaches the limit
+        x-omitempty: false
+
+  SystemQuota:
+    type: object
+    description: The global storage quota and its effective usage
+    properties:
+      hard:
+        $ref: "#/definitions/ResourceList"
+        description: The hard limit in bytes
+        x-omitempty: false
+      used:
+        $ref: "#/definitions/ResourceList"
+        description: The current usage in bytes
+        x-omitempty: false
+      free:
+        type: integer
+        format: int64
+        description: Bytes left below the hard limit, never negative
+        x-omitempty: false
+      used_source:
+        type: string
+        description: Where the usage value comes from
+        enum:
+          - accounted
+          - measured
+        x-omitempty: false
+      measured_at:
+        type: string
+        format: date-time
+        description: When the usage was measured on the storage volume, only set for the measured source
+      allocated:
+        type: integer
+        format: int64
+        description: The sum of the finite storage limits assigned to projects, advisory only
+        x-omitempty: false
+      unlimited_projects:
+        type: integer
+        format: int64
+        description: The number of projects without a storage limit
+        x-omitempty: false
+      enforce:
+        type: boolean
+        description: Whether registry writes are denied once usage reaches the limit
+        x-omitempty: false
+      update_time:
+        type: string
+        format: date-time
+        description: The last time the quota was set
 
   QuotaRefObject:
     type: object
@@ -9420,6 +10233,9 @@ definitions:
       disabled_audit_log_event_types:
         $ref: '#/definitions/StringConfigItem'
         description: The audit log event types to skip to log in database
+      default_project_name:
+        $ref: '#/definitions/StringConfigItem'
+        description: The project that catches repositories pushed or pulled without a project segment. Empty disables the fallback.
   Configurations:
     type: object
     properties:
@@ -9718,6 +10534,11 @@ definitions:
         description: the list to disable log audit event types.
         x-omitempty: true
         x-isnullable: true
+      default_project_name:
+        type: string
+        description: The project that catches repositories pushed or pulled without a project segment. Empty disables the fallback.
+        x-omitempty: true
+        x-isnullable: true
   StringConfigItem:
     type: object
     properties:
@@ -9935,6 +10756,12 @@ definitions:
         description: The project level permissions
         items:
           $ref: '#/definitions/Permission'
+      role:
+        type: array
+        description: The role project level permissions
+        items:
+          $ref: '#/definitions/Permission'
+
   OIDCCliSecretReq:
     type: object
     properties:

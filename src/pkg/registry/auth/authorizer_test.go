@@ -19,7 +19,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -105,6 +107,34 @@ func TestInitialize_BearerWithPathPrefix(t *testing.T) {
 	assert.NotNil(t, a.authorizer)
 }
 
+// The race detector reports this test when the authorizer is read without the lock
+func TestModify_ParallelFirstRequests(t *testing.T) {
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/token" {
+			fmt.Fprintf(w, `{"token":"t","expires_in":300,"issued_at":%q}`, time.Now().UTC().Format(time.RFC3339))
+			return
+		}
+		w.Header().Set("Www-Authenticate", fmt.Sprintf(`Bearer realm="%s/token",service="test"`, server.URL))
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer server.Close()
+
+	a := NewAuthorizer("user", "pass", true)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Go(func() {
+			<-start
+			req, _ := http.NewRequest(http.MethodGet, server.URL+"/v2/library/nginx/manifests/latest", nil)
+			assert.NoError(t, a.Modify(req))
+			assert.Equal(t, "Bearer t", req.Header.Get("Authorization"))
+		})
+	}
+	close(start)
+	wg.Wait()
+}
+
 func TestIsTarget_NoPathPrefix(t *testing.T) {
 	a := &authorizer{}
 	a.url, _ = parseURL("http://registry.example.com/v2/")
@@ -128,6 +158,14 @@ func TestIsTarget_WithPathPrefix(t *testing.T) {
 
 	req, _ = http.NewRequest(http.MethodGet, "http://s3.amazonaws.com/bucket/layer.tar.gz", nil)
 	assert.False(t, a.isTarget(req))
+}
+
+func TestIsTarget_HostCaseInsensitive(t *testing.T) {
+	a := &authorizer{}
+	a.url, _ = parseURL("http://registry.example.com/v2/")
+
+	req, _ := http.NewRequest(http.MethodGet, "http://Registry.Example.COM/v2/library/nginx/manifests/latest", nil)
+	assert.True(t, a.isTarget(req))
 }
 
 func parseURL(raw string) (*url.URL, error) {

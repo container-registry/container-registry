@@ -10,6 +10,10 @@ and jobservice. It also includes PostgreSQL/pgx monitoring available in the
 [8gcr Harbor distribution](https://container-registry.com/8gcr/), with a visible
 feature note and panel tooltips explaining empty results on standard Harbor.
 
+For vulnerability data per CVE, project and repository, see the
+[Security Hub dashboard](security-hub.md). It uses the Infinity datasource
+instead of Prometheus.
+
 ## Preview
 
 Overview and Runtime, with shared datasource, cluster and namespace selectors:
@@ -73,7 +77,7 @@ the service label described above.
 2. In Grafana, open **Dashboards → New → Import**, upload the JSON and import it.
 3. Choose the Prometheus **Data source**, then Cluster and Namespace at the top.
 
-With the [Harbor Next Helm chart](../../deploy/chart/README.md), set
+With the [8gcr Helm chart](../../deploy/chart/README.md), set
 `metrics.grafanaDashboard.enabled: true`. The chart embeds the same JSON in a
 ConfigMap for a Grafana dashboard sidecar, such as the one in kube-prometheus-stack.
 The sidecar must watch the ConfigMap's namespace and labels. See the

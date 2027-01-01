@@ -17,6 +17,7 @@ package handler
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,6 +28,7 @@ import (
 
 	"github.com/goharbor/harbor/src/common"
 	"github.com/goharbor/harbor/src/common/rbac"
+	"github.com/goharbor/harbor/src/common/rbac/system"
 	"github.com/goharbor/harbor/src/common/security"
 	"github.com/goharbor/harbor/src/common/security/local"
 	robotSec "github.com/goharbor/harbor/src/common/security/robot"
@@ -50,6 +52,7 @@ import (
 	"github.com/goharbor/harbor/src/pkg/audit"
 	"github.com/goharbor/harbor/src/pkg/auditext"
 	"github.com/goharbor/harbor/src/pkg/member"
+	pkgProject "github.com/goharbor/harbor/src/pkg/project"
 	"github.com/goharbor/harbor/src/pkg/project/metadata"
 	pkgModels "github.com/goharbor/harbor/src/pkg/project/models"
 	"github.com/goharbor/harbor/src/pkg/quota/types"
@@ -62,42 +65,49 @@ import (
 	operation "github.com/goharbor/harbor/src/server/v2.0/restapi/operations/project"
 )
 
-// for the proxy cache type project, we will create a 7 days retention policy for it by default
-const defaultDaysToRetentionForProxyCacheProject = 7
+const (
+	// for the proxy cache type project, we will create a 7 days retention policy for it by default
+	defaultDaysToRetentionForProxyCacheProject = 7
+	maxDaysToRetentionForProxyCacheProject     = 18250 // 50 years, matching the API and portal limit
+)
 
 func newProjectAPI() *projectAPI {
 	return &projectAPI{
-		auditMgr:      audit.Mgr,
-		artCtl:        artifact.Ctl,
-		auditextMgr:   auditext.Mgr,
-		metadataMgr:   pkg.ProjectMetaMgr,
-		userCtl:       user.Ctl,
-		repositoryCtl: repository.Ctl,
-		projectCtl:    project.Ctl,
-		memberMgr:     member.Mgr,
-		quotaCtl:      quota.Ctl,
-		robotMgr:      robot.Mgr,
-		preheatCtl:    preheat.Ctl,
-		retentionCtl:  retention.Ctl,
-		scannerCtl:    scanner.DefaultController,
+		auditMgr:       audit.Mgr,
+		artCtl:         artifact.Ctl,
+		auditextMgr:    auditext.Mgr,
+		metadataMgr:    pkg.ProjectMetaMgr,
+		userCtl:        user.Ctl,
+		repositoryCtl:  repository.Ctl,
+		projectCtl:     project.Ctl,
+		memberMgr:      member.Mgr,
+		quotaCtl:       quota.Ctl,
+		robotMgr:       robot.Mgr,
+		preheatCtl:     preheat.Ctl,
+		retentionCtl:   retention.Ctl,
+		scannerCtl:     scanner.DefaultController,
+		defaultProject: config.StoredDefaultProjectName,
+		deleteLock:     pkgProject.WithDeleteLock,
 	}
 }
 
 type projectAPI struct {
 	BaseAPI
-	auditMgr      audit.Manager
-	auditextMgr   auditext.Manager
-	artCtl        artifact.Controller
-	metadataMgr   metadata.Manager
-	userCtl       user.Controller
-	repositoryCtl repository.Controller
-	projectCtl    project.Controller
-	memberMgr     member.Manager
-	quotaCtl      quota.Controller
-	robotMgr      robot.Manager
-	preheatCtl    preheat.Controller
-	retentionCtl  retention.Controller
-	scannerCtl    scanner.Controller
+	auditMgr       audit.Manager
+	auditextMgr    auditext.Manager
+	artCtl         artifact.Controller
+	metadataMgr    metadata.Manager
+	userCtl        user.Controller
+	repositoryCtl  repository.Controller
+	projectCtl     project.Controller
+	memberMgr      member.Manager
+	quotaCtl       quota.Controller
+	robotMgr       robot.Manager
+	preheatCtl     preheat.Controller
+	retentionCtl   retention.Controller
+	scannerCtl     scanner.Controller
+	defaultProject func(context.Context) (string, error)
+	deleteLock     func(context.Context, int64, func(context.Context) error) error
 }
 
 func (a *projectAPI) CreateProject(ctx context.Context, params operation.CreateProjectParams) middleware.Responder {
@@ -170,6 +180,8 @@ func (a *projectAPI) CreateProject(ctx context.Context, params operation.CreateP
 		req.Metadata.MaxUpstreamConn = nil
 		req.Metadata.ProxyCacheFilterPattern = nil
 		req.Metadata.ProxyCacheFilterKind = nil
+		req.Metadata.ProxyCacheRefreshDuration = nil
+		req.Metadata.ProxyCacheMissDuration = nil
 	}
 
 	// ignore enable_content_trust metadata for proxy cache project
@@ -178,7 +190,7 @@ func (a *projectAPI) CreateProject(ctx context.Context, params operation.CreateP
 		req.Metadata.EnableContentTrust = nil
 	}
 
-	// validate the RetentionID, RegistryID and StorageLimit in the body of the request
+	// validate the retention settings, RegistryID and StorageLimit in the body of the request
 	if err := a.validateProjectReq(ctx, req); err != nil {
 		return a.SendError(ctx, err)
 	}
@@ -244,12 +256,12 @@ func (a *projectAPI) CreateProject(ctx context.Context, params operation.CreateP
 	// RegistryID is provided in the request body and it's valid,
 	// create a default retention policy for proxy project
 	if req.RegistryID != nil {
-		plc := policy.WithNDaysSinceLastPull(projectID, defaultDaysToRetentionForProxyCacheProject)
-		retentionCtx, err := a.retentionContext(ctx, secCtx, ownerID)
-		if err != nil {
-			return a.SendError(ctx, err)
+		days := defaultDaysToRetentionForProxyCacheProject
+		if req.RetentionDays != nil {
+			days = int(*req.RetentionDays)
 		}
-		retentionID, err := a.retentionCtl.CreateRetention(retentionCtx, plc)
+		plc := policy.WithNDaysSinceLastPull(projectID, days)
+		retentionID, err := a.retentionCtl.CreateRetention(ctx, plc)
 		if err != nil {
 			return a.SendError(ctx, err)
 		}
@@ -269,39 +281,28 @@ func (a *projectAPI) CreateProject(ctx context.Context, params operation.CreateP
 	return operation.NewCreateProjectCreated().WithLocation(location)
 }
 
-func (a *projectAPI) retentionContext(
-	ctx context.Context,
-	secCtx security.Context,
-	ownerID int,
-) (context.Context, error) {
-	_, isRobot := secCtx.(*robotSec.SecurityContext)
-	if !isRobot && !secCtx.IsSolutionUser() {
-		return ctx, nil
-	}
-
-	owner, err := a.userCtl.Get(ctx, ownerID, nil)
-	if err != nil {
-		return nil, fmt.Errorf("failed to load proxy project owner %d: %w", ownerID, err)
-	}
-	return security.NewContext(ctx, local.NewSecurityContext(owner)), nil
-}
-
 func (a *projectAPI) DeleteProject(ctx context.Context, params operation.DeleteProjectParams) middleware.Responder {
 	projectNameOrID := parseProjectNameOrID(params.ProjectNameOrID, params.XIsResourceName)
 	if err := a.RequireProjectAccess(ctx, projectNameOrID, rbac.ActionDelete); err != nil {
 		return a.SendError(ctx, err)
 	}
 
-	p, result, err := a.deletable(ctx, projectNameOrID)
+	p, err := a.projectCtl.Get(ctx, projectNameOrID)
 	if err != nil {
 		return a.SendError(ctx, err)
 	}
-
-	if !result.Deletable {
-		return a.SendError(ctx, errors.PreconditionFailedError(errors.New(result.Message)))
-	}
-
-	if err := a.projectCtl.Delete(ctx, p.ProjectID); err != nil {
+	// only this project's row is locked, so deletes of other projects run in parallel
+	err = a.deleteLock(ctx, p.ProjectID, func(ctx context.Context) error {
+		_, result, err := a.deletable(ctx, p.ProjectID)
+		if err != nil {
+			return err
+		}
+		if !result.Deletable {
+			return errors.PreconditionFailedError(errors.New(result.Message))
+		}
+		return a.projectCtl.Delete(ctx, p.ProjectID)
+	})
+	if err != nil {
 		return a.SendError(ctx, err)
 	}
 
@@ -445,7 +446,7 @@ func (a *projectAPI) GetProjectSummary(ctx context.Context, params operation.Get
 }
 
 func (a *projectAPI) HeadProject(ctx context.Context, params operation.HeadProjectParams) middleware.Responder {
-	if err := a.RequireProjectAccess(ctx, params.ProjectName, rbac.ActionRead); err != nil {
+	if err := a.RequireAuthenticated(ctx); err != nil {
 		return a.SendError(ctx, err)
 	}
 
@@ -575,6 +576,15 @@ func (a *projectAPI) UpdateProject(ctx context.Context, params operation.UpdateP
 		return a.SendError(ctx, err)
 	}
 
+	if params.Project.RetentionDays != nil {
+		return a.SendError(ctx, errors.BadRequestError(nil).WithMessage("retention_days is only supported when creating a proxy cache project"))
+	}
+
+	// registry_id can only be set when creating a project, allow the current value to be sent back unchanged
+	if params.Project.RegistryID != nil && *params.Project.RegistryID != p.RegistryID {
+		return a.SendError(ctx, errors.BadRequestError(nil).WithMessage("registry_id can not be changed after the project is created"))
+	}
+
 	if params.Project.CVEAllowlist != nil {
 		if params.Project.CVEAllowlist.ProjectID == 0 {
 			// project_id in cve_allowlist not provided or provided as 0, let it to be the id of the project which will be updating
@@ -595,13 +605,34 @@ func (a *projectAPI) UpdateProject(ctx context.Context, params operation.UpdateP
 		params.Project.Metadata.MaxUpstreamConn = nil
 		params.Project.Metadata.ProxyCacheFilterPattern = nil
 		params.Project.Metadata.ProxyCacheFilterKind = nil
+		params.Project.Metadata.ProxyCacheRefreshDuration = nil
+		params.Project.Metadata.ProxyCacheMissDuration = nil
+	}
+	if params.Project.Metadata != nil {
+		if err := validateProxyCacheDurations(params.Project.Metadata); err != nil {
+			return a.SendError(ctx, err)
+		}
 	}
 
 	// ignore enable_content_trust metadata for proxy cache project
 	// see https://github.com/goharbor/harbor/issues/12940 to get more info
 	if params.Project.Metadata != nil && p.IsProxy() {
 		params.Project.Metadata.EnableContentTrust = nil
-		if err := validateProxyCacheRepositoryFilter(params.Project.Metadata); err != nil {
+	}
+	// the filter keys are validated against the stored ones and written under the project row lock
+	filterMeta := takeProxyCacheFilter(params.Project.Metadata)
+	if len(filterMeta) > 0 {
+		// reject an invalid filter before any other change is saved; the locked write below re-checks it
+		stored, err := a.metadataMgr.Get(ctx, p.ProjectID, pkgModels.ProMetaProxyCacheFilterPattern, pkgModels.ProMetaProxyCacheFilterKind)
+		if err != nil {
+			return a.SendError(ctx, err)
+		}
+		effective := maps.Clone(stored)
+		if effective == nil {
+			effective = map[string]string{}
+		}
+		maps.Copy(effective, filterMeta)
+		if err := validateProxyCacheFilterMetadata(effective); err != nil {
 			return a.SendError(ctx, err)
 		}
 	}
@@ -623,6 +654,13 @@ func (a *projectAPI) UpdateProject(ctx context.Context, params operation.UpdateP
 
 	if err := a.projectCtl.Update(ctx, p); err != nil {
 		return a.SendError(ctx, err)
+	}
+	// write the filter last: projectCtl.Update reads metadata through the cache, which
+	// must not see the uncommitted filter of a request that may still be rolled back
+	if len(filterMeta) > 0 {
+		if err := a.metadataMgr.UpdateWithValidation(ctx, p.ProjectID, filterMeta, validateProxyCacheFilterMetadata); err != nil {
+			return a.SendError(ctx, err)
+		}
 	}
 
 	return operation.NewUpdateProjectOK()
@@ -680,9 +718,18 @@ func (a *projectAPI) ListScannerCandidatesOfProject(ctx context.Context, params 
 		return a.SendError(ctx, err)
 	}
 
+	hasAdminPermission := false
+	if secCtx, err := a.GetSecurityContext(ctx); err == nil && secCtx != nil {
+		hasAdminPermission = secCtx.IsSysAdmin() || secCtx.Can(ctx, rbac.ActionList, system.NewNamespace().Resource(rbac.ResourceScanner))
+	}
+
 	payload := make([]*models.ScannerRegistration, len(scanners))
 	for i, scanner := range scanners {
-		payload[i] = model.NewScannerRegistration(scanner).ToSwagger(ctx)
+		s := model.NewScannerRegistration(scanner).ToSwagger(ctx)
+		if s != nil && !hasAdminPermission {
+			s.URL = ""
+		}
+		payload[i] = s
 	}
 
 	return operation.NewListScannerCandidatesOfProjectOK().
@@ -734,7 +781,7 @@ func (a *projectAPI) ListArtifactsOfProject(ctx context.Context, params operatio
 
 	// set option
 	option := option(params.WithTag, params.WithImmutableStatus,
-		params.WithLabel, params.WithAccessory, params.LatestInRepository)
+		params.WithLabel, params.WithAccessory, params.LatestInRepository, params.WithInheritedAccessory)
 
 	var total int64
 	// list artifacts according to the query and option
@@ -795,8 +842,15 @@ func (a *projectAPI) deletable(ctx context.Context, projectNameOrID any) (*proje
 		return nil, nil, err
 	}
 
+	defaultProject, err := a.defaultProject(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
 	result := &models.ProjectDeletable{Deletable: true}
-	if p.RepoCount > 0 {
+	if p.Name == defaultProject {
+		result.Deletable = false
+		result.Message = "the project is the default project for pushes without a project, change Default Project in System Settings first"
+	} else if p.RepoCount > 0 {
 		result.Deletable = false
 		result.Message = "the project contains repositories, cannot be deleted"
 	}
@@ -818,6 +872,15 @@ func (a *projectAPI) getProject(ctx context.Context, projectNameOrID any, option
 }
 
 func (a *projectAPI) validateProjectReq(ctx context.Context, req *models.ProjectReq) error {
+	if req.RetentionDays != nil {
+		if req.RegistryID == nil {
+			return errors.BadRequestError(nil).WithMessage("retention_days is only supported when creating a proxy cache project")
+		}
+		if *req.RetentionDays < 0 || *req.RetentionDays > maxDaysToRetentionForProxyCacheProject {
+			return errors.BadRequestError(nil).WithMessagef("retention_days must be between 0 and %d", maxDaysToRetentionForProxyCacheProject)
+		}
+	}
+
 	if req.Metadata.RetentionID != nil && *req.Metadata.RetentionID != "" {
 		return errors.BadRequestError(fmt.Errorf("the retention_id in the request's payload when creating a project should be omitted, alternatively passing an empty string"))
 	}
@@ -829,6 +892,9 @@ func (a *projectAPI) validateProjectReq(ctx context.Context, req *models.Project
 
 		registry, err := registry.Ctl.Get(ctx, *req.RegistryID)
 		if err != nil {
+			if errors.IsNotFoundErr(err) {
+				return errors.BadRequestError(nil).WithMessagef("registry %d not found", *req.RegistryID)
+			}
 			return fmt.Errorf("failed to get the registry %d: %v", *req.RegistryID, err)
 		}
 
@@ -839,6 +905,9 @@ func (a *projectAPI) validateProjectReq(ctx context.Context, req *models.Project
 
 		if !permitted {
 			return errors.BadRequestError(fmt.Errorf("unsupported registry type %s", registry.Type))
+		}
+		if err := requireRegistryType(ctx, registry.Type); err != nil {
+			return err
 		}
 
 		// validate metadata.proxy_speed_kb. It should be an int32
@@ -857,6 +926,10 @@ func (a *projectAPI) validateProjectReq(ctx context.Context, req *models.Project
 		if err := validateProxyCacheRepositoryFilter(req.Metadata); err != nil {
 			return err
 		}
+
+		if err := validateProxyCacheDurations(req.Metadata); err != nil {
+			return err
+		}
 	}
 
 	if req.StorageLimit != nil {
@@ -866,6 +939,27 @@ func (a *projectAPI) validateProjectReq(ctx context.Context, req *models.Project
 		}
 	}
 
+	return nil
+}
+
+// validateProxyCacheDurations normalizes the refresh and miss durations, rejecting 0 and out-of-range values
+func validateProxyCacheDurations(metadata *models.ProjectMetadata) error {
+	if metadata == nil {
+		return nil
+	}
+	for key, val := range map[string]*string{
+		pkgModels.ProMetaProxyCacheRefreshDuration: metadata.ProxyCacheRefreshDuration,
+		pkgModels.ProMetaProxyCacheMissDuration:    metadata.ProxyCacheMissDuration,
+	} {
+		if val == nil {
+			continue
+		}
+		v, err := pkgModels.ParseProxyCacheDuration(key, *val)
+		if err != nil {
+			return errors.BadRequestError(nil).WithMessagef("metadata.%v", err)
+		}
+		*val = strconv.FormatInt(v, 10)
+	}
 	return nil
 }
 
@@ -891,6 +985,23 @@ func validateProxyCacheRepositoryFilter(metadata *models.ProjectMetadata) error 
 			WithMessagef("metadata.proxy_cache_filter_pattern is invalid for kind %q: %v", filterKind, err)
 	}
 	return nil
+}
+
+// takeProxyCacheFilter removes the filter fields from metadata and returns them as metadata keys.
+func takeProxyCacheFilter(metadata *models.ProjectMetadata) map[string]string {
+	filter := map[string]string{}
+	if metadata == nil {
+		return filter
+	}
+	if metadata.ProxyCacheFilterPattern != nil {
+		filter[pkgModels.ProMetaProxyCacheFilterPattern] = *metadata.ProxyCacheFilterPattern
+		metadata.ProxyCacheFilterPattern = nil
+	}
+	if metadata.ProxyCacheFilterKind != nil {
+		filter[pkgModels.ProMetaProxyCacheFilterKind] = *metadata.ProxyCacheFilterKind
+		metadata.ProxyCacheFilterKind = nil
+	}
+	return filter
 }
 
 func (a *projectAPI) populateProperties(ctx context.Context, p *project.Project) error {

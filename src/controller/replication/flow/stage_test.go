@@ -20,8 +20,10 @@ import (
 	"github.com/stretchr/testify/suite"
 
 	repctlmodel "github.com/goharbor/harbor/src/controller/replication/model"
+	"github.com/goharbor/harbor/src/jobservice/job"
 	"github.com/goharbor/harbor/src/pkg/reg/adapter"
 	"github.com/goharbor/harbor/src/pkg/reg/model"
+	"github.com/goharbor/harbor/src/pkg/task"
 	"github.com/goharbor/harbor/src/testing/mock"
 )
 
@@ -113,6 +115,21 @@ func (s *stageTestSuite) TestAssembleDestinationResources() {
 	s.Equal("test/hello-world", res[0].Metadata.Repository.Name)
 	s.Equal(1, len(res[0].Metadata.Vtags))
 	s.Equal("latest", res[0].Metadata.Vtags[0])
+
+	policy.DestRepository = "my-model"
+	res, err = assembleDestinationResources(resources, policy, "")
+	s.Require().Nil(err)
+	s.Equal("test/my-model", res[0].Metadata.Repository.Name)
+
+	policy.DestNamespace = ""
+	res, err = assembleDestinationResources(resources, policy, "")
+	s.Require().Nil(err)
+	s.Equal("library/my-model", res[0].Metadata.Repository.Name)
+
+	second := *resources[0]
+	second.Metadata = &model.ResourceMetadata{Repository: &model.Repository{Name: "library/other"}}
+	_, err = assembleDestinationResources(append(resources, &second), policy, "")
+	s.Error(err)
 }
 
 func (s *stageTestSuite) TestReplaceNamespace() {
@@ -195,6 +212,23 @@ func (s *stageTestSuite) TestReplaceNamespace() {
 	result, err = replaceNamespace(repository, namespace, replaceCount, "")
 	s.Require().Nil(err)
 	s.Equal("n/a", result)
+}
+
+func (s *stageTestSuite) TestGetReplicationJobName() {
+	// nil execution defaults to standard replication
+	s.Equal(job.ReplicationVendorType, getReplicationJobName(nil))
+
+	// manual execution
+	manualExec := &task.Execution{Trigger: task.ExecutionTriggerManual}
+	s.Equal(job.ReplicationVendorType, getReplicationJobName(manualExec))
+
+	// scheduled execution
+	schedExec := &task.Execution{Trigger: task.ExecutionTriggerSchedule}
+	s.Equal(job.ReplicationVendorType, getReplicationJobName(schedExec))
+
+	// event-triggered execution
+	eventExec := &task.Execution{Trigger: task.ExecutionTriggerEvent}
+	s.Equal(job.EventReplicationVendorType, getReplicationJobName(eventExec))
 }
 
 func TestStage(t *testing.T) {

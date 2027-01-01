@@ -73,6 +73,9 @@ type DAO interface {
 	// DeleteProjectBlob delete project blob
 	DeleteProjectBlob(ctx context.Context, projectID int64, blobIDs ...int64) error
 
+	// LockProjectBlobs locks the links between the project and the blobs, and returns the blobs whose link it locked
+	LockProjectBlobs(ctx context.Context, projectID int64, blobs []*models.Blob) ([]*models.Blob, error)
+
 	// ExistProjectBlob returns true when ProjectBlob exist
 	ExistProjectBlob(ctx context.Context, projectID int64, blobDigest string) (bool, error)
 
@@ -384,6 +387,24 @@ func (d *dao) DeleteProjectBlob(ctx context.Context, projectID int64, blobIDs ..
 
 	_, err = qs.Delete()
 	return err
+}
+
+func (d *dao) LockProjectBlobs(ctx context.Context, projectID int64, blobs []*models.Blob) ([]*models.Blob, error) {
+	o, err := orm.FromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	params := []any{projectID}
+	for _, blob := range blobs {
+		params = append(params, blob.ID)
+	}
+	sql := fmt.Sprintf(`SELECT b.id, b.digest FROM project_blob pb JOIN blob b ON b.id = pb.blob_id
+WHERE pb.project_id = ? AND pb.blob_id IN (%s) ORDER BY pb.blob_id FOR UPDATE OF pb`, orm.ParamPlaceholderForIn(len(blobs)))
+	var locked []*models.Blob
+	if _, err := o.Raw(sql, params...).QueryRows(&locked); err != nil {
+		return nil, err
+	}
+	return locked, nil
 }
 
 func (d *dao) DeleteBlob(ctx context.Context, id int64) error {

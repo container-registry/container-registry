@@ -1,4 +1,4 @@
-# Contributing to the Harbor Next Helm Chart
+# Contributing to the 8gcr Helm Chart
 
 This guide covers everything specific to working on the chart in
 `deploy/chart/`. Repo-wide rules — Conventional Commits, DCO sign-off,
@@ -81,6 +81,34 @@ surface", but its shape follows what the process consumes:
 | core, exporter, trivy | env vars | nested map flattened by the `harbor.toEnvVars` helper into `UPPER_SNAKE_CASE` env vars, delivered via `envFrom`; `<component>.secret` is the same idea for sensitive keys |
 | registry, jobservice | a config file | the **verbatim config-file body** (YAML passthrough); `jobservice.env` carries supplementary env vars |
 | portal | nginx.conf | none — not key-value-driven, so `portal.existingConfigMap` is its only customization |
+
+Env precedence, lowest first: chart defaults, `global.env` (core and
+jobservice), `<component>.config` (`jobservice.env` for jobservice),
+`<component>.secret`, `<component>.extraEnv`. Build env ConfigMaps with
+`harbor.mergedEnv` so a key exists once; appending a user block after chart
+keys renders duplicate keys, which Helm resolves silently and strict YAML
+parsers reject. Chart env on the pod spec itself (explicit `env:` beats
+`envFrom`) must drop names the user claims in the passthrough, as exporter
+and trivy do. What stays pinned is per component: trivy keeps its listen
+address and Redis wiring, while the exporter lets the passthrough override
+everything, including its database and Redis credentials. In the core and
+jobservice Secrets, `<component>.secret` replaces `HARBOR_ADMIN_PASSWORD`
+and `SECRET_KEY`, but not credentials that must match other components
+(`CSRF_KEY`, `REGISTRY_CREDENTIAL_PASSWORD`, `JOBSERVICE_SECRET`, the core
+secret and token pair); `harbor.secretEnvMerged` keeps one copy of each key.
+Set those through their typed values or `existing*` Secrets. Set
+`SCANNER_TRIVY_GITHUB_TOKEN` through `trivy.secret` or `trivy.gitHubToken`,
+both stored in a Secret; a copy in `trivy.config` lands in a ConfigMap and
+never replaces the Secret-backed token. `<component>.config` maps render
+into ConfigMaps and are not checked, so never put credentials there.
+
+`task helm:schema-check` fails when `values.yaml` gains a path that is not
+in `.values-keys`, or loses one that is. Subcharts and the passthrough maps
+directly under a component count as one path. Regenerate the baseline only
+for chart wiring (Kubernetes fields, resources, chart behavior), never for a
+Harbor setting the passthrough reaches, and never to remove a value outside
+a chart major:
+`ys tools/typed-values-gate.ys values.yaml .values-keys write`.
 
 ### Three customization tiers
 
@@ -305,38 +333,53 @@ release must keep working.
 
 ## Versioning and Releases
 
-The chart releases on its own line, independent of the app (repo)
-version. A dedicated release-please instance, configured by
-`release-please-config-chart.json` and `.release-please-manifest-chart.json`,
-watches commits scoped to `deploy/chart/` and opens a
-`chore: release harbor chart X.Y.Z` PR (labelled `chart-release:
-pending`). Merging that PR tags `chart-vX.Y.Z`, writes the new `version`
-into `Chart.yaml`, updates `deploy/chart/CHANGELOG.md`, and triggers the
-`chart` job in `release-please.yml`, which packages, pushes, cosign-signs,
-and publishes the Artifact Hub metadata to
-`oci://8gears.container-registry.com/8gcr/charts`.
+The chart is released from the same `release-X.Y` branch as the Harbor
+patch releases it ships, the way goharbor/harbor-helm keeps one chart minor
+per Harbor minor:
 
-- **`version` in `Chart.yaml` is release-please-managed**, not hand-set.
-  The `release-type: helm` strategy bumps it on each chart release. Bumps
-  follow standard semver from the chart commit types: `fix(chart):` is a
-  patch, `feat(chart):` a minor, `feat(chart)!:` / `BREAKING CHANGE:` a
-  major. The major lands on the chart's own line, so a breaking chart
-  change never forces the app/repo version.
-- **`appVersion` is yours to set** (in a `feat(chart):` / `fix(chart):`
-  commit). It is the Harbor app version the chart targets and the default
-  image tag, and it is NOT overridden at release time, so point it at a
-  Harbor version whose images are already published. The chart release
-  does not build images.
+| Harbor | Branch | Chart |
+|--------|--------|-------|
+| 2.15.x | `release-2.15` | 2.1.x |
+| 2.16.x | `release-2.16` | next minor, cut with the branch |
+
+`main` never publishes a chart (only PR previews). Each release branch runs
+its own release-please instance for `deploy/chart`
+(`release-please-config-chart.json`, `.release-please-manifest-chart.json`),
+next to the app's maintenance instance.
+
+- **`appVersion` is stamped by the app release.** It sits
+  between `x-release-please-start-version` and `x-release-please-end` comment
+  lines, and both app configs list
+  `deploy/chart/Chart.yaml` under `extra-files`. The `chore: release X.Y.Z`
+  commit therefore also sets `appVersion: vX.Y.Z`. Do not edit it by hand.
+- **`version` is stamped by the chart release PR.** The app release commit
+  touches `deploy/chart`, and the chart line shows `chore:` commits (as
+  "Harbor Releases"), so every app release opens or refreshes
+  `chore: release harbor chart X.Y.Z` on the same branch. Merging it tags
+  `chart-vX.Y.Z` and runs the `chart` job in `release-please.yml`
+  (package, push, cosign sign, Artifact Hub metadata). The signing identity
+  is `publish-chart.yml@refs/heads/release-X.Y`.
+- **Release branches are patch-only** (`always-bump-patch`), so two branches
+  never claim the same `chart-v*` tag. Chart fixes land on `main` and are
+  backported like app fixes. Chart features ship with the next Harbor
+  minor unless backported.
+- **A new branch gets a new chart minor.** When the `vX.Y.0` release cuts
+  `release-X.Y`, `create-maintenance-branch` seeds the chart line:
+  `last-release-sha` is the newest chart tag or app minor release behind
+  the app release commit, so chart changes merged on `main` since the
+  previous line was cut are listed in the new line's first notes, and a
+  one-shot `release-as` sets the next chart minor. The release-please run it
+  dispatches opens the first chart release PR, and the `release-as` is
+  dropped automatically after that release.
+- **Chart major:** set `version:` in `Chart.yaml` on `main` to the next
+  major (for example `3.0.0`) before the Harbor minor that should carry it.
+  The branch cut uses that version when it is higher than the next minor.
 - **Chart commits do not release the app.** `deploy/chart` is in the app
-  release-please `exclude-paths`, so a commit touching only the chart never
-  bumps the repo `VERSION`. Root-level helpers the chart relies on
-  (`taskfile/helm.yml`, `versions.env`) still count toward the app.
-- **Chart releases run on `main` only** for now. Maintenance branches
-  (`release-X.Y`) release the app, not the chart.
-- **Bootstrap (one-time):** the initial release is pinned with
-  `"release-as": "2.0.0"` in `release-please-config-chart.json`. After the
-  first `chart-v2.0.0` release PR merges, delete that `release-as` line so
-  subsequent releases compute their version from commits.
+  release-please `exclude-paths`, and so is `taskfile/` (`taskfile/helm.yml`).
+  `versions.env`, which the chart also relies on, still counts toward the app.
+- **Snapshot tests pin `version` and `appVersion`** (`9.9.9-test`), and the
+  README has no version badges, so a release PR that only restamps them
+  passes Chart CI unchanged.
 
 ## Command Cheat Sheet
 

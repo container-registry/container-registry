@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 import {
+    AfterViewInit,
     ChangeDetectorRef,
     Component,
     ElementRef,
@@ -42,6 +43,13 @@ import {
     EventService,
     HarborEvent,
 } from '../../services/event-service/event.service';
+import {
+    BookmarkService,
+    BOOKMARKS_FEATURE_KEY,
+} from '../../shared/services/bookmark.service';
+import { docsUrl } from './whats-new/whats-new.component';
+import { FEEDBACK_FORM_URL } from './feedback.config';
+import { PasswordChangeRequiredService } from '../../services/password-change-required.service';
 
 const HAS_STYLE_MODE: string = 'styleModeLocal';
 
@@ -50,7 +58,7 @@ const HAS_STYLE_MODE: string = 'styleModeLocal';
     templateUrl: 'harbor-shell.component.html',
     styleUrls: ['harbor-shell.component.scss'],
 })
-export class HarborShellComponent implements OnInit, OnDestroy {
+export class HarborShellComponent implements OnInit, AfterViewInit, OnDestroy {
     @ViewChild(AccountSettingsModalComponent)
     accountSettingsModal: AccountSettingsModalComponent;
 
@@ -74,8 +82,10 @@ export class HarborShellComponent implements OnInit, OnDestroy {
     searchCloseSub: Subscription;
     themeArray: ThemeInterface[] = clone(THEME_ARRAY);
     styleMode = this.themeArray[0].showStyle;
+    readonly feedbackUrl = FEEDBACK_FORM_URL;
     @ViewChild('scrollDiv') scrollDiv: ElementRef;
     scrollToPositionSub: Subscription;
+    passwordChangeSub: Subscription;
     constructor(
         private route: ActivatedRoute,
         private router: Router,
@@ -84,8 +94,26 @@ export class HarborShellComponent implements OnInit, OnDestroy {
         private appConfigService: AppConfigService,
         public theme: ThemeService,
         private event: EventService,
-        private cd: ChangeDetectorRef
+        private cd: ChangeDetectorRef,
+        private bookmarkService: BookmarkService,
+        private passwordChangeRequired: PasswordChangeRequiredService
     ) {}
+
+    ngAfterViewInit() {
+        this.passwordChangeSub =
+            this.passwordChangeRequired.required$.subscribe(required => {
+                if (required) {
+                    setTimeout(() => {
+                        // the session may have ended before this timer ran
+                        if (this.passwordChangeRequired.required$.value) {
+                            this.pwdSetting.openForced();
+                        }
+                    });
+                } else {
+                    this.pwdSetting.closeForced();
+                }
+            });
+    }
 
     ngOnInit() {
         if (!this.scrollToPositionSub) {
@@ -147,6 +175,13 @@ export class HarborShellComponent implements OnInit, OnDestroy {
             this.scrollToPositionSub.unsubscribe();
             this.scrollToPositionSub = null;
         }
+        if (this.passwordChangeSub) {
+            this.passwordChangeSub.unsubscribe();
+        }
+    }
+
+    public get modelSyncEnabled(): boolean {
+        return this.appConfigService.featureEnabled('enable_model_sync');
     }
 
     public get shouldOverrideContent(): boolean {
@@ -162,6 +197,18 @@ export class HarborShellComponent implements OnInit, OnDestroy {
     public get isSystemAdmin(): boolean {
         let account = this.session.getCurrentUser();
         return account != null && account.has_admin_role;
+    }
+
+    public get hasBookmarks(): boolean {
+        return (
+            this.appConfigService.featureEnabled(BOOKMARKS_FEATURE_KEY) &&
+            this.bookmarkService.load() &&
+            this.bookmarkService.bookmarks.length > 0
+        );
+    }
+
+    public get docsUrl(): string {
+        return docsUrl(this.appConfigService.getConfig()?.harbor_version);
     }
 
     public get isUserExisting(): boolean {

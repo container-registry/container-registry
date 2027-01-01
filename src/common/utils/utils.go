@@ -51,7 +51,21 @@ func ParseEndpoint(endpoint string) (*url.URL, error) {
 		endpoint = "http://" + endpoint
 	}
 
-	return url.ParseRequestURI(endpoint)
+	u, err := url.ParseRequestURI(endpoint)
+	if err != nil {
+		return nil, err
+	}
+	u.Host = LowerHost(u.Host)
+	return u, nil
+}
+
+// LowerHost lowercases a url.URL Host (host[:port]) but leaves an IPv6 zone suffix as is, since a
+// zone is a case-sensitive interface name.
+func LowerHost(host string) string {
+	if i := strings.IndexByte(host, '%'); i >= 0 {
+		return strings.ToLower(host[:i]) + host[i:]
+	}
+	return strings.ToLower(host)
 }
 
 // ParseRepository splits a repository into two parts: project and rest
@@ -66,19 +80,62 @@ func ParseRepository(repository string) (project, rest string) {
 	return
 }
 
-// GenerateRandomStringWithLen generates a random string with length
-func GenerateRandomStringWithLen(length int) string {
+// EqualURL reports whether two URLs are equal, matching the host case-insensitively per RFC 1035.
+func EqualURL(rawURL1, rawURL2 string) bool {
+	if rawURL1 == rawURL2 {
+		return true
+	}
+	u1, err1 := url.Parse(rawURL1)
+	u2, err2 := url.Parse(rawURL2)
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	u1.Host = lowerHost(u1.Host)
+	u2.Host = lowerHost(u2.Host)
+	return u1.String() == u2.String()
+}
+
+// EqualHost reports whether two host[:port] values are equal, ignoring case except in an IPv6 zone.
+func EqualHost(host1, host2 string) bool {
+	return lowerHost(host1) == lowerHost(host2)
+}
+
+// lowerHost lowercases a url.URL Host but keeps an IPv6 zone suffix as is, since a zone is a
+// case-sensitive interface name.
+func lowerHost(host string) string {
+	if i := strings.IndexByte(host, '%'); i >= 0 {
+		return strings.ToLower(host[:i]) + host[i:]
+	}
+	return strings.ToLower(host)
+}
+
+// GenerateRandomStringWithLenAndError generates a random string with length or returns an error if entropy cannot be read
+func GenerateRandomStringWithLenAndError(length int) (string, error) {
 	const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 	l := len(chars)
 	result := make([]byte, length)
 	_, err := rand.Read(result)
 	if err != nil {
-		log.Warningf("Error reading random bytes: %v", err)
+		return "", fmt.Errorf("failed to read random bytes: %w", err)
 	}
 	for i := range length {
 		result[i] = chars[int(result[i])%l]
 	}
-	return string(result)
+	return string(result), nil
+}
+
+// GenerateRandomStringOrError generates a random string with 32 byte length or returns an error if entropy cannot be read
+func GenerateRandomStringOrError() (string, error) {
+	return GenerateRandomStringWithLenAndError(32)
+}
+
+// GenerateRandomStringWithLen generates a random string with length
+func GenerateRandomStringWithLen(length int) string {
+	str, err := GenerateRandomStringWithLenAndError(length)
+	if err != nil {
+		log.Warningf("Error reading random bytes: %v", err)
+	}
+	return str
 }
 
 // GenerateRandomString generate a random string with 32 byte length
@@ -296,14 +353,35 @@ func CronParser() cronlib.Parser {
 	return cronlib.NewParser(cronlib.Second | cronlib.Minute | cronlib.Hour | cronlib.Dom | cronlib.Month | cronlib.Dow)
 }
 
+// IsCronReachable reports whether the parsed schedule fires at least once
+// within a complete 400-year Gregorian cycle. robfig/cron only looks five
+// years ahead per Next call, so the cycle is probed in five-year windows to
+// avoid false negatives on rare but valid schedules. For example, "0 0 0 29 2 *"
+// (every Feb 29) is valid but after a non-leap century year (e.g. 2100) the
+// next Feb 29 is eight years away, exceeding a single five-year probe. Eighty
+// five-year windows cover 400 years at negligible cost (~1-3 ms).
+func IsCronReachable(schedule cronlib.Schedule) bool {
+	base := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	for i := 0; i < 80; i++ {
+		if !schedule.Next(base).IsZero() {
+			return true
+		}
+		base = base.AddDate(5, 0, 0)
+	}
+	return false
+}
+
 // ValidateCronString check whether it is a valid cron string and whether the 1st field (indicating Seconds of time) of the cron string is a fixed value of 0 or not
 func ValidateCronString(cron string) error {
 	if len(cron) == 0 {
 		return fmt.Errorf("empty cron string is invalid")
 	}
-	_, err := CronParser().Parse(cron)
+	schedule, err := CronParser().Parse(cron)
 	if err != nil {
 		return err
+	}
+	if !IsCronReachable(schedule) {
+		return fmt.Errorf("cron expression %q can never fire: no matching date exists", cron)
 	}
 	cronParts := strings.Split(cron, " ")
 	if len(cronParts) == 6 && cronParts[0] != "0" {

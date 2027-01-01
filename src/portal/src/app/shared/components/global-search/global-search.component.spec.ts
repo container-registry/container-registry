@@ -22,6 +22,8 @@ import { SearchTriggerService } from './search-trigger.service';
 import { AppConfigService } from '../../../services/app-config.service';
 import { SkinableConfig } from '../../../services/skinable-config.service';
 import { SharedTestingModule } from '../../shared.module';
+import { Location } from '@angular/common';
+import { Router } from '@angular/router';
 
 describe('GlobalSearchComponent', () => {
     let component: GlobalSearchComponent;
@@ -81,6 +83,41 @@ describe('GlobalSearchComponent', () => {
     it('should create', () => {
         expect(component).toBeTruthy();
     });
+    it('should focus the search box on the platform shortcut only', () => {
+        const input: HTMLInputElement =
+            fixture.nativeElement.querySelector('#search_input');
+        const press = (init: KeyboardEventInit) => {
+            const event = new KeyboardEvent('keydown', {
+                key: 'k',
+                cancelable: true,
+                ...init,
+            });
+            document.dispatchEvent(event);
+            return event;
+        };
+        [false, true].forEach(isMac => {
+            component.isMac = isMac;
+            const own = isMac ? { metaKey: true } : { ctrlKey: true };
+            const other = isMac ? { ctrlKey: true } : { metaKey: true };
+            input.blur();
+            expect(press(other).defaultPrevented).toBeFalse();
+            expect(
+                press({ ...own, shiftKey: true }).defaultPrevented
+            ).toBeFalse();
+            expect(
+                press({ ...own, altKey: true }).defaultPrevented
+            ).toBeFalse();
+            expect(press({ ...own, key: 'j' }).defaultPrevented).toBeFalse();
+            expect(document.activeElement).not.toBe(input);
+            expect(press(own).defaultPrevented).toBeTrue();
+            expect(document.activeElement).toBe(input);
+        });
+        expect(
+            fixture.nativeElement.querySelector('.search-shortcut')
+        ).toBeTruthy();
+        input.blur();
+    });
+
     it('should trigger search', fakeAsync(async () => {
         const service: SearchTriggerService = TestBed.get(SearchTriggerService);
         const spy: jasmine.Spy = spyOn(
@@ -97,4 +134,43 @@ describe('GlobalSearchComponent', () => {
         await fixture.whenStable();
         expect(spy.calls.count()).toEqual(1);
     }));
+
+    describe('URL sync', () => {
+        let location: Location;
+        let router: Router;
+        beforeEach(() => {
+            location = TestBed.inject(Location);
+            router = TestBed.inject(Router);
+            spyOn(location, 'replaceState');
+            spyOn(router, 'createUrlTree').and.callFake(
+                (_commands, extras) =>
+                    ({
+                        toString: () => JSON.stringify(extras.queryParams),
+                    } as any)
+            );
+        });
+
+        it('leaves the URL alone when an empty search is cleared', () => {
+            component.searchTerm = '';
+            component.searchTerm = undefined;
+            expect(location.replaceState).not.toHaveBeenCalled();
+        });
+
+        it('keeps the other query params when the term changes', () => {
+            component.searchTerm = 'nginx';
+            expect(router.createUrlTree).toHaveBeenCalledWith(
+                [],
+                jasmine.objectContaining({
+                    queryParams: { globalSearch: 'nginx' },
+                    queryParamsHandling: 'merge',
+                })
+            );
+            component.searchTerm = '';
+            expect(
+                (router.createUrlTree as jasmine.Spy).calls.mostRecent().args[1]
+                    .queryParams
+            ).toEqual({ globalSearch: null });
+            expect(location.replaceState).toHaveBeenCalledTimes(2);
+        });
+    });
 });

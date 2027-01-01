@@ -16,8 +16,10 @@ package dao
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 
+	"github.com/goharbor/harbor/src/lib/errors"
 	"github.com/goharbor/harbor/src/lib/log"
 	"github.com/goharbor/harbor/src/lib/orm"
 	"github.com/goharbor/harbor/src/lib/q"
@@ -36,6 +38,8 @@ type DAO interface {
 	GetProjectMember(ctx context.Context, queryMember models.Member, query *q.Query) ([]*models.Member, error)
 	// GetTotalOfProjectMembers returns total of project members
 	GetTotalOfProjectMembers(ctx context.Context, projectID int64, query *q.Query, roles ...int) (int, error)
+	// GetTotalOfProjectMembersByRole returns the total number of project members (across all projects) assigned the given role
+	GetTotalOfProjectMembersByRole(ctx context.Context, roleID int) (int, error)
 	// AddProjectMember inserts a record to table project_member
 	AddProjectMember(ctx context.Context, member models.Member) (int, error)
 	// UpdateProjectMemberRole updates the record in table project_member, only role can be changed
@@ -138,6 +142,18 @@ func (d *dao) GetTotalOfProjectMembers(ctx context.Context, projectID int64, _ *
 	return count, err
 }
 
+func (d *dao) GetTotalOfProjectMembersByRole(ctx context.Context, roleID int) (int, error) {
+	var count int
+	o, err := orm.FromContext(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if err := o.Raw("SELECT COUNT(1) FROM project_member WHERE role = ?", roleID).QueryRow(&count); err != nil {
+		return 0, err
+	}
+	return count, nil
+}
+
 func (d *dao) AddProjectMember(ctx context.Context, member models.Member) (int, error) {
 	log.Debugf("Adding project member %+v", member)
 	o, err := orm.FromContext(ctx)
@@ -174,8 +190,11 @@ func (d *dao) UpdateProjectMemberRole(ctx context.Context, projectID int64, pmID
 		return err
 	}
 	sql := "update project_member set role = ? where project_id = ? and id = ?  "
-	_, err = o.Raw(sql, role, projectID, pmID).Exec()
-	return err
+	res, err := o.Raw(sql, role, projectID, pmID).Exec()
+	if err != nil {
+		return err
+	}
+	return memberAffected(res, pmID)
 }
 
 func (d *dao) DeleteProjectMemberByID(ctx context.Context, projectID int64, pmid int) error {
@@ -184,8 +203,17 @@ func (d *dao) DeleteProjectMemberByID(ctx context.Context, projectID int64, pmid
 		return err
 	}
 	sql := "delete from project_member where project_id = ? and id = ?"
-	if _, err := o.Raw(sql, projectID, pmid).Exec(); err != nil {
+	_, err = o.Raw(sql, projectID, pmid).Exec()
+	return err
+}
+
+func memberAffected(res sql.Result, pmid int) error {
+	n, err := res.RowsAffected()
+	if err != nil {
 		return err
+	}
+	if n == 0 {
+		return errors.NotFoundError(nil).WithMessagef("project member %d not found", pmid)
 	}
 	return nil
 }

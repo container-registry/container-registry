@@ -275,6 +275,9 @@ func (c *controller) ensureArtifact(ctx context.Context, repository, digest stri
 	// the recovery below handles, and must not be retried as one.
 	var accessoryErr error
 	if err = orm.WithTransaction(func(ctx context.Context) error {
+		if err := c.repoMgr.HoldForPush(ctx, repo.RepositoryID); err != nil {
+			return err
+		}
 		id, err := c.artMgr.Create(ctx, artifact)
 		if err != nil {
 			return err
@@ -590,6 +593,11 @@ func (c *controller) copyDeeply(ctx context.Context, srcRepo, reference, dstRepo
 	if err == nil {
 		// the child artifact already exists under the destination repository, skip
 		if !isRoot {
+			if !isAcc {
+				if err := c.copyMissingAttestations(ctx, srcArt, dstArt); err != nil {
+					return 0, err
+				}
+			}
 			return dstArt.ID, nil
 		}
 		// the root parent already exists, goto next step to ensure artifact: create artifact & references, copy tags & accessories.
@@ -660,6 +668,28 @@ ensureArt:
 		return 0, err
 	}
 	return id, nil
+}
+
+// copyMissingAttestations gives an existing image the attestations its index still lists.
+func (c *controller) copyMissingAttestations(ctx context.Context, src, dst *Artifact) error {
+	for _, acc := range src.Accessories {
+		data := acc.GetData()
+		// attestations pushed with a subject field are stored as TypeSubject
+		if data.Type != accessorymodel.TypeInTotoAttestation && data.Type != accessorymodel.TypeSubject {
+			continue
+		}
+		if err := c.regCli.Copy(src.RepositoryName, data.Digest, dst.RepositoryName, data.Digest, false); err != nil {
+			return err
+		}
+		_, art, err := c.ensureArtifact(ctx, dst.RepositoryName, data.Digest)
+		if err != nil {
+			return err
+		}
+		if err := c.accessoryMgr.Ensure(ctx, dst.Digest, dst.RepositoryName, dst.ID, art.ID, data.Size, data.Digest, data.Type); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (c *controller) UpdatePullTime(ctx context.Context, artifactID int64, tagID int64, time time.Time) error {
@@ -813,6 +843,9 @@ func (c *controller) assembleArtifact(ctx context.Context, art *artifact.Artifac
 	if option.WithAccessory {
 		c.populateAccessories(ctx, artifact)
 	}
+	if option.WithInheritedAccessory {
+		c.populateInheritedAccessories(ctx, artifact)
+	}
 	return artifact
 }
 
@@ -864,41 +897,79 @@ func (c *controller) populateAccessories(ctx context.Context, art *Artifact) {
 		log.Errorf("failed to list accessories of artifact %d: %v", art.ID, err)
 		return
 	}
+	if accs == nil {
+		// a loaded-but-empty result must not look unloaded to populateInheritedAccessories
+		accs = []accessorymodel.Accessory{}
+	}
 	art.Accessories = accs
+}
 
-	// Check for inherited Cosign signatures from parent OCI Index
-	hasCosign := false
-	for _, acc := range accs {
-		if acc.GetData().Type == accessorymodel.TypeCosignSignature {
-			hasCosign = true
-			break
+// populateInheritedAccessories populates the signatures of the parent OCI indexes that
+// reference the artifact. A signature on an index covers the whole index, so a child
+// manifest of a signed index is covered by that signature even though it carries none of
+// its own. Both signing tools Harbor supports behave this way: neither "cosign sign" nor
+// "notation sign" descends into the children of an index by default. These accessories
+// describe the parent, not the artifact: their subject digest is the index digest, so
+// verification against the child digest still fails and Harbor's referrers API still does
+// not list them. They are exposed separately from Accessories for exactly that reason and
+// must never be used for copy/delete/walk.
+//
+// Artifacts that already carry a signature of their own are skipped, as are artifacts that
+// no index references.
+func (c *controller) populateInheritedAccessories(ctx context.Context, art *Artifact) {
+	// resolve the parents first: most artifacts in a registry are referenced by no index at
+	// all, so this single lookup short-circuits the common case before any further query.
+	parents, err := c.artMgr.ListReferences(ctx, &q.Query{
+		Keywords: map[string]any{"ChildID": art.ID},
+	})
+	if err != nil {
+		log.Errorf("failed to list parent references of artifact %d: %v", art.ID, err)
+		return
+	}
+	if len(parents) == 0 {
+		return
+	}
+
+	// nothing to inherit if the artifact is signed in its own right. Accessories is only
+	// filled in when the caller asked for it, so fall back to a direct lookup when it is not.
+	ownAccs := art.Accessories
+	if ownAccs == nil {
+		ownAccs, err = c.accessoryMgr.List(ctx, q.New(q.KeyWords{"SubjectArtifactID": art.ID}))
+		if err != nil {
+			log.Errorf("failed to list accessories of artifact %d: %v", art.ID, err)
+			return
+		}
+	}
+	for _, acc := range ownAccs {
+		if isSignature(acc) {
+			return
 		}
 	}
 
-	// If the child is not signed, look up its parents to see if they are signed
-	if !hasCosign {
-		parents, err := c.artMgr.ListReferences(ctx, &q.Query{
-			Keywords: map[string]any{"ChildID": art.ID},
-		})
+	for _, p := range parents {
+		parentAccs, err := c.accessoryMgr.List(ctx, q.New(q.KeyWords{"SubjectArtifactID": p.ParentID}))
 		if err != nil {
-			log.Errorf("failed to list parent references of artifact %d: %v", art.ID, err)
-			return
+			log.Errorf("failed to list accessories of parent artifact %d: %v", p.ParentID, err)
+			continue
 		}
-		if len(parents) == 0 {
-			return
-		}
-		for _, p := range parents {
-			parentAccs, err := c.accessoryMgr.List(ctx, q.New(q.KeyWords{"SubjectArtifactID": p.ParentID}))
-			if err != nil {
-				continue
-			}
-			for _, pAcc := range parentAccs {
-				if pAcc.GetData().Type == accessorymodel.TypeCosignSignature {
-					art.InheritedAccessories = append(art.InheritedAccessories, pAcc)
-					return
-				}
+		for _, pAcc := range parentAccs {
+			if isSignature(pAcc) {
+				art.InheritedAccessories = append(art.InheritedAccessories, pAcc)
 			}
 		}
+	}
+}
+
+// isSignature reports whether the accessory is a signature over its subject, regardless of
+// the tool that produced it. Only signatures are inherited from a parent index: the other
+// accessory kinds either describe a single manifest (an SBOM) or are not a claim about it
+// at all (a nydus accelerator), so they say nothing about the children of an index.
+func isSignature(acc accessorymodel.Accessory) bool {
+	switch acc.GetData().Type {
+	case accessorymodel.TypeCosignSignature, accessorymodel.TypeNotationSignature:
+		return true
+	default:
+		return false
 	}
 }
 

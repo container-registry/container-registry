@@ -29,6 +29,8 @@ const (
 	MethodNotAllowedCode = "METHOD_NOT_ALLOWED"
 	// RateLimitCode
 	RateLimitCode = "TOO_MANY_REQUEST"
+	// RangeNotSatisfiableCode ...
+	RangeNotSatisfiableCode = "RANGE_NOT_SATISFIABLE"
 	// PreconditionCode ...
 	PreconditionCode = "PRECONDITION"
 	// GeneralCode ...
@@ -49,6 +51,10 @@ const (
 	UNSUPPORTED = "UNSUPPORTED"
 	// RequestEntityTooLargeCode is the error code for request entity too large error.
 	RequestEntityTooLargeCode = "REQUEST_ENTITY_TOO_LARGE"
+	// ServiceUnavailableCode is the error code for a dependency, such as the database, being unreachable
+	ServiceUnavailableCode = "SERVICE_UNAVAILABLE"
+	// PasswordChangeRequiredCode is returned while the built-in admin still uses the shipped default password
+	PasswordChangeRequiredCode = "PASSWORD_CHANGE_REQUIRED"
 )
 
 // NotFoundError is error for the case of object not found
@@ -118,4 +124,21 @@ func IsChallengesUnsupportedErr(err error) bool {
 // IsRateLimitError checks whether the err chains contains rate limit error
 func IsRateLimitError(err error) bool {
 	return IsErr(err, RateLimitCode)
+}
+
+// RetryAfter returns the Retry-After value carried by the err chain, empty when there is none
+func RetryAfter(err error) string {
+	var e *Error
+	for As(err, &e) {
+		if e.RetryAfter != "" {
+			return e.RetryAfter
+		}
+		err = e.Cause
+	}
+	return ""
+}
+
+// ServiceUnavailableError is error for the case of a dependency being unreachable
+func ServiceUnavailableError(err error) *Error {
+	return New("service unavailable").WithCode(ServiceUnavailableCode).WithCause(err)
 }

@@ -70,6 +70,25 @@ tests:
       - exists:
           path: data["nginx.conf"]
 
+  # Helm mounts this nginx.conf over the image's, so it must carry the icon
+  # redirects from config/portal/nginx.conf.
+  - it: should redirect the icon paths to the API
+    template: templates/portal.configmap.yaml
+    set:
+      externalURL: https://harbor.example.com
+      database.host: postgres.example.com
+      harborAdminPassword: Harbor12345
+    asserts:
+      - matchRegex:
+          path: data["nginx.conf"]
+          pattern: 'location = /favicon\.ico \{\s+absolute_redirect off;\s+return 302 /api/v2\.0/branding/favicon;'
+      - matchRegex:
+          path: data["nginx.conf"]
+          pattern: 'location = /favicon-dark\.ico \{\s+absolute_redirect off;\s+return 302 /api/v2\.0/branding/favicon\?theme=dark;'
+      - matchRegex:
+          path: data["nginx.conf"]
+          pattern: 'location = /apple-touch-icon\.png \{\s+absolute_redirect off;\s+return 302 /api/v2\.0/branding/favicon;'
+
   # Config-reload: nginx.conf is mounted from the portal ConfigMap, so an
   # nginx.conf-only change (e.g. an ipFamily toggle) must roll the pod. The
   # checksum annotation is the only thing that would. Asserts it is wired.

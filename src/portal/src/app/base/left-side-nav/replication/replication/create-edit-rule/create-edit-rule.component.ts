@@ -68,6 +68,7 @@ export const KB_TO_MB: number = 1024;
 export class CreateEditRuleComponent implements OnInit, OnDestroy {
     sourceList: Registry[] = [];
     targetList: Registry[] = [];
+    proxyOnlyTypes: string[] = [];
     noEndpointInfo = '';
     isPushMode = true;
     noSelectedEndpoint = true;
@@ -88,6 +89,9 @@ export class CreateEditRuleComponent implements OnInit, OnDestroy {
     isRuleNameValid = true;
     nameChecker: Subject<string> = new Subject<string>();
     policyId: number;
+    // preservedFields are rule settings this form has no control for, such as the
+    // Model Sync rename; an update sends them back unchanged
+    preservedFields: Partial<ReplicationPolicy> = {};
     confirmSub: Subscription;
     ruleForm: UntypedFormGroup;
     copyUpdateForm: ReplicationPolicy;
@@ -155,6 +159,26 @@ export class CreateEditRuleComponent implements OnInit, OnDestroy {
             });
     }
     getAllRegistries() {
+        this.endpointService.listRegistryProviderInfos().subscribe(
+            infos => {
+                this.proxyOnlyTypes = Object.keys(infos || {}).filter(
+                    type => infos[type]?.proxy_only
+                );
+                this.listRegistries();
+            },
+            error => this.errorHandler.error(error)
+        );
+    }
+
+    setRegistries(registries: Registry[]) {
+        const replicable = registries.filter(
+            r => !this.proxyOnlyTypes.includes(r.type)
+        );
+        this.sourceList = replicable;
+        this.targetList = replicable;
+    }
+
+    listRegistries() {
         this.endpointService
             .listRegistriesResponse({
                 page: 1,
@@ -170,8 +194,7 @@ export class CreateEditRuleComponent implements OnInit, OnDestroy {
                         let arr = result.body || [];
                         if (totalCount <= PAGE_SIZE) {
                             // already gotten all Registries
-                            this.targetList = result.body || [];
-                            this.sourceList = result.body || [];
+                            this.setRegistries(arr);
                         } else {
                             // get all the registries in specified times
                             const times: number = Math.ceil(
@@ -191,8 +214,7 @@ export class CreateEditRuleComponent implements OnInit, OnDestroy {
                                     res.forEach(item => {
                                         arr = arr.concat(item);
                                     });
-                                    this.sourceList = arr;
-                                    this.targetList = arr;
+                                    this.setRegistries(arr);
                                 }
                             });
                         }
@@ -586,7 +608,10 @@ export class CreateEditRuleComponent implements OnInit, OnDestroy {
             );
         } else {
             this.repService
-                .updateReplicationRule(this.policyId, this.ruleForm.value)
+                .updateReplicationRule(this.policyId, {
+                    ...this.ruleForm.value,
+                    ...this.preservedFields,
+                })
                 .subscribe(
                     () => {
                         this.translateService
@@ -605,6 +630,13 @@ export class CreateEditRuleComponent implements OnInit, OnDestroy {
     }
     openCreateEditRule(rule?: ReplicationPolicy): void {
         this.formReset();
+        this.preservedFields = {};
+        if (rule?.dest_repository) {
+            this.preservedFields.dest_repository = rule.dest_repository;
+        }
+        if (rule?.revision_tag) {
+            this.preservedFields.revision_tag = rule.revision_tag;
+        }
         this.copyUpdateForm = clone(this.ruleForm.value);
         this.inlineAlert.close();
         this.noSelectedEndpoint = true;

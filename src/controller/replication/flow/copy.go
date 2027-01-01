@@ -22,6 +22,7 @@ import (
 	"github.com/goharbor/harbor/src/jobservice/job"
 	"github.com/goharbor/harbor/src/jobservice/logger"
 	"github.com/goharbor/harbor/src/lib/log"
+	adp "github.com/goharbor/harbor/src/pkg/reg/adapter"
 	"github.com/goharbor/harbor/src/pkg/reg/model"
 	"github.com/goharbor/harbor/src/pkg/task"
 )
@@ -53,6 +54,13 @@ func (c *copyFlow) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	srcOptions, err := c.policy.SourceOptions()
+	if err != nil {
+		return err
+	}
+	if err := adp.ConfigureSource(srcAdapter, srcOptions); err != nil {
+		return err
+	}
 	srcResources := c.resources
 	if len(srcResources) == 0 {
 		srcResources, err = fetchResources(srcAdapter, c.policy)
@@ -61,24 +69,35 @@ func (c *copyFlow) Run(ctx context.Context) error {
 		}
 	}
 
-	isStopped, err := c.isExecutionStopped(ctx)
+	execution, err := c.getExecution(ctx)
 	if err != nil {
 		return err
 	}
-	if isStopped {
+	if isExecutionStopped(execution) {
 		logger.Debugf("the execution %d is stopped, stop the flow", c.executionID)
 		return nil
 	}
 
 	if len(srcResources) == 0 {
 		// no candidates, mark the execution as done directly
-		if err := c.executionMgr.MarkDone(ctx, c.executionID, "no resources need to be replicated"); err != nil {
-			logger.Errorf("failed to mark done for the execution %d: %v", c.executionID, err)
+		if c.executionMgr != nil {
+			if err := c.executionMgr.MarkDone(ctx, c.executionID, "no resources need to be replicated"); err != nil {
+				logger.Errorf("failed to mark done for the execution %d: %v", c.executionID, err)
+			}
 		}
 		return nil
 	}
 
 	srcResources = assembleSourceResources(srcResources, c.policy)
+	if !srcOptions.IsEmpty() {
+		for _, r := range srcResources {
+			opts := *srcOptions
+			if r.SourceOptions != nil {
+				opts.Revisions = r.SourceOptions.Revisions
+			}
+			r.SourceOptions = &opts
+		}
+	}
 	info, err := dstAdapter.Info()
 	if err != nil {
 		return err
@@ -92,27 +111,38 @@ func (c *copyFlow) Run(ctx context.Context) error {
 		return err
 	}
 
-	return c.createTasks(ctx, srcResources, dstResources, c.policy.Speed, c.policy.CopyByChunk)
+	return c.createTasks(ctx, execution, srcResources, dstResources, c.policy.Speed, c.policy.CopyByChunk)
 }
 
-func (c *copyFlow) isExecutionStopped(ctx context.Context) (bool, error) {
-	execution, err := c.executionMgr.Get(ctx, c.executionID)
-	if err != nil {
-		return false, err
+func (c *copyFlow) getExecution(ctx context.Context) (*task.Execution, error) {
+	if c.executionMgr == nil {
+		// nolint:nilnil // no execution manager means nothing to look up
+		return nil, nil
 	}
-	return execution.Status == job.StoppedStatus.String(), nil
+	return c.executionMgr.Get(ctx, c.executionID)
 }
 
-func (c *copyFlow) createTasks(ctx context.Context, srcResources, dstResources []*model.Resource, speed int32, copyByChunk bool) error {
+func isExecutionStopped(execution *task.Execution) bool {
+	return execution != nil && execution.Status == job.StoppedStatus.String()
+}
+
+func (c *copyFlow) createTasks(
+	ctx context.Context, execution *task.Execution, srcResources, dstResources []*model.Resource,
+	speed int32, copyByChunk bool,
+) error {
 	var taskCnt int
 	defer func() {
 		// if no task be created, mark execution done.
 		if taskCnt == 0 {
-			if err := c.executionMgr.MarkDone(ctx, c.executionID, "no resources need to be replicated"); err != nil {
-				logger.Errorf("failed to mark done for the execution %d: %v", c.executionID, err)
+			if c.executionMgr != nil {
+				if err := c.executionMgr.MarkDone(ctx, c.executionID, "no resources need to be replicated"); err != nil {
+					logger.Errorf("failed to mark done for the execution %d: %v", c.executionID, err)
+				}
 			}
 		}
 	}()
+
+	jobName := getReplicationJobName(execution)
 
 	for i, srcResource := range srcResources {
 		dstResource := dstResources[i]
@@ -132,7 +162,7 @@ func (c *copyFlow) createTasks(ctx context.Context, srcResources, dstResources [
 		}
 
 		job := &task.Job{
-			Name: job.ReplicationVendorType,
+			Name: jobName,
 			Metadata: &job.Metadata{
 				JobKind: job.KindGeneric,
 			},

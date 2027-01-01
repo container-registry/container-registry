@@ -56,6 +56,14 @@ import { MemberService } from '../../../../../ng-swagger-gen/services/member.ser
 import { ClrDatagridStateInterface } from '@clr/angular';
 import { ProjectMemberEntity } from '../../../../../ng-swagger-gen/models/project-member-entity';
 import { AddGroupComponent } from './add-group/add-group.component';
+import { RoleService } from '../../../../../ng-swagger-gen/services/role.service';
+import {
+    getAllRoles,
+    groupRoles,
+    RoleGroup,
+    roleDisplayName,
+} from '../../../shared/units/role-util';
+import { Role } from '../../../../../ng-swagger-gen/models/role';
 
 @Component({
     templateUrl: 'member.component.html',
@@ -83,6 +91,8 @@ export class MemberComponent implements OnInit, OnDestroy {
     isLdapMode: boolean;
     isHttpAuthMode: boolean;
     isOidcMode: boolean;
+    roles: Role[] = [];
+    roleGroups: RoleGroup[] | null = null;
     @ViewChild(AddMemberComponent)
     addMemberComponent: AddMemberComponent;
     @ViewChild(AddGroupComponent)
@@ -106,7 +116,8 @@ export class MemberComponent implements OnInit, OnDestroy {
         private operationService: OperationService,
         private appConfigService: AppConfigService,
         private userPermissionService: UserPermissionService,
-        private errorHandlerEntity: ErrorHandler
+        private errorHandlerEntity: ErrorHandler,
+        private roleService: RoleService
     ) {
         this.delSub = OperateDialogService.confirmationConfirm$.subscribe(
             message => {
@@ -136,6 +147,7 @@ export class MemberComponent implements OnInit, OnDestroy {
         this.currentUser = this.session.getCurrentUser();
         // get member permission rule
         this.getMemberPermissionRule(this.projectId);
+        this.loadRoles();
         if (this.appConfigService.isLdapMode()) {
             this.isLdapMode = true;
         }
@@ -145,6 +157,19 @@ export class MemberComponent implements OnInit, OnDestroy {
         if (this.appConfigService.isOidcMode()) {
             this.isOidcMode = true;
         }
+    }
+    // Also runs on refresh, so a new or deleted role shows up and a failed load can be retried.
+    loadRoles() {
+        getAllRoles(this.roleService).subscribe({
+            next: res => {
+                this.roles = res ?? [];
+                this.roleGroups = groupRoles(this.roles);
+            },
+            error: err => {
+                this.roleGroups = null;
+                this.errorHandlerEntity.error(err);
+            },
+        });
     }
     doSearch(searchMember: string) {
         this.searchMember = searchMember;
@@ -156,6 +181,7 @@ export class MemberComponent implements OnInit, OnDestroy {
         this.total = 0;
         this.selectedRow = [];
         this.searchMember = null;
+        this.loadRoles();
         this.retrieve('');
     }
     clrDgRefresh(state: ClrDatagridStateInterface) {
@@ -379,6 +405,25 @@ export class MemberComponent implements OnInit, OnDestroy {
             }
         );
     }
+    getMemberRoleDisplayName(member: ProjectMemberEntity): string {
+        const role = this.roles.find(r => r.id === member.role_id);
+        if (role) {
+            // Translate the i18n key for built-in roles here; custom role names
+            // are arbitrary strings and must render verbatim (never piped through
+            // translate, or a name matching a key like "BUTTON.DELETE" would be
+            // mis-rendered as that translation).
+            if (role.is_builtin) {
+                return this.translate.instant(this.getRoleDisplayName(role));
+            }
+            return role.name;
+        }
+        return member.role_name;
+    }
+
+    getRoleDisplayName(role: Role): string {
+        return roleDisplayName(role);
+    }
+
     getMemberPermissionRule(projectId: number): void {
         let hasCreateMemberPermission =
             this.userPermissionService.getPermission(

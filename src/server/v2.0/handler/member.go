@@ -22,21 +22,28 @@ import (
 	"github.com/go-openapi/runtime/middleware"
 
 	"github.com/goharbor/harbor/src/common/rbac"
+	robotSec "github.com/goharbor/harbor/src/common/security/robot"
 	"github.com/goharbor/harbor/src/controller/member"
+	roleCtl "github.com/goharbor/harbor/src/controller/role"
 	"github.com/goharbor/harbor/src/lib"
 	"github.com/goharbor/harbor/src/lib/errors"
 	memberModels "github.com/goharbor/harbor/src/pkg/member/models"
+	"github.com/goharbor/harbor/src/pkg/permission/types"
 	"github.com/goharbor/harbor/src/server/v2.0/models"
 	operation "github.com/goharbor/harbor/src/server/v2.0/restapi/operations/member"
 )
 
 type memberAPI struct {
 	BaseAPI
-	ctl member.Controller
+	ctl     member.Controller
+	roleCtl roleCtl.Controller
 }
 
 func newMemberAPI() *memberAPI {
-	return &memberAPI{ctl: member.NewController()}
+	return &memberAPI{
+		ctl:     member.NewController(),
+		roleCtl: roleCtl.Ctl,
+	}
 }
 
 func (m *memberAPI) CreateProjectMember(ctx context.Context, params operation.CreateProjectMemberParams) middleware.Responder {
@@ -45,7 +52,10 @@ func (m *memberAPI) CreateProjectMember(ctx context.Context, params operation.Cr
 		return m.SendError(ctx, err)
 	}
 	if params.ProjectMember == nil {
-		return m.SendError(ctx, errors.BadRequestError(nil).WithMessage("the project member should provide"))
+		return m.SendError(ctx, errors.BadRequestError(nil).WithMessage("the project member should be provided"))
+	}
+	if err := m.checkNoEscalation(ctx, projectNameOrID, params.ProjectMember.RoleID); err != nil {
+		return m.SendError(ctx, err)
 	}
 	req, err := toMemberReq(params.ProjectMember)
 	if err != nil {
@@ -94,7 +104,7 @@ func (m *memberAPI) GetProjectMember(ctx context.Context, params operation.GetPr
 	}
 
 	if params.Mid == 0 {
-		return m.SendError(ctx, errors.BadRequestError(nil).WithMessage("the member id cannot be empty!"))
+		return m.SendError(ctx, errors.BadRequestError(nil).WithMessage("Member ID cannot be empty"))
 	}
 
 	member, err := m.ctl.Get(ctx, projectNameOrID, int(params.Mid))
@@ -164,10 +174,60 @@ func (m *memberAPI) UpdateProjectMember(ctx context.Context, params operation.Up
 	if params.Mid == 0 {
 		return m.SendError(ctx, errors.BadRequestError(nil).WithMessage("member id cannot be empty"))
 	}
+	if err := m.checkNoEscalation(ctx, projectNameOrID, params.Role.RoleID); err != nil {
+		return m.SendError(ctx, err)
+	}
 
 	err := m.ctl.UpdateRole(ctx, projectNameOrID, int(params.Mid), int(params.Role.RoleID))
 	if err != nil {
 		return m.SendError(ctx, err)
 	}
 	return operation.NewUpdateProjectMemberOK()
+}
+
+// checkNoEscalation rejects human role assignments that exceed the caller's permissions.
+// Robots delegate roles through the member:create/update permission checked by the handler.
+func (m *memberAPI) checkNoEscalation(ctx context.Context, projectNameOrID any, roleID int64) error {
+	sc, err := m.GetSecurityContext(ctx)
+	if err != nil {
+		return err
+	}
+	if rc, ok := sc.(*robotSec.SecurityContext); ok && rc.IsAuthenticated() {
+		// Robot permissions cannot express all human role permissions. Requiring
+		// those permissions would break existing member-management robots. The
+		// member controller still validates the target role before persisting it.
+		return nil
+	}
+
+	r, err := m.roleCtl.Get(ctx, roleID, &roleCtl.Option{WithPermission: true})
+	if err != nil {
+		return err
+	}
+	var accesses []*types.Policy
+	for _, perm := range r.Permissions {
+		accesses = append(accesses, perm.Access...)
+	}
+	return m.checkGrant(ctx, projectNameOrID, accesses)
+}
+
+func (m *memberAPI) checkGrant(ctx context.Context, projectNameOrID any, accesses []*types.Policy) error {
+	for _, acc := range accesses {
+		// Deny entries restrict access rather than grant it, so the caller need
+		// not hold them; requiring them would wrongly block assigning a role that
+		// merely denies something. (Custom roles cannot carry deny today —
+		// validate() rejects any effect but "" / allow — this guards built-ins and
+		// any future deny support.)
+		if acc.Effect == types.EffectDeny {
+			continue
+		}
+		has, err := m.HasProjectPermission(ctx, projectNameOrID, acc.Action, acc.Resource)
+		if err != nil {
+			return err
+		}
+		if !has {
+			return errors.ForbiddenError(nil).WithMessagef(
+				"escalation not allowed: you lack %s:%s", acc.Resource, acc.Action)
+		}
+	}
+	return nil
 }

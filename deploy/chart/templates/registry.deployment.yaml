@@ -6,6 +6,9 @@
 {{- $extAuth := and (not .Values.valkey.enabled) (or .Values.externalRedis.existingSecret .Values.externalRedis.password) -}}
 {{- $redisAuth := or .Values.valkey.auth.enabled $extAuth -}}
 {{- $caExt := eq (include "harbor.redis.caBundleEnabled" .) "true" -}}
+{{- $ctl := include "harbor.registryctl.enabled" . -}}
+{{- $regCA := dict "root" . "goharbor" (include "harbor.registry.goharbor" .) "name" "registry" "image" (include "harbor.image" (dict "imageRoot" .Values.registry.image "component" "registry" "root" .)) "dir" "/home/harbor" "securityContext" .Values.registry.securityContext "resources" .Values.registry.resources -}}
+{{- $ctlCA := dict "root" . "goharbor" (and $ctl (or (include "harbor.registry.goharbor" .) (include "harbor.image.goharbor" (dict "root" . "imageRoot" .Values.registry.controller.image)))) "name" "registryctl" "image" (include "harbor.registryctl.image" .) "dir" "/home/harbor" "securityContext" .Values.registry.securityContext "resources" (.Values.registry.controller.resources | default .Values.registry.resources) -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -21,10 +24,7 @@ spec:
   replicas: {{ .Values.registry.replicas }}
   {{- end }}
   revisionHistoryLimit: {{ .Values.registry.revisionHistoryLimit | default .Values.global.revisionHistoryLimit }}
-  {{- with .Values.registry.deploymentStrategy }}
-  strategy:
-    {{- toYaml . | nindent 4 }}
-  {{- end }}
+  {{- include "harbor.deploymentStrategy" .Values.registry.deploymentStrategy | nindent 2 }}
   selector:
     matchLabels:
       {{- include "harbor.componentSelectorLabels" (dict "root" . "component" "registry") | nindent 6 }}
@@ -33,8 +33,12 @@ spec:
       annotations:
         checksum/configmap: {{ include (print $.Template.BasePath "/registry.configmap.yaml") . | sha256sum }}
         checksum/secret: {{ include (print $.Template.BasePath "/registry.secret.yaml") . | sha256sum }}
+        {{- /* The registry reads JOBSERVICE_SECRET to authenticate GC deletes; restart it when that Secret changes. */}}
+        checksum/jobservice-secret: {{ include (print $.Template.BasePath "/jobservice.secret.yaml") . | sha256sum }}
+        {{- if $ctl }}
         checksum/registryctl-configmap: {{ include (print $.Template.BasePath "/registryctl.configmap.yaml") . | sha256sum }}
         checksum/registryctl-secret: {{ include (print $.Template.BasePath "/registryctl.secret.yaml") . | sha256sum }}
+        {{- end }}
         {{- with (include "harbor.annotations" (dict "root" . "local" .Values.registry.podAnnotations)) }}
         {{- . | nindent 8 }}
         {{- end }}
@@ -55,9 +59,15 @@ spec:
       {{- end }}
       securityContext:
         {{- toYaml .Values.registry.podSecurityContext | nindent 8 }}
-      {{- with .Values.registry.initContainers }}
+      {{- $caInit := printf "%s\n%s" (include "harbor.goharborCA.initContainer" $regCA) (include "harbor.goharborCA.initContainer" $ctlCA) | trim }}
+      {{- if or $caInit .Values.registry.initContainers }}
       initContainers:
+        {{- with $caInit }}
+        {{- . | nindent 8 }}
+        {{- end }}
+        {{- with .Values.registry.initContainers }}
         {{- tpl (toYaml .) $ | nindent 8 }}
+        {{- end }}
       {{- end }}
       containers:
         - name: registry
@@ -72,10 +82,12 @@ spec:
             - name: metrics
               containerPort: 5001
               protocol: TCP
+          {{- if include "harbor.registry.secretHasData" . }}
           envFrom:
             - secretRef:
                 name: {{ include "harbor.registry.name" . }}
-          {{- if or .Values.registry.existingSecret $redisAuth $s3Ext $azureExt $ossExt $caExt .Values.registry.extraEnv }}
+          {{- end }}
+          {{- if or (not $ctl) .Values.registry.existingSecret $redisAuth $s3Ext $azureExt $ossExt $caExt .Values.registry.extraEnv }}
           env:
             {{- if .Values.registry.existingSecret }}
             - name: REGISTRY_HTTP_SECRET
@@ -118,6 +130,16 @@ spec:
                   name: {{ $ossExt }}
                   key: {{ $sc.oss.existingSecretKey | default "REGISTRY_STORAGE_OSS_ACCESSKEYSECRET" }}
             {{- end }}
+            {{- if not $ctl }}
+            {{- /* Enables the GC deletion API (blob/manifest DELETE) that
+                   jobservice calls via REGISTRY_CONTROLLER_URL; without it
+                   the registry does not mount those routes. */}}
+            - name: JOBSERVICE_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ default (include "harbor.jobservice" .) .Values.jobservice.existingSecret }}
+                  key: {{ .Values.jobservice.existingSecretKey | default "JOBSERVICE_SECRET" }}
+            {{- end }}
             {{- with .Values.registry.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -146,24 +168,32 @@ spec:
             - name: tmp
               mountPath: /tmp
             {{- include "harbor.extraCA.volumeMount" . | nindent 12 }}
+            {{- with include "harbor.goharborCA.volumeMounts" $regCA }}
+            {{- . | nindent 12 }}
+            {{- end }}
+        {{- if $ctl }}
         - name: registryctl
           securityContext:
             {{- toYaml .Values.registry.securityContext | nindent 12 }}
-          image: {{ include "harbor.image" (dict "imageRoot" .Values.registry.controller.image "component" "registryctl" "root" .) }}
+          image: {{ include "harbor.registryctl.image" . }}
           imagePullPolicy: {{ include "harbor.imagePullPolicy" . }}
           ports:
             - name: ctl
-              containerPort: 8080
+              containerPort: {{ include "harbor.registryctl.port" . }}
               protocol: TCP
           envFrom:
             - configMapRef:
                 name: {{ .Values.registry.existingConfigMap | default (include "harbor.registry.name" .) }}
+            {{- if include "harbor.registry.secretHasData" . }}
             - secretRef:
                 name: {{ include "harbor.registry.name" . }}
+            {{- end }}
             - configMapRef:
                 name: {{ include "harbor.fullname" . }}-registryctl
+            {{- if include "harbor.registryctl.secretHasData" . }}
             - secretRef:
                 name: {{ include "harbor.fullname" . }}-registryctl
+            {{- end }}
           env:
             {{- if .Values.registry.existingSecret }}
             - name: REGISTRY_HTTP_SECRET
@@ -213,8 +243,8 @@ spec:
             - name: CORE_SECRET
               valueFrom:
                 secretKeyRef:
-                  name: {{ default (include "harbor.core" .) .Values.core.existingSecret }}
-                  key: secret
+                  name: {{ .Values.core.existingSecret | default (include "harbor.core" .) }}
+                  key: {{ .Values.core.existingSecretKey | default "secret" }}
             - name: JOBSERVICE_SECRET
               valueFrom:
                 secretKeyRef:
@@ -250,6 +280,10 @@ spec:
             - name: tmp
               mountPath: /tmp
             {{- include "harbor.extraCA.volumeMount" . | nindent 12 }}
+            {{- with include "harbor.goharborCA.volumeMounts" $ctlCA }}
+            {{- . | nindent 12 }}
+            {{- end }}
+        {{- end }}
       volumes:
         - name: tmp
           emptyDir: {}
@@ -280,4 +314,7 @@ spec:
                 path: key.json
         {{- end }}
         {{- include "harbor.extraCA.volume" . | nindent 8 }}
+        {{- with include "harbor.goharborCA.volume" (ternary $regCA $ctlCA (not (empty (include "harbor.goharborCA.enabled" $regCA)))) }}
+        {{- . | nindent 8 }}
+        {{- end }}
       {{- include "harbor.podScheduling" (dict "component" .Values.registry "root" $) | nindent 6 }}

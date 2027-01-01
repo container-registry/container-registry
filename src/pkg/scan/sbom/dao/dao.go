@@ -16,7 +16,6 @@ package dao
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/goharbor/harbor/src/lib/errors"
 	"github.com/goharbor/harbor/src/lib/orm"
@@ -38,6 +37,8 @@ type DAO interface {
 	List(ctx context.Context, query *q.Query) ([]*model.Report, error)
 	// UpdateReportData only updates the `report` column with conditions matched.
 	UpdateReportData(ctx context.Context, uuid string, report string) error
+	// ClearReportData empties the `report` column if it still holds the old data.
+	ClearReportData(ctx context.Context, uuid string, old string) error
 	// Update update report
 	Update(ctx context.Context, r *model.Report, cols ...string) error
 	// DeleteByExtraAttr delete the scan_report by mimeType and extra attribute
@@ -103,6 +104,16 @@ func (d *dao) UpdateReportData(ctx context.Context, uuid string, report string) 
 	return err
 }
 
+// ClearReportData empties the `report` column if it still holds the old data.
+func (d *dao) ClearReportData(ctx context.Context, uuid string, old string) error {
+	o, err := orm.FromContext(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = o.Raw("update sbom_report set report = null where uuid = ? and report::text = ?", uuid, old).Exec()
+	return err
+}
+
 func (d *dao) Update(ctx context.Context, r *model.Report, cols ...string) error {
 	o, err := orm.FromContext(ctx)
 	if err != nil {
@@ -115,12 +126,13 @@ func (d *dao) Update(ctx context.Context, r *model.Report, cols ...string) error
 }
 
 func (d *dao) DeleteByExtraAttr(ctx context.Context, mimeType, attrName, attrValue string) error {
+	if attrName != "sbom_digest" {
+		return errors.Errorf("unsupported attribute: %s", attrName)
+	}
 	o, err := orm.FromContext(ctx)
 	if err != nil {
 		return err
 	}
-	delReportSQL := "delete from sbom_report where mime_type = ? and report::jsonb @> ?"
-	dgstJSONStr := fmt.Sprintf(`{"%s":"%s"}`, attrName, attrValue)
-	_, err = o.Raw(delReportSQL, mimeType, dgstJSONStr).Exec()
+	_, err = o.Raw("delete from sbom_report where mime_type = ? and report::jsonb ->> 'sbom_digest' = ?", mimeType, attrValue).Exec()
 	return err
 }

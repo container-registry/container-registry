@@ -61,19 +61,7 @@ jobs:
         run: task nightly:validate-inputs
 
       - name: Configure ephemeral Git authentication
-        run: |
-          askpass="${RUNNER_TEMP}/git-askpass"
-          cat > "${askpass}" <<'EOF'
-          #!/usr/bin/env bash
-          case "$1" in
-            *Username*) printf '%s\n' 'x-access-token' ;;
-            *Password*) printf '%s\n' "${GH_TOKEN}" ;;
-            *) exit 1 ;;
-          esac
-          EOF
-          chmod 700 "${askpass}"
-          echo "GIT_ASKPASS=${askpass}" >> "${GITHUB_ENV}"
-          echo "GIT_TERMINAL_PROMPT=0" >> "${GITHUB_ENV}"
+        uses: $/.github/actions/git-askpass
 
       - name: Resolve nightly version
         id: version
@@ -111,7 +99,7 @@ jobs:
       # rebuilds that same PR on every night after. Nothing to release yet, so
       # the release half is skipped.
       - name: Update the nightly release PR
-        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         with:
           # Same fallback as the channel push and the tag: a ruleset over the
           # channel branch would otherwise block the PR update.
@@ -184,6 +172,7 @@ jobs:
     if: ${{ needs.release.outputs.release_sha != '' }}
     permissions:
       contents: write
+      pull-requests: read
     uses: $/.github/workflows/release-notes-engine.yml
     with:
       tag_name: ${{ needs.channel.outputs.beta_tag }}
@@ -192,11 +181,11 @@ jobs:
 
   # Deliberately absent, and they must stay absent:
   #
-  # - mark-commercial-release: stamping the 8gcr changelog markers would move
+  # - mark-commercial-release: stamping the 8gcr-ee changelog markers would move
   #   the commercial entries out of the unreleased block, and the real
   #   release's notes would lose them.
-  # - the chart jobs and the appVersion bump: the chart tracks published
-  #   releases, and a nightly is not one.
+  # - the chart jobs: the chart tracks published releases, and a nightly is
+  #   not one.
 
   verify:
     name: Verify Nightly Images
@@ -224,7 +213,7 @@ jobs:
         # skopeo reads the Docker config this writes. The project answers an
         # anonymous pull today, but the verification of a release must not
         # depend on that staying true.
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY_ADDRESS }}
           username: ${{ vars.REGISTRY_USERNAME }}

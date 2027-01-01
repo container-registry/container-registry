@@ -22,11 +22,13 @@ import (
 	commonmodels "github.com/goharbor/harbor/src/common/models"
 	"github.com/goharbor/harbor/src/core/auth"
 	"github.com/goharbor/harbor/src/lib/errors"
+	"github.com/goharbor/harbor/src/lib/orm"
 	"github.com/goharbor/harbor/src/lib/q"
 	"github.com/goharbor/harbor/src/pkg"
 	"github.com/goharbor/harbor/src/pkg/member"
 	"github.com/goharbor/harbor/src/pkg/member/models"
 	"github.com/goharbor/harbor/src/pkg/project"
+	"github.com/goharbor/harbor/src/pkg/role"
 	"github.com/goharbor/harbor/src/pkg/user"
 	"github.com/goharbor/harbor/src/pkg/usergroup"
 )
@@ -75,18 +77,19 @@ type UserGroup struct {
 var ErrDuplicateProjectMember = errors.ConflictError(nil).WithMessage("The project member specified already exist")
 
 // ErrInvalidRole ...
-var ErrInvalidRole = errors.BadRequestError(nil).WithMessage("Failed to update project member, role is not in 1,2,3")
+var ErrInvalidRole = errors.BadRequestError(nil).WithMessage("invalid role: must be an existing project role")
 
 type controller struct {
 	userManager  user.Manager
 	mgr          member.Manager
 	projectMgr   project.Manager
 	groupManager usergroup.Manager
+	roleMgr      role.Manager
 }
 
 // NewController ...
 func NewController() Controller {
-	return &controller{mgr: member.Mgr, projectMgr: pkg.ProjectMgr, userManager: user.New(), groupManager: usergroup.Mgr}
+	return &controller{mgr: member.Mgr, projectMgr: pkg.ProjectMgr, userManager: user.New(), groupManager: usergroup.Mgr, roleMgr: role.Mgr}
 }
 
 func (c *controller) Count(ctx context.Context, projectNameOrID any, query *q.Query) (int, error) {
@@ -105,7 +108,13 @@ func (c *controller) UpdateRole(ctx context.Context, projectNameOrID any, member
 	if p == nil {
 		return errors.BadRequestError(nil).WithMessage("project is not found")
 	}
-	return c.mgr.UpdateRole(ctx, p.ProjectID, memberID, role)
+	if err := c.validateRole(ctx, role); err != nil {
+		return err
+	}
+	if err := c.mgr.UpdateRole(ctx, p.ProjectID, memberID, role); err != nil {
+		return roleGoneError(err, role)
+	}
+	return nil
 }
 
 func (c *controller) Get(ctx context.Context, projectNameOrID any, memberID int) (*models.Member, error) {
@@ -223,24 +232,40 @@ func (c *controller) Create(ctx context.Context, projectNameOrID any, req Reques
 		return 0, ErrDuplicateProjectMember
 	}
 
-	if !isValidRole(member.Role) {
-		// Return invalid role error
-		return 0, ErrInvalidRole
+	if err := c.validateRole(ctx, member.Role); err != nil {
+		return 0, err
 	}
-	return c.mgr.AddProjectMember(ctx, member)
+	id, err := c.mgr.AddProjectMember(ctx, member)
+	if err != nil {
+		return 0, roleGoneError(err, member.Role)
+	}
+	return id, nil
 }
 
-func isValidRole(role int) bool {
-	switch role {
-	case common.RoleProjectAdmin,
-		common.RoleMaintainer,
-		common.RoleDeveloper,
-		common.RoleGuest,
-		common.RoleLimitedGuest:
-		return true
-	default:
-		return false
+// roleGoneError maps the project_member role foreign key failure to the
+// invalid-role response. The lookup in validateRole is a preflight; a role
+// deleted between it and the write trips the key instead.
+func roleGoneError(err error, roleID int) error {
+	if e := orm.AsForeignKeyError(err, "invalid role %d: it no longer exists", roleID); e != nil {
+		return ErrInvalidRole
 	}
+	return err
+}
+
+// validateRole ensures a member's role exists in the database. Built-in roles
+// other than project admin can be deleted, so every ID is looked up; an unknown
+// one is rejected before the project_member foreign key would turn it into a 500.
+func (c *controller) validateRole(ctx context.Context, roleID int) error {
+	if roleID <= 0 {
+		return ErrInvalidRole
+	}
+	if _, err := c.roleMgr.Get(ctx, int64(roleID)); err != nil {
+		if errors.IsNotFoundErr(err) {
+			return ErrInvalidRole
+		}
+		return err
+	}
+	return nil
 }
 
 func (c *controller) List(ctx context.Context, projectNameOrID any, entityName string, query *q.Query) ([]*models.Member, error) {

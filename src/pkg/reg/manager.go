@@ -19,6 +19,7 @@ import (
 
 	commonthttp "github.com/goharbor/harbor/src/common/http"
 	"github.com/goharbor/harbor/src/lib/config"
+	"github.com/goharbor/harbor/src/lib/errors"
 	"github.com/goharbor/harbor/src/lib/q"
 	"github.com/goharbor/harbor/src/pkg/reg/adapter"
 	"github.com/goharbor/harbor/src/pkg/reg/dao"
@@ -44,6 +45,8 @@ import (
 	_ "github.com/goharbor/harbor/src/pkg/reg/adapter/harbor"
 	// register the HarborSatellite adapter
 	_ "github.com/goharbor/harbor/src/pkg/reg/adapter/harborsatellite"
+	// register the Hugging Face adapter
+	_ "github.com/goharbor/harbor/src/pkg/reg/adapter/huggingface"
 	// register the huawei adapter
 	_ "github.com/goharbor/harbor/src/pkg/reg/adapter/huawei"
 	// register the Jfrog Artifactory adapter
@@ -150,7 +153,7 @@ func (m *manager) Delete(ctx context.Context, id int64) error {
 func (m *manager) CreateAdapter(_ context.Context, registry *model.Registry) (adapter.Adapter, error) {
 	factory, err := adapter.GetFactory(registry.Type)
 	if err != nil {
-		return nil, err
+		return nil, errors.BadRequestError(nil).WithMessagef("unsupported registry type %q", registry.Type)
 	}
 	return factory.Create(registry)
 }
@@ -192,6 +195,7 @@ func fromDaoModel(registry *dao.Registry) (*model.Registry, error) {
 		URL:           registry.URL,
 		Insecure:      registry.Insecure,
 		CACertificate: registry.CACertificate,
+		SigningKeys:   registry.SigningKeys,
 		Status:        registry.Status,
 		CreationTime:  registry.CreationTime,
 		UpdateTime:    registry.UpdateTime,
@@ -226,6 +230,7 @@ func toDaoModel(registry *model.Registry) (*dao.Registry, error) {
 		Type:          registry.Type,
 		Insecure:      registry.Insecure,
 		CACertificate: registry.CACertificate,
+		SigningKeys:   registry.SigningKeys,
 		Description:   registry.Description,
 		Status:        registry.Status,
 		CreationTime:  registry.CreationTime,

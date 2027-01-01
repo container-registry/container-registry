@@ -46,7 +46,7 @@ runs:
           exit 1
         fi
 
-        curl -fsSL "https://github.com/jj-vcs/jj/releases/download/v${JJ_VERSION}/jj-v${JJ_VERSION}-${arch}-unknown-linux-musl.tar.gz" -o /tmp/jj.tar.gz
+        curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 "https://github.com/jj-vcs/jj/releases/download/v${JJ_VERSION}/jj-v${JJ_VERSION}-${arch}-unknown-linux-musl.tar.gz" -o /tmp/jj.tar.gz
 
         # Before anything is unpacked or installed as root. The digest is
         # pinned in this file rather than fetched next to the archive: a

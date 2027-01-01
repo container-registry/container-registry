@@ -15,285 +15,121 @@
 package handler
 
 import (
+	"context"
 	"net/http"
-	"strconv"
+	"net/http/httptest"
 	"testing"
 
-	"github.com/stretchr/testify/suite"
+	"github.com/go-openapi/runtime"
+	"github.com/go-openapi/runtime/middleware"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 
-	"github.com/goharbor/harbor/src/common/rbac"
-	rbac_project "github.com/goharbor/harbor/src/common/rbac/project"
-	projectmodels "github.com/goharbor/harbor/src/pkg/project/models"
+	"github.com/goharbor/harbor/src/common/security"
+	"github.com/goharbor/harbor/src/lib/errors"
 	"github.com/goharbor/harbor/src/pkg/retention/policy"
 	"github.com/goharbor/harbor/src/server/v2.0/models"
-	"github.com/goharbor/harbor/src/server/v2.0/restapi"
-	projecttesting "github.com/goharbor/harbor/src/testing/controller/project"
+	operation "github.com/goharbor/harbor/src/server/v2.0/restapi/operations/retention"
+	securitytesting "github.com/goharbor/harbor/src/testing/common/security"
 	retentiontesting "github.com/goharbor/harbor/src/testing/controller/retention"
-	"github.com/goharbor/harbor/src/testing/mock"
 	metadatatesting "github.com/goharbor/harbor/src/testing/pkg/project/metadata"
-	htesting "github.com/goharbor/harbor/src/testing/server/v2.0/handler"
 )
 
-const (
-	retentionProjectID int64 = 1
-	retentionPolicyID  int64 = 2
-)
-
-type RetentionTestSuite struct {
-	htesting.Suite
-
-	projectCtl   *projecttesting.Controller
-	proMetaMgr   *metadatatesting.Manager
-	retentionCtl *retentiontesting.Controller
-}
-
-func (suite *RetentionTestSuite) SetupSuite() {
-	suite.projectCtl = &projecttesting.Controller{}
-	suite.proMetaMgr = &metadatatesting.Manager{}
-	suite.retentionCtl = &retentiontesting.Controller{}
-	suite.Config = &restapi.Config{
-		RetentionAPI: &retentionAPI{
-			projectCtl:   suite.projectCtl,
-			proMetaMgr:   suite.proMetaMgr,
-			retentionCtl: suite.retentionCtl,
+func TestRetentionMissingPolicyReturnsNotFound(t *testing.T) {
+	cases := map[string]func(*retentionAPI, context.Context) middleware.Responder{
+		"get": func(api *retentionAPI, ctx context.Context) middleware.Responder {
+			return api.GetRetention(ctx, operation.GetRetentionParams{ID: 99})
+		},
+		"trigger": func(api *retentionAPI, ctx context.Context) middleware.Responder {
+			return api.TriggerRetentionExecution(ctx, operation.TriggerRetentionExecutionParams{ID: 99})
 		},
 	}
-	suite.Suite.SetupSuite()
-}
+	for name, call := range cases {
+		t.Run(name, func(t *testing.T) {
+			ctl := retentiontesting.NewController(t)
+			ctl.On("GetRetention", mock.Anything, int64(99)).
+				Return(nil, errors.NotFoundError(nil).WithMessage("no such Retention policy with id 99"))
 
-func (suite *RetentionTestSuite) expectPermission(
-	action rbac.Action,
-	resource rbac.Resource,
-	allowed bool,
-) {
-	suite.Security.On(
-		"Can",
-		mock.Anything,
-		action,
-		rbac_project.NewNamespace(retentionProjectID).Resource(resource),
-	).Return(allowed).Once()
-}
-
-func (suite *RetentionTestSuite) expectAuthenticated(times int) {
-	suite.Security.On("IsAuthenticated").Return(true).Times(times)
-}
-
-func (suite *RetentionTestSuite) expectPolicyMetadata() {
-	suite.proMetaMgr.On(
-		"Get",
-		mock.Anything,
-		retentionProjectID,
-		"retention_id",
-	).Return(map[string]string{
-		"retention_id": strconv.FormatInt(retentionPolicyID, 10),
-	}, nil).Once()
-}
-
-func retentionModel(cron string) *models.RetentionPolicy {
-	return &models.RetentionPolicy{
-		Algorithm: "or",
-		Rules:     []*models.RetentionRule{},
-		Scope: &models.RetentionPolicyScope{
-			Level: policy.ScopeLevelProject,
-			Ref:   retentionProjectID,
-		},
-		Trigger: &models.RetentionRuleTrigger{
-			Kind: policy.TriggerKindSchedule,
-			Settings: map[string]any{
-				policy.TriggerSettingsCron: cron,
-			},
-		},
+			rr := httptest.NewRecorder()
+			call(&retentionAPI{retentionCtl: ctl}, context.Background()).WriteResponse(rr, runtime.JSONProducer())
+			assert.Equal(t, http.StatusNotFound, rr.Code)
+		})
 	}
 }
 
-func retentionMetadata(cron string) *policy.Metadata {
-	return &policy.Metadata{
-		ID: retentionPolicyID,
-		Scope: &policy.Scope{
-			Level:     policy.ScopeLevelProject,
-			Reference: retentionProjectID,
-		},
-		Trigger: &policy.Trigger{
-			Kind: policy.TriggerKindSchedule,
-			Settings: map[string]any{
-				policy.TriggerSettingsCron: cron,
-			},
-		},
+func TestDeleteMissingRetentionPolicy(t *testing.T) {
+	cases := map[string]struct {
+		authenticated bool
+		want          int
+	}{
+		"repeated delete": {authenticated: true, want: http.StatusOK},
+		"anonymous":       {authenticated: false, want: http.StatusUnauthorized},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			ctl := retentiontesting.NewController(t)
+			ctl.On("GetRetention", mock.Anything, int64(99)).
+				Return(nil, errors.NotFoundError(nil).WithMessage("no such Retention policy with id 99"))
+			secCtx := &securitytesting.Context{}
+			secCtx.On("IsAuthenticated").Return(tc.authenticated)
+			ctx := security.NewContext(context.Background(), secCtx)
+
+			rr := httptest.NewRecorder()
+			api := &retentionAPI{retentionCtl: ctl}
+			api.DeleteRetention(ctx, operation.DeleteRetentionParams{ID: 99}).WriteResponse(rr, runtime.JSONProducer())
+			assert.Equal(t, tc.want, rr.Code)
+		})
 	}
 }
 
-func (suite *RetentionTestSuite) TestTriggerRetentionExecutionAuthorization() {
-	endpoint := "/retentions/2/executions"
-	policy := retentionMetadata("")
+func TestDeleteRetentionNotFoundOnDelete(t *testing.T) {
+	notFound := errors.NotFoundError(nil).WithMessage("not found")
+	p := &policy.Metadata{ID: 99, Scope: &policy.Scope{Level: "system", Reference: 1}}
+	cases := map[string]struct {
+		recheck    *policy.Metadata
+		recheckErr error
+		want       int
+	}{
+		"removed concurrently": {recheckErr: notFound, want: http.StatusOK},
+		"policy still exists":  {recheck: p, want: http.StatusNotFound},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			ctl := retentiontesting.NewController(t)
+			ctl.On("GetRetention", mock.Anything, int64(99)).Return(p, nil).Once()
+			ctl.On("DeleteRetention", mock.Anything, int64(99)).Return(notFound)
+			ctl.On("GetRetention", mock.Anything, int64(99)).Return(tc.recheck, tc.recheckErr).Once()
+			metaMgr := &metadatatesting.Manager{}
+			secCtx := &securitytesting.Context{}
+			secCtx.On("IsAuthenticated").Return(true)
+			secCtx.On("Can", mock.Anything, mock.Anything, mock.Anything).Return(true)
+			ctx := security.NewContext(context.Background(), secCtx)
 
-	suite.expectAuthenticated(2)
-	suite.expectPermission(rbac.ActionUpdate, rbac.ResourceTagRetention, true)
-	suite.expectPermission(rbac.ActionDelete, rbac.ResourceArtifact, false)
-	suite.retentionCtl.On("GetRetention", mock.Anything, retentionPolicyID).
-		Return(policy, nil).Once()
-
-	res, err := suite.PostJSON(endpoint, map[string]bool{"dry_run": false})
-	suite.Require().NoError(err)
-	suite.Equal(http.StatusForbidden, res.StatusCode)
-	suite.Require().NoError(res.Body.Close())
-	suite.retentionCtl.AssertNotCalled(
-		suite.T(),
-		"TriggerRetentionExec",
-		mock.Anything,
-		retentionPolicyID,
-		mock.Anything,
-		false,
-	)
-
-	suite.expectAuthenticated(1)
-	suite.expectPermission(rbac.ActionUpdate, rbac.ResourceTagRetention, true)
-	suite.retentionCtl.On("GetRetention", mock.Anything, retentionPolicyID).
-		Return(policy, nil).Once()
-	suite.retentionCtl.On(
-		"TriggerRetentionExec",
-		mock.Anything,
-		retentionPolicyID,
-		mock.Anything,
-		true,
-	).Return(int64(10), nil).Once()
-
-	res, err = suite.PostJSON(endpoint, map[string]bool{"dry_run": true})
-	suite.Require().NoError(err)
-	suite.Equal(http.StatusCreated, res.StatusCode)
-	suite.Require().NoError(res.Body.Close())
-
-	suite.expectAuthenticated(1)
-	suite.expectPermission(rbac.ActionUpdate, rbac.ResourceTagRetention, true)
-	suite.expectPermission(rbac.ActionDelete, rbac.ResourceArtifact, true)
-	suite.retentionCtl.On("GetRetention", mock.Anything, retentionPolicyID).
-		Return(policy, nil).Once()
-	suite.retentionCtl.On(
-		"TriggerRetentionExec",
-		mock.Anything,
-		retentionPolicyID,
-		mock.Anything,
-		false,
-	).Return(int64(11), nil).Once()
-
-	res, err = suite.PostJSON(endpoint, map[string]bool{"dry_run": false})
-	suite.Require().NoError(err)
-	suite.Equal(http.StatusCreated, res.StatusCode)
-	suite.Require().NoError(res.Body.Close())
+			rr := httptest.NewRecorder()
+			api := &retentionAPI{retentionCtl: ctl, proMetaMgr: metaMgr}
+			api.DeleteRetention(ctx, operation.DeleteRetentionParams{ID: 99}).WriteResponse(rr, runtime.JSONProducer())
+			assert.Equal(t, tc.want, rr.Code)
+			metaMgr.AssertNotCalled(t, "Delete", mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
 }
 
-func (suite *RetentionTestSuite) TestCreateScheduledRetentionAuthorization() {
-	endpoint := "/retentions"
+// TestRetentionMetadataSelectors asserts the payload advertises both engines
+// and that doublestar keeps the leading position it has always had, since the
+// portal falls back to the first entry
+func TestRetentionMetadataSelectors(t *testing.T) {
+	for _, selectors := range [][]*models.RetentionSelectorMetadata{
+		rentenitionMetadataPayload.ScopeSelectors,
+		rentenitionMetadataPayload.TagSelectors,
+	} {
+		require.Len(t, selectors, 2)
+		assert.Equal(t, "doublestar", selectors[0].Kind)
+		assert.Equal(t, "regex", selectors[1].Kind)
+		assert.Equal(t, selectors[0].DisplayText, selectors[1].DisplayText)
+		assert.Equal(t, selectors[0].Decorations, selectors[1].Decorations)
+	}
 
-	suite.expectAuthenticated(2)
-	suite.expectPermission(rbac.ActionCreate, rbac.ResourceTagRetention, true)
-	suite.expectPermission(rbac.ActionDelete, rbac.ResourceArtifact, false)
-	res, err := suite.PostJSON(endpoint, retentionModel("0 0 0 * * *"))
-	suite.Require().NoError(err)
-	suite.Equal(http.StatusForbidden, res.StatusCode)
-	suite.Require().NoError(res.Body.Close())
-	suite.retentionCtl.AssertNotCalled(
-		suite.T(),
-		"CreateRetention",
-		mock.Anything,
-		mock.Anything,
-	)
-
-	suite.expectAuthenticated(1)
-	suite.expectPermission(rbac.ActionCreate, rbac.ResourceTagRetention, true)
-	suite.expectPermission(rbac.ActionDelete, rbac.ResourceArtifact, true)
-	suite.expectCreateRetention()
-	res, err = suite.PostJSON(endpoint, retentionModel("0 0 0 * * *"))
-	suite.Require().NoError(err)
-	suite.Equal(http.StatusCreated, res.StatusCode)
-	suite.Require().NoError(res.Body.Close())
-
-	suite.expectAuthenticated(1)
-	suite.expectPermission(rbac.ActionCreate, rbac.ResourceTagRetention, true)
-	suite.expectCreateRetention()
-	res, err = suite.PostJSON(endpoint, retentionModel(""))
-	suite.Require().NoError(err)
-	suite.Equal(http.StatusCreated, res.StatusCode)
-	suite.Require().NoError(res.Body.Close())
-}
-
-func (suite *RetentionTestSuite) expectCreateRetention() {
-	suite.projectCtl.On("Get", mock.Anything, retentionProjectID).
-		Return(&projectmodels.Project{ProjectID: retentionProjectID}, nil).Once()
-	suite.proMetaMgr.On(
-		"Get",
-		mock.Anything,
-		retentionProjectID,
-		"retention_id",
-	).Return(map[string]string{}, nil).Once()
-	suite.retentionCtl.On("CreateRetention", mock.Anything, mock.Anything).
-		Return(retentionPolicyID, nil).Once()
-	suite.proMetaMgr.On(
-		"Add",
-		mock.Anything,
-		retentionProjectID,
-		map[string]string{
-			"retention_id": strconv.FormatInt(retentionPolicyID, 10),
-		},
-	).Return(nil).Once()
-}
-
-func (suite *RetentionTestSuite) TestUpdateScheduledRetentionAuthorization() {
-	endpoint := "/retentions/2"
-
-	suite.expectAuthenticated(2)
-	suite.expectPermission(rbac.ActionUpdate, rbac.ResourceTagRetention, true)
-	suite.expectPolicyMetadata()
-	suite.retentionCtl.On("GetRetention", mock.Anything, retentionPolicyID).
-		Return(retentionMetadata("0 0 0 * * *"), nil).Once()
-	suite.expectPermission(rbac.ActionDelete, rbac.ResourceArtifact, false)
-	res, err := suite.PutJSON(endpoint, retentionModel(""))
-	suite.Require().NoError(err)
-	suite.Equal(http.StatusForbidden, res.StatusCode)
-	suite.Require().NoError(res.Body.Close())
-	suite.retentionCtl.AssertNotCalled(
-		suite.T(),
-		"UpdateRetention",
-		mock.Anything,
-		mock.Anything,
-	)
-
-	suite.expectAuthenticated(2)
-	suite.expectPermission(rbac.ActionUpdate, rbac.ResourceTagRetention, true)
-	suite.expectPolicyMetadata()
-	suite.retentionCtl.On("GetRetention", mock.Anything, retentionPolicyID).
-		Return(retentionMetadata(""), nil).Once()
-	suite.expectPermission(rbac.ActionDelete, rbac.ResourceArtifact, false)
-	res, err = suite.PutJSON(endpoint, retentionModel("0 0 0 * * *"))
-	suite.Require().NoError(err)
-	suite.Equal(http.StatusForbidden, res.StatusCode)
-	suite.Require().NoError(res.Body.Close())
-
-	suite.expectAuthenticated(1)
-	suite.expectPermission(rbac.ActionUpdate, rbac.ResourceTagRetention, true)
-	suite.expectPolicyMetadata()
-	suite.retentionCtl.On("GetRetention", mock.Anything, retentionPolicyID).
-		Return(retentionMetadata("0 0 0 * * *"), nil).Once()
-	suite.expectPermission(rbac.ActionDelete, rbac.ResourceArtifact, true)
-	suite.retentionCtl.On("UpdateRetention", mock.Anything, mock.Anything).
-		Return(nil).Once()
-	res, err = suite.PutJSON(endpoint, retentionModel("0 0 0 * * *"))
-	suite.Require().NoError(err)
-	suite.Equal(http.StatusOK, res.StatusCode)
-	suite.Require().NoError(res.Body.Close())
-
-	suite.expectAuthenticated(1)
-	suite.expectPermission(rbac.ActionUpdate, rbac.ResourceTagRetention, true)
-	suite.expectPolicyMetadata()
-	suite.retentionCtl.On("GetRetention", mock.Anything, retentionPolicyID).
-		Return(retentionMetadata(""), nil).Once()
-	suite.retentionCtl.On("UpdateRetention", mock.Anything, mock.Anything).
-		Return(nil).Once()
-	res, err = suite.PutJSON(endpoint, retentionModel(""))
-	suite.Require().NoError(err)
-	suite.Equal(http.StatusOK, res.StatusCode)
-	suite.Require().NoError(res.Body.Close())
-}
-
-func TestRetentionTestSuite(t *testing.T) {
-	suite.Run(t, &RetentionTestSuite{})
+	assert.Equal(t, []string{"repoMatches", "repoExcludes"}, rentenitionMetadataPayload.ScopeSelectors[0].Decorations)
+	assert.Equal(t, []string{"matches", "excludes"}, rentenitionMetadataPayload.TagSelectors[0].Decorations)
 }

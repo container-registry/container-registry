@@ -40,6 +40,7 @@ import (
 	"github.com/goharbor/harbor/src/controller/registry"
 	"github.com/goharbor/harbor/src/controller/systemartifact"
 	"github.com/goharbor/harbor/src/controller/task"
+	"github.com/goharbor/harbor/src/controller/vulnrecord"
 	"github.com/goharbor/harbor/src/core/api"
 	_ "github.com/goharbor/harbor/src/core/auth/authproxy"
 	_ "github.com/goharbor/harbor/src/core/auth/db"
@@ -70,9 +71,11 @@ import (
 	_ "github.com/goharbor/harbor/src/pkg/accessory/model/subject"
 	"github.com/goharbor/harbor/src/pkg/audit"
 	_ "github.com/goharbor/harbor/src/pkg/auditext/event/config"
+	_ "github.com/goharbor/harbor/src/pkg/auditext/event/feature"
 	_ "github.com/goharbor/harbor/src/pkg/auditext/event/login"
 	_ "github.com/goharbor/harbor/src/pkg/auditext/event/member"
 	_ "github.com/goharbor/harbor/src/pkg/auditext/event/project"
+	_ "github.com/goharbor/harbor/src/pkg/auditext/event/role"
 	_ "github.com/goharbor/harbor/src/pkg/auditext/event/user"
 	dbCfg "github.com/goharbor/harbor/src/pkg/config/db"
 	_ "github.com/goharbor/harbor/src/pkg/config/inmemory"
@@ -80,6 +83,7 @@ import (
 	"github.com/goharbor/harbor/src/pkg/notification"
 	_ "github.com/goharbor/harbor/src/pkg/notifier/topic"
 	"github.com/goharbor/harbor/src/pkg/oidc"
+	"github.com/goharbor/harbor/src/pkg/permission/policy"
 	"github.com/goharbor/harbor/src/pkg/scan"
 	"github.com/goharbor/harbor/src/pkg/scan/dao/scanner"
 	_ "github.com/goharbor/harbor/src/pkg/scan/sbom"
@@ -87,6 +91,7 @@ import (
 	pkguser "github.com/goharbor/harbor/src/pkg/user"
 	"github.com/goharbor/harbor/src/pkg/version"
 	"github.com/goharbor/harbor/src/server"
+	"github.com/goharbor/harbor/src/server/middleware/adminpassword"
 	sessionmiddleware "github.com/goharbor/harbor/src/server/middleware/session"
 )
 
@@ -95,15 +100,20 @@ const (
 )
 
 func updateInitPassword(ctx context.Context, userID int, password string) error {
-	return updateInitPasswordWithMgr(ctx, pkguser.Mgr, userID, password)
+	return updateInitPasswordWithMgr(ctx, pkguser.Mgr, adminpassword.MarkNewInstall, userID, password)
 }
 
-func updateInitPasswordWithMgr(ctx context.Context, userMgr pkguser.Manager, userID int, password string) error {
+func updateInitPasswordWithMgr(ctx context.Context, userMgr pkguser.Manager, markNewInstall func(context.Context) error, userID int, password string) error {
 	user, err := userMgr.Get(ctx, userID)
 	if err != nil {
 		return fmt.Errorf("failed to get user, userID: %d %v", userID, err)
 	}
 	if user.Salt == "" {
+		if userID == adminUserID && password == adminpassword.DefaultPassword {
+			if err := markNewInstall(ctx); err != nil {
+				return fmt.Errorf("failed to mark the new install: %w", err)
+			}
+		}
 		err = userMgr.UpdatePassword(ctx, userID, password)
 		if err != nil {
 			return fmt.Errorf("failed to update user encrypted password, userID: %d, err: %v", userID, err)
@@ -143,6 +153,7 @@ func gracefulShutdown(closing, done chan struct{}, shutdowns ...func()) {
 }
 
 func main() {
+	lib.SetMemoryLimitFromCgroup()
 	// Start pprof server
 	lib.StartPprof()
 
@@ -229,12 +240,31 @@ func main() {
 
 	stopSettingsSync := dbCfg.StartSettingsSync(dao.GetPool().PgxPool())
 
+	// The policy store holds every role and every grant in memory for the life
+	// of this replica, and a Postgres LISTEN/NOTIFY watcher reloads it when
+	// another replica changes something. It has to be up before anything can
+	// answer a permission question.
+	if err := policy.Init(ctx, database.PostGreSQL, policy.Origin()); err != nil {
+		log.Fatalf("failed to initialize the policy store: %v", err)
+	}
+	defer policy.Default().Close()
+
 	ctx = orm.Clone(ctx)
 	if err := config.Load(ctx); err != nil {
 		log.Fatalf("failed to load config: %v", err)
 	}
+	defaultProject := newDefaultProjectInit()
+	if err := defaultProject.ensureForOverwrite(ctx); err != nil {
+		log.Fatalf("failed to create the default project named in CONFIG_OVERWRITE_JSON: %v", err)
+	}
 	if err := configCtl.Ctl.OverwriteConfig(ctx); err != nil {
 		log.Fatalf("failed to init config from CONFIG_OVERWRITE_JSON, error %v", err)
+	}
+	if err := defaultProject.applyEnv(ctx); err != nil {
+		log.Fatalf("failed to init default project from %s: %v", common.DefaultProjectNameEnv, err)
+	}
+	if err := defaultProject.reconcile(ctx); err != nil {
+		log.Fatalf("failed to reconcile the default project: %v", err)
 	}
 	password, err := config.InitialAdminPassword()
 	if err != nil {
@@ -271,7 +301,7 @@ func main() {
 
 	closing := make(chan struct{})
 	done := make(chan struct{})
-	go gracefulShutdown(closing, done, shutdownTracerProvider, stopSettingsSync, dao.ClosePool)
+	go gracefulShutdown(closing, done, append(shutdownHooks, shutdownTracerProvider, stopSettingsSync, dao.ClosePool)...)
 	// Start health checker for registries
 	go registry.Ctl.StartRegularHealthCheck(orm.Context(), closing, done)
 	// Init audit log
@@ -337,6 +367,12 @@ func main() {
 			return systemartifact.ScheduleCleanupTask(ctx)
 		}, options...); err != nil {
 			log.Errorf("failed to schedule system artifact cleanup job, error: %v", err)
+		}
+		// schedule the cleanup of vulnerability records no scan report links to
+		if err := retry.Retry(func() error {
+			return vulnrecord.ScheduleCleanup(ctx)
+		}, options...); err != nil {
+			log.Errorf("failed to schedule vulnerability record cleanup job, error: %v", err)
 		}
 		// schedule system execution sweep job
 		if err := retry.Retry(func() error {

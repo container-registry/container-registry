@@ -50,7 +50,9 @@ func Middleware() func(http.Handler) http.Handler {
 			return errors.New("artifactinfo middleware required before this middleware").WithCode(errors.NotFoundCode)
 		}
 
-		proj, err := projectController.Get(ctx, info.ProjectName, project.WithEffectCVEAllowlist())
+		// the CVE allowlist is fetched later, only on the enforced path — this
+		// middleware runs on every manifest GET/HEAD and prevention is off by default
+		proj, err := projectController.Get(ctx, info.ProjectName)
 		if err != nil {
 			logger.Errorf("get the project %s failed, error: %v", info.ProjectName, err)
 			return err
@@ -77,6 +79,12 @@ func Middleware() func(http.Handler) http.Handler {
 			logger.Debugf("artifact %s@%s is pulling by the scanner/cosign, skip the checking", info.Repository, info.Digest)
 			return nil
 		}
+
+		proj, err = projectController.Get(ctx, info.ProjectName, project.WithEffectCVEAllowlist())
+		if err != nil {
+			logger.Errorf("get the project %s with effect CVE allowlist failed, error: %v", info.ProjectName, err)
+			return err
+		}
 		allowlist := proj.CVEAllowlist.CVESet()
 
 		projectSeverity := vuln.ParseSeverityVersion3(proj.Severity())
@@ -96,8 +104,8 @@ func Middleware() func(http.Handler) http.Handler {
 				return nil
 			}
 			// If the artifact is scannable but there's no report, it's a violation.
-			msg := fmt.Sprintf(`current image without vulnerability scanning cannot be pulled due to configured policy in 'Prevent images with vulnerability severity of "%s" or higher from running.' `+
-				`To continue with pull, please contact your project administrator for help.`, projectSeverity)
+			msg := fmt.Sprintf(`The image has not been scanned for vulnerabilities and cannot be pulled due to configured policy 'Prevent images with vulnerability severity of "%s" or higher from running.' `+
+				`Ask a project administrator to scan the artifact, or to adjust the vulnerability prevention policy.`, projectSeverity)
 			return errors.New(nil).WithCode(errors.PROJECTPOLICYVIOLATION).WithMessage(msg)
 		} else if err != nil {
 			logger.Errorf("get vulnerability summary of the artifact %s@%s failed, error: %v", art.RepositoryName, art.Digest, err)
@@ -115,8 +123,8 @@ func Middleware() func(http.Handler) http.Handler {
 		}
 
 		if !vulnerable.IsScanSuccess() {
-			msg := fmt.Sprintf(`current image with "%s" status of vulnerability scanning cannot be pulled due to configured policy in 'Prevent images with vulnerability severity of "%s" or higher from running.' `+
-				`To continue with pull, please contact your project administrator for help.`, vulnerable.ScanStatus, projectSeverity)
+			msg := fmt.Sprintf(`The image's vulnerability scan is in "%s" status and cannot be pulled due to configured policy 'Prevent images with vulnerability severity of "%s" or higher from running.' `+
+				`Ask a project administrator to re-run the scan and check the scanner status, or to adjust the vulnerability prevention policy.`, vulnerable.ScanStatus, projectSeverity)
 			return errors.New(nil).WithCode(errors.PROJECTPOLICYVIOLATION).WithMessage(msg)
 		}
 

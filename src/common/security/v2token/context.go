@@ -16,12 +16,14 @@ package v2token
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	registry_token "github.com/docker/distribution/registry/auth/token"
 
 	"github.com/goharbor/harbor/src/common/rbac"
 	rbac_project "github.com/goharbor/harbor/src/common/rbac/project"
+	"github.com/goharbor/harbor/src/common/rbac/system"
 	"github.com/goharbor/harbor/src/common/security"
 	"github.com/goharbor/harbor/src/controller/project"
 	"github.com/goharbor/harbor/src/lib/log"
@@ -36,11 +38,20 @@ type tokenSecurityCtx struct {
 	logger    *log.Logger
 	name      string
 	accessMap map[string]map[types.Action]struct{}
-	ctl       project.Controller
+	// catalog is true when the token carries registry:catalog:*, which the token service grants only to principals with catalog:read
+	catalog bool
+	ctl     project.Controller
+	// tokenID is the jti, shared by the requests a client makes with one token
+	tokenID string
 }
 
 func (t *tokenSecurityCtx) Name() string {
 	return "v2token"
+}
+
+// TokenID returns the jti of the token behind the request.
+func (t *tokenSecurityCtx) TokenID() string {
+	return t.tokenID
 }
 
 func (t *tokenSecurityCtx) IsAuthenticated() bool {
@@ -68,6 +79,9 @@ func (t *tokenSecurityCtx) GetProjectRoles(_ any) []int {
 }
 
 func (t *tokenSecurityCtx) Can(ctx context.Context, action types.Action, resource types.Resource) bool {
+	if resource == system.NewNamespace().Resource(rbac.ResourceCatalog) {
+		return t.catalog && action == rbac.ActionRead
+	}
 	if !strings.HasSuffix(resource.String(), rbac.ResourceRepository.String()) {
 		return false
 	}
@@ -95,10 +109,15 @@ func (t *tokenSecurityCtx) Can(ctx context.Context, action types.Action, resourc
 }
 
 // New creates instance of token security context based on access list and name
-func New(ctx context.Context, name string, access []*registry_token.ResourceActions) security.Context {
+func New(ctx context.Context, name, tokenID string, access []*registry_token.ResourceActions) security.Context {
 	logger := log.G(ctx)
 	m := make(map[string]map[types.Action]struct{})
+	catalog := false
 	for _, ac := range access {
+		if ac.Type == "registry" && ac.Name == "catalog" {
+			catalog = catalog || slices.Contains(ac.Actions, "*")
+			continue
+		}
 		if ac.Type != "repository" {
 			logger.Debugf("dropped unsupported type '%s' in token", ac.Type)
 			continue
@@ -132,6 +151,8 @@ func New(ctx context.Context, name string, access []*registry_token.ResourceActi
 		logger:    logger,
 		name:      name,
 		accessMap: m,
+		catalog:   catalog,
 		ctl:       project.Ctl,
+		tokenID:   tokenID,
 	}
 }

@@ -236,6 +236,9 @@ describe('CreateEditRuleComponent (inline template)', () => {
         listRegistries() {
             return of(mockEndpoints).pipe(delay(0));
         },
+        listRegistryProviderInfos() {
+            return of({ harbor: {}, deb: { proxy_only: true } }).pipe(delay(0));
+        },
         getRegistryInfo() {
             return of(mockRegistryInfo).pipe(delay(0));
         },
@@ -293,6 +296,57 @@ describe('CreateEditRuleComponent (inline template)', () => {
             fixture.nativeElement.querySelector('#ruleName');
         expect(ruleNameInput).toBeTruthy();
         expect(ruleNameInput.value.trim()).toEqual('sync_01');
+    }));
+
+    it('Should send back settings it has no control for on update', fakeAsync(() => {
+        fixture.detectChanges();
+        const update = jasmine
+            .createSpy('updateReplicationRule')
+            .and.returnValue(of(null));
+        (TestBed.inject(ReplicationService) as any).updateReplicationRule =
+            update;
+        (TestBed.inject(ErrorHandler) as any).info = () => {};
+        comp.openCreateEditRule({
+            ...mockRule,
+            dest_repository: 'renamed',
+            revision_tag: true,
+        } as any);
+        fixture.detectChanges();
+        tick(5000);
+        comp.onSubmit();
+        tick();
+        expect(update).toHaveBeenCalled();
+        const [, sent] = update.calls.mostRecent().args;
+        expect(sent.dest_repository).toEqual('renamed');
+        expect(sent.revision_tag).toBeTrue();
+
+        comp.openCreateEditRule();
+        expect(comp.preservedFields).toEqual({});
+        tick(5000);
+    }));
+
+    it('Should leave proxy-only registries out of the rule form', fakeAsync(() => {
+        const all = [
+            ...mockEndpoints,
+            { ...mockEndpoints[0], id: 99, type: 'deb' },
+        ];
+        spyOn(
+            TestBed.inject(RegistryService) as any,
+            'listRegistriesResponse'
+        ).and.returnValue(
+            of(
+                new HttpResponse({
+                    headers: new HttpHeaders({
+                        'x-total-count': `${all.length}`,
+                    }),
+                    body: all,
+                })
+            )
+        );
+        comp.getAllRegistries();
+        tick();
+        expect(comp.sourceList.map(r => r.id)).not.toContain(99);
+        expect(comp.targetList.length).toEqual(mockEndpoints.length);
     }));
 
     it('List all Registries Response', fakeAsync(() => {

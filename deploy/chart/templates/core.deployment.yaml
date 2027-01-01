@@ -1,3 +1,4 @@
+{{- $ca := dict "root" . "goharbor" (include "harbor.image.goharbor" (dict "root" . "imageRoot" .Values.core.image)) "name" "core" "image" (include "harbor.image" (dict "imageRoot" .Values.core.image "component" "core" "root" .)) "dir" "/harbor" "securityContext" .Values.core.securityContext "resources" .Values.core.resources -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -13,10 +14,7 @@ spec:
   replicas: {{ .Values.core.replicas }}
   {{- end }}
   revisionHistoryLimit: {{ .Values.core.revisionHistoryLimit | default .Values.global.revisionHistoryLimit }}
-  {{- with .Values.core.deploymentStrategy }}
-  strategy:
-    {{- toYaml . | nindent 4 }}
-  {{- end }}
+  {{- include "harbor.deploymentStrategy" .Values.core.deploymentStrategy | nindent 2 }}
   selector:
     matchLabels:
       {{- include "harbor.componentSelectorLabels" (dict "root" . "component" "core") | nindent 6 }}
@@ -48,9 +46,15 @@ spec:
       {{- end }}
       securityContext:
         {{- toYaml .Values.core.podSecurityContext | nindent 8 }}
-      {{- with .Values.core.initContainers }}
+      {{- $caInit := include "harbor.goharborCA.initContainer" $ca | trim }}
+      {{- if or $caInit .Values.core.initContainers }}
       initContainers:
+        {{- with $caInit }}
+        {{- . | nindent 8 }}
+        {{- end }}
+        {{- with .Values.core.initContainers }}
         {{- tpl (toYaml .) $ | nindent 8 }}
+        {{- end }}
       {{- end }}
       containers:
         - name: core
@@ -68,13 +72,12 @@ spec:
           envFrom:
             - configMapRef:
                 name: {{ include "harbor.fullname" . }}-core
-            {{- /* Always the generated Secret: it carries the chart-managed
-                  keys (CSRF_KEY, REGISTRY_CREDENTIAL_PASSWORD, trace
-                  password) plus free-form `core.secret` entries. Pinned
-                  keys are overridden per-key via explicit env below —
-                  explicit env always beats envFrom. */}}
+            {{- /* Chart-managed keys; pinned keys are overridden by the
+                  explicit env below (explicit env beats envFrom). */}}
+            {{- if include "harbor.core.secretHasData" . }}
             - secretRef:
                 name: {{ include "harbor.core" . }}
+            {{- end }}
           env:
             {{- if .Values.existingSecretAdminPassword }}
             - name: HARBOR_ADMIN_PASSWORD
@@ -123,7 +126,7 @@ spec:
               valueFrom:
                 secretKeyRef:
                   name: {{ include "harbor.database.secretName" . }}
-                  key: {{ .Values.database.existingSecretKey | default "POSTGRESQL_PASSWORD" }}
+                  key: {{ include "harbor.database.secretKey" . }}
             {{- include "harbor.database.tlsEnv" . | nindent 12 }}
             {{- $extAuth := and (not .Values.valkey.enabled) (or .Values.externalRedis.existingSecret .Values.externalRedis.password) -}}
             {{- if or .Values.valkey.auth.enabled $extAuth }}
@@ -171,6 +174,9 @@ spec:
               mountPath: /tmp
             {{- include "harbor.database.tlsVolumeMount" . | nindent 12 }}
             {{- include "harbor.extraCA.volumeMount" . | nindent 12 }}
+            {{- with include "harbor.goharborCA.volumeMounts" $ca }}
+            {{- . | nindent 12 }}
+            {{- end }}
       volumes:
         - name: config
           configMap:
@@ -185,11 +191,6 @@ spec:
             secretName: {{ .Values.existingSecretSecretKey }}
             items:
               - key: {{ .Values.existingSecretSecretKeyKey | default "secretKey" }}
-                path: key
-            {{- else if .Values.core.existingSecret }}
-            secretName: {{ .Values.core.existingSecret }}
-            items:
-              - key: {{ .Values.core.existingSecretKey | default "secret" }}
                 path: key
             {{- else }}
             secretName: {{ include "harbor.core" . }}
@@ -210,4 +211,7 @@ spec:
           emptyDir: {}
         {{- include "harbor.database.tlsVolume" . | nindent 8 }}
         {{- include "harbor.extraCA.volume" . | nindent 8 }}
+        {{- with include "harbor.goharborCA.volume" $ca }}
+        {{- . | nindent 8 }}
+        {{- end }}
       {{- include "harbor.podScheduling" (dict "component" .Values.core "root" $) | nindent 6 }}

@@ -1,8 +1,6 @@
 # harbor
 
-![Version: 2.0.0](https://img.shields.io/badge/Version-2.0.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: v2.15.10](https://img.shields.io/badge/AppVersion-v2.15.10-informational?style=flat-square)
-
-A modern, production-ready Helm chart for [Harbor Next](https://github.com/container-registry/harbor-next) - the cloud-native container registry for Kubernetes.
+A modern, production-ready Helm chart for [Harbor distribution 8gcr](https://github.com/container-registry/container-registry) - the cloud-native container registry for Kubernetes.
 
 ## TL;DR
 
@@ -24,12 +22,12 @@ helm install my-harbor oci://8gears.container-registry.com/8gcr/charts/harbor \
 
 ## Why This Chart?
 
-This chart is a ground-up redesign of the Harbor Helm chart with modern Kubernetes best practices, built for [Harbor Next](https://github.com/container-registry/harbor-next):
+This chart is a ground-up redesign of the Harbor Helm chart with modern Kubernetes best practices, built for [8gcr](https://github.com/container-registry/container-registry):
 
 | Feature | Legacy harbor-helm | This Chart |
 |---------|-------------------|------------|
 | **Configuration** | 70+ helper templates, hardcoded env vars | `toEnvVars` pattern — any config works |
-| **Database** | Built-in PostgreSQL StatefulSet | External only (production best practice) |
+| **Database** | Built-in PostgreSQL StatefulSet | External (recommended) or the optional PostgreSQL subchart |
 | **Redis** | Built-in Redis Deployment | Valkey subchart or external |
 | **Ingress** | nginx reverse proxy + Ingress | Direct Ingress/Gateway API |
 | **Security** | Basic security context | PSS Restricted profile compliant |
@@ -132,7 +130,7 @@ Built-in `values.schema.json` provides:
 
 - Kubernetes 1.28+ (we follow [endoflife.date/kubernetes](https://endoflife.date/kubernetes) for supported versions)
 - Helm 3.x
-- **External PostgreSQL database** (required)
+- **PostgreSQL**: an external database, or the bundled one with `postgresql.enabled: true` (see [docs/postgresql.md](docs/postgresql.md))
 - PV provisioner (for filesystem storage)
 
 ## Installing the Chart
@@ -171,18 +169,22 @@ helm install my-harbor oci://8gears.container-registry.com/8gcr/charts/harbor \
 | Key | Description |
 |-----|-------------|
 | `externalURL` | Public URL for Harbor (e.g., `https://harbor.example.com`) |
-| `database.host` | PostgreSQL host |
-| `database.password` | PostgreSQL password (or use `database.existingSecret`) |
+| `database.host` | PostgreSQL host (not used with `postgresql.enabled: true`) |
+| `database.password` | PostgreSQL password (or use `database.existingSecret`; not used with `postgresql.enabled: true`) |
 
 ### Image source and registry
 
-By default the chart pulls the 8gcr Harbor Next images. Switch every component to
+By default the chart pulls the 8gcr images. Switch every component to
 the upstream goharbor images (`docker.io/goharbor/*`) with a single value:
 
 ```yaml
 image:
   source: upstream   # 8gcr (default) | upstream
 ```
+
+`image.source: upstream` is deprecated and will be removed in the chart for
+Harbor 2.18. Until then it stays the rollback path to goharbor 2.15 and 2.16;
+the install notes and `task helm:values-lint` warn when it is set.
 
 Override an individual image with `<component>.image.{registry,repository,tag,digest}`
 — `repository` is the path without the registry host, and `digest` pins by
@@ -204,7 +206,7 @@ Each Harbor component (core, portal, registry, jobservice, exporter) supports:
 | `<component>.secret` | Sensitive config (becomes Secret env vars) |
 | `<component>.extraEnv` | Additional env vars with `valueFrom` support |
 | `<component>.lifecycle` | Container `preStop`/`postStart` hook spec — see [Lifecycle hooks](#lifecycle-hooks-prestop-drain) |
-| `<component>.probes` | Full K8s probe specs (`startup`/`liveness`/`readiness`), rendered verbatim. Defaults: 2s-period startupProbe (ready as soon as the endpoint responds, no fixed initialDelay), 5s readiness, 10s liveness. Set a probe to `null` to omit it |
+| `<component>.probes` | Full K8s probe specs (`startup`/`liveness`/`readiness`), rendered verbatim. Defaults: 2s-period startupProbe (ready as soon as the endpoint responds, no fixed initialDelay; core gets 5m for database migrations), 5s readiness, 10s liveness. Set a probe to `null` to omit it |
 | `<component>.hostAliases` | `/etc/hosts` entries (list of `{ip, hostnames}`) for private DNS targets |
 | `<component>.pdb.enabled` | Enable PodDisruptionBudget |
 | `<component>.pdb.minAvailable` | Minimum available pods during disruption |
@@ -237,6 +239,7 @@ The [`example/`](example/) directory contains one directory per scenario, each w
 | [`openshift/`](example/openshift/) | OpenShift deployment with edge-terminated routes |
 | [`aws-eks-irsa/`](example/aws-eks-irsa/) | AWS EKS with IRSA for S3 storage and RDS IAM Auth |
 | [`flux/`](example/flux/) | FluxCD GitOps: HelmRelease + drift detection + pinned secrets (`autoGenSecrets: false`), works for Argo CD too |
+| [`argocd/`](example/argocd/) | Argo CD Application: OCI chart + `$values` git source, pinned secrets (`autoGenSecrets: false` is mandatory under client-side rendering) |
 
 ```bash
 helm install harbor . -n harbor --create-namespace -f example/k3d-local/values.yaml
@@ -340,7 +343,7 @@ registry:
 
 **Credentials never go in `registry.config`** (they'd be visible in the rendered ConfigMap). Use one of:
 
-- **BYO Secret (recommended)** — `registry.storageCredentials.<backend>.existingSecret` references a pre-existing Secret. The chart injects `REGISTRY_STORAGE_<BACKEND>_<KEY>` env vars on both the registry container and the registryctl sidecar (registryctl runs garbage collection and needs the same creds). Distribution honors these env overrides for any config.yml field.
+- **BYO Secret (recommended)** — `registry.storageCredentials.<backend>.existingSecret` references a pre-existing Secret. The chart injects `REGISTRY_STORAGE_<BACKEND>_<KEY>` env vars on the registry container, and also on the registryctl sidecar when it runs (it does the GC deletes there; see `registry.controller`). Distribution honors these env overrides for any config.yml field.
 - **Inline (dev)** — `registry.secret: { REGISTRY_STORAGE_S3_ACCESSKEY: <plain> }` gets b64-encoded into the chart-generated Secret and injected via `envFrom`.
 
 ### S3 Storage Backend
@@ -417,7 +420,7 @@ For kustomize overlays, GitOps pipelines, or external config generators:
 
 ```yaml
 registry:
-  existingConfigMap: my-registry-config       # ConfigMap with config.yml + ctl-config.yml
+  existingConfigMap: my-registry-config       # config.yml (+ ctl-config.yml while the registryctl sidecar runs)
   storageCredentials:
     s3:
       existingSecret: my-s3-creds             # still wired even with external ConfigMap
@@ -428,6 +431,28 @@ registry:
 The chart skips generating its own registry ConfigMap and mounts `my-registry-config` instead. Chart-managed credentials and runtime env-var overrides still apply — the Deployment doesn't know or care what's inside the external ConfigMap.
 
 Same pattern available for `jobservice.existingConfigMap` and `portal.existingConfigMap`.
+
+### Garbage collection and the registryctl sidecar
+
+From v2.17.0 the Harbor Next registry serves the GC deletion API itself (`DELETE /api/registry/*` on port 5000, authenticated with `JOBSERVICE_SECRET`), so GC needs no second container. The chart still renders the `registryctl` sidecar when the registry image lacks that API:
+
+- `image.source: upstream`, or a goharbor `registry-photon` repository with the default source. The sidecar then uses the goharbor `harbor-registryctl` image on the registry tag.
+- A Harbor Next registry tag before v2.17.0: `registry.image.tag`, else the chart `appVersion`. Charts with `appVersion` v2.16.x run the sidecar by default.
+- `registry.controller.enabled: true`.
+
+The chart reads the version from the tag only. For a pre-2.17 registry pinned by digest or by a tag that is not a release version, set `registry.controller.enabled: true` and pin `registry.controller.image.tag` or `.digest`, otherwise the chart assumes a current registry and GC keeps the blobs:
+
+```yaml
+registry:
+  image:
+    digest: sha256:...                # a v2.16.x registry build
+  controller:
+    enabled: true
+    image:
+      tag: v2.16.0
+```
+
+When an upgrade moves the registry to v2.17.0 or later, the chart removes the sidecar container, its `http-controller` Service port (8080), `ctl-config.yml` in the registry ConfigMap and the `<release>-harbor-registryctl` ConfigMap (plus its Secret with jaeger tracing), and points `REGISTRY_CONTROLLER_URL` at the registry on port 5000. `helm upgrade` deletes those objects; with `helm template | kubectl apply`, delete those `registryctl` objects by hand. Remove the `registry.controller` block from your values then (`values-lint` warns while it is set).
 
 ### Gateway API Instead of Ingress
 
@@ -450,7 +475,7 @@ applied to the generated rules:
 
 - `gateway.timeouts` / `gateway.filters` apply to every rule.
 - `gateway.routeOverrides` targets a single route group: `core` (the `/api/`,
-  `/service/`, `/v2/`, `/chartrepo/`, `/c/` API and data paths) or `default`
+  `/pkg/`, `/service/`, `/v2/`, `/chartrepo/`, `/c/` API and data paths) or `default`
   (the portal / catch-all). Per-group `timeouts` merge over `gateway.timeouts`
   (group wins); per-group `filters` replace `gateway.filters` for that group.
 - `gateway.extraRules` appends raw HTTPRoute rules after the chart-managed ones.
@@ -504,6 +529,56 @@ tls:
     renewBefore: 360h  # 15 days
 ```
 
+### Trivy Scanner Subchart Mode
+
+`harbor-scanner-trivy.enabled: true` deploys the Trivy adapter from the [harbor-scanner-trivy](https://github.com/container-registry/harbor-scanner-trivy/tree/main/deploy/chart) subchart instead of the built-in `trivy.*` templates; it wins when both are enabled. Its values follow that chart's shape, and its Redis URL defaults to the bundled Valkey, so set `harbor-scanner-trivy.redis.url` for external Redis or Valkey auth. Key map: [MIGRATION-REFERENCE](docs/MIGRATION-REFERENCE.md).
+
+### Registering external scanners
+
+`scannerRegistration.extra` lists scanner adapters that run outside this chart. A Job calls the Harbor API and registers them. Nothing renders while the list is empty.
+
+```yaml
+scannerRegistration:
+  extra:
+    - name: my-scanner
+      url: http://my-scanner.scanners.svc:8080
+      default: true            # optional, at most one entry
+      apiKeySecret:            # optional, for adapters that require an API key
+        name: my-scanner-api-key
+        key: api-key
+```
+
+The Job is a normal Job of the release, not a Helm hook. It runs on install and on every upgrade, because its name carries a hash of its spec and the release revision, and Helm removes the Job of the previous revision. Its pod never restarts, so the log of a failed run stays.
+
+The script looks each scanner up by name. A new name is registered, a changed URL or setting is updated, and an unchanged entry is left alone. An entry with `apiKeySecret` is updated on every run, so a rotated key reaches Harbor. If the URL changes and Harbor holds a credential for the scanner, the entry needs `apiKeySecret`, else the Job fails. Removing an entry from the list does not remove the scanner from Harbor. Removing `default: true` does not change the default scanner in Harbor. The name `Trivy` is reserved by Harbor.
+
+If Harbor or the adapter does not answer, the script retries for `scannerRegistration.waitSeconds` (600) in total and then stops. A wrong user or password stops it at once. In both cases the Job fails, and the last line of its log says what failed and which value to set:
+
+```shell
+kubectl -n <namespace> logs --tail=-1 -l app.kubernetes.io/component=scanner-registration,app.kubernetes.io/instance=<release>
+```
+
+The Job runs as `scannerRegistration.username` with the release admin password, or with the password in `scannerRegistration.existingSecret`.
+
+What a failed Job does to the release depends on the tool:
+
+- `helm upgrade` and `helm upgrade --wait` do not wait for the Job and return success (seen with Helm 3.19 and 4.3). Read the Job to see how it ended. With `--wait --wait-for-jobs` the upgrade fails when the Job fails, and the release shows as failed.
+- The Job of a failed upgrade stays in the namespace, because Helm does not remove resources of a failed revision. Delete it with `kubectl -n <namespace> delete job -l app.kubernetes.io/component=scanner-registration,app.kubernetes.io/instance=<release>` once the cause is fixed.
+- Flux waits for Jobs by default. A failed registration fails the HelmRelease and can start its rollback. To opt out, set `disableWaitForJobs: true` under `spec.install`, `spec.upgrade` and `spec.rollback`.
+- Argo CD shows the application as Degraded. The Job name only changes with its spec, and Argo CD renders with revision 1. After a rotated API key alone, nothing changes in the manifest, so start the Job again by hand: delete the Job, then sync.
+
+```shell
+kubectl -n <namespace> delete job -l app.kubernetes.io/component=scanner-registration,app.kubernetes.io/instance=<release>
+argocd app sync <application>
+```
+
+Things to check:
+
+- Harbor must accept writes. A Harbor in read-only mode rejects the registration and the Job fails.
+- Harbor pings the adapter when it creates a scanner. If the adapter does not answer, Harbor returns HTTP 500 and the Job retries until `waitSeconds` is used up. When `proxy` is set, add the adapter host to `proxy.noProxy` for in-cluster adapters.
+- With a service mesh, add the sidecar annotation your mesh needs to `scannerRegistration.podAnnotations`, or the Job cannot reach Harbor.
+- On OpenShift, set `scannerRegistration.podSecurityContext.runAsUser` to `null`.
+
 ### HPA / Autoscaling
 
 Per-component HPAs target the matching Deployment (or the trivy StatefulSet) and the controller template OMITS `replicas:` whenever `autoscaling.enabled=true` — otherwise each `helm upgrade` would reset the count and fight the HPA. Available on `core`, `jobservice`, `registry`, `portal`, and `trivy`.
@@ -534,7 +609,7 @@ core:
       exec:
         command: ["/bin/sh", "-c", "sleep 15"]
 
-registry:           # applied to both registry + registryctl containers
+registry:           # also applied to the registryctl sidecar when it runs
   lifecycle:
     preStop:
       exec:
@@ -561,7 +636,7 @@ externalRedis:
     existingCaSecretKey: ca.crt              # default, override if needed
 ```
 
-Because the mount affects the system trust pool, the **same Secret also covers private CAs used for S3 endpoints, OIDC providers, LDAP**, etc. — not just Redis. The plumbing is skipped automatically when `valkey.enabled=true` (in-cluster Redis uses cluster-internal trust, no custom CA involved).
+Because the mount affects the system trust pool, the **same Secret also covers private CAs used for S3 endpoints, OIDC providers, LDAP**, etc. — not just Redis. The mount applies with the bundled Valkey too, so `existingCaSecret` works for those endpoints without external Redis or `tlsOptions.enable`.
 
 ### PostgreSQL TLS / mTLS
 
@@ -662,6 +737,23 @@ metrics:
       grafana_folder: Harbor  # Optional, sidecar folder annotation
 ```
 
+#### Security Hub dashboard
+
+`metrics.grafanaDashboard.securityHub.enabled: true` ships the vulnerability dashboard
+(`dashboards/harbor-security-hub.json`) in a second ConfigMap with the same
+namespace, labels and annotations. It queries the Harbor Security Hub API through the
+Infinity datasource plugin instead of Prometheus, so it needs neither `metrics.enabled`
+nor a ServiceMonitor. It does need the plugin installed in Grafana and an Infinity
+datasource that authenticates as a robot account with Security Hub read access; the chart
+creates neither. See the [Security Hub dashboard guide](../../contrib/grafana-dashboard/security-hub.md).
+
+```yaml
+metrics:
+  grafanaDashboard:
+    securityHub:
+      enabled: true
+```
+
 ### CloudNativePG via extraManifests
 
 ```yaml
@@ -721,19 +813,188 @@ ingress:
 
 Notes:
 
+- Chart-managed component Secrets that would end up empty (everything
+  externalized) are skipped entirely, together with their `envFrom`
+  references — a fully pinned install creates no empty Secrets.
 - A complete Flux setup (GitRepository + HelmRelease with drift detection
   + prerequisite Secret manifests with generation commands) lives at
   [`example/flux/`](example/flux/). The same values work unchanged in an
   Argo CD `Application` — no `ignoreDifferences` workarounds needed.
+- Argo CD needs one manual step when it upgrades an older install with
+  `trivy.persistence.enabled: true` and no `trivy.persistence.existingClaim`. See
+  [Trivy StatefulSet: updates to statefulset spec are forbidden](#trivy-statefulset-updates-to-statefulset-spec-are-forbidden).
 - CI enforces determinism: `task helm:gitops-determinism` renders the
   pinned values twice and requires byte-identical output.
 - Rotating a pinned Secret does **not** restart pods — trigger a rollout
   (`kubectl rollout restart`) or run [Reloader](https://github.com/stakater/Reloader).
-- Even outside GitOps: without pinning, the registry htpasswd is
-  re-hashed (random bcrypt salt) on every `helm upgrade`, rolling the
-  registry each time. Pin `registry.credentials.htpasswdString` or
-  `registry.credentials.existingSecret` to stop that. The token-signing
-  CA is generated once and reused from the cluster on upgrades.
+- Outside GitOps, `helm upgrade` reuses the token-signing CA and the generated
+  registry htpasswd line from the cluster. The chart generates the line again,
+  and the registry restarts, when `registry.credentials.username` or
+  `registry.credentials.password` changes.
+  The first upgrade from a chart version without this reuse restarts the
+  registry once, even though the line stays the same.
+- The chart does not change an htpasswd line that you set yourself. With
+  `registry.credentials.htpasswdString`, update the string together with
+  `registry.credentials.password`. With `registry.credentials.existingSecret`,
+  update `REGISTRY_HTPASSWD` and `REGISTRY_CREDENTIAL_PASSWORD` in that Secret
+  together. In both cases the username in the line must match
+  `registry.credentials.username`.
+
+## Upgrading from chart 2.2.2 or older
+
+This applies to Harbor 2.15, 2.16.0 and 2.16.1. From 2.15, also read
+[Upgrading from Harbor 2.15](#upgrading-from-harbor-215).
+
+Upgrade with your values file:
+
+```bash
+helm upgrade my-harbor oci://8gears.container-registry.com/8gcr/charts/harbor \
+  --namespace harbor -f values.yaml
+```
+
+Without a file, use `--reset-then-reuse-values` (Helm 3.14 or later) instead of
+`-f values.yaml`. `--reuse-values` stops with an error, because it keeps the old
+chart defaults. When the chart stops an upgrade like this, the running release
+does not change.
+
+### Valkey persistence
+
+If you set `valkey.dataStorage`, rename it to `valkey.persistence`:
+
+| `valkey.dataStorage` | `valkey.persistence` |
+|---|---|
+| `enabled` | `enabled` |
+| `requestedSize` | `size` |
+| `className` | `storageClass` |
+| `persistentVolumeClaimName` | `existingClaim` (also set `enabled: true`) |
+| `keepPvc` | `keepOnUninstall` |
+
+`accessModes`, `subPath`, `hostPath`, `labels` and `annotations` keep their
+names; `volumeName` is gone. With `hostPath`, also set `enabled: true`.
+
+```yaml
+# before
+valkey:
+  dataStorage:
+    enabled: true
+    requestedSize: 5Gi
+    className: standard
+
+# after
+valkey:
+  persistence:
+    enabled: true
+    size: 5Gi
+    storageClass: standard
+```
+
+The volume is kept. To keep the latest data on it too, do one of the two steps in
+[Keep the Valkey data](#keep-the-valkey-data) before the upgrade.
+
+Remove the whole `dataStorage` block from the
+file, even `enabled: false`; `--set valkey.dataStorage=null` does not help there.
+It only removes values stored in the release:
+
+```bash
+helm upgrade my-harbor oci://8gears.container-registry.com/8gcr/charts/harbor \
+  --namespace harbor --reset-then-reuse-values \
+  --set valkey.dataStorage=null \
+  --set valkey.persistence.enabled=true \
+  --set valkey.persistence.size=5Gi \
+  --set valkey.persistence.storageClass=standard
+```
+
+Pass the `null` only while `helm get values my-harbor -n harbor` shows
+`dataStorage`. Without a stored value it stops the upgrade itself.
+
+### Keep the Valkey data
+
+This applies to every release with Valkey persistence, also on a single node.
+With the default `RollingUpdate`, the new Valkey pod reads the dump file before
+the old pod writes its last one. Everything since the last automatic save is
+lost. On a quiet instance that can be about an hour, and it can include queued
+jobs and login sessions.
+
+Do one of these right before the upgrade:
+
+1. Switch to `Recreate`, which stops the old pod first and keeps all data. Redis
+   is down for a short time on each upgrade. Run this, then upgrade with
+   `valkey.deploymentStrategy: Recreate`:
+
+   ```bash
+   kubectl -n harbor patch deployment valkey \
+     -p '{"spec":{"strategy":{"type":"Recreate","rollingUpdate":null}}}'
+   ```
+
+2. Keep `RollingUpdate` and save by hand. Only what is written between this
+   command and the switch to the new pod is lost. It must print `OK`:
+
+   ```bash
+   kubectl -n harbor exec deploy/valkey -c valkey -- valkey-cli save
+   ```
+
+   With `valkey.auth.enabled: true`, use this instead. It reads the password from
+   the same Secret as Harbor:
+
+   ```bash
+   VALKEY_PASSWORD=$(kubectl -n harbor get secret valkey-auth \
+     -o jsonpath='{.data.default-password}' | base64 -d)
+   kubectl -n harbor exec deploy/valkey -c valkey -- \
+     env REDISCLI_AUTH="$VALKEY_PASSWORD" valkey-cli save
+   ```
+
+If you set `valkey.fullnameOverride`, use that name in these commands: replace
+`valkey` in `deployment valkey` and `deploy/valkey` with `<name>`, and
+`valkey-auth` with `<name>-auth`.
+
+On a cluster with several nodes, use `Recreate`. With a ReadWriteOnce volume, the
+upgrade hangs under `RollingUpdate` if the new pod lands on another node.
+
+### Webhook egress policy
+
+`network.allowPrivateNetworkAccess` was removed. If it is still `true` or
+`false`, the upgrade stops. Remove it and set `network.webhookEgress.policy`:
+
+| `network.allowPrivateNetworkAccess` | `network.webhookEgress.policy` |
+|---|---|
+| `true` | `allow_all` |
+| `false` | `public_only` |
+| not set | not set, which means `block_restricted` |
+
+In the 2.15 chart, not set meant `public_only`. Set `public_only` to keep that;
+`block_restricted` also lets webhooks reach private networks.
+
+With `--reset-then-reuse-values`, add
+`--set network.allowPrivateNetworkAccess=null` and
+`--set network.webhookEgress.policy=...` with the policy from the table.
+
+### Trivy image
+
+Trivy now runs from `8gcr/harbor-scanner-trivy`, with its own version. For an
+air-gapped registry, print the image to mirror:
+
+```bash
+helm template my-harbor oci://8gears.container-registry.com/8gcr/charts/harbor \
+  -f values.yaml | grep harbor-scanner-trivy:
+```
+
+Remove `trivy.image.repository` if it points to a copy of `trivy-adapter`, and
+remove `trivy.image.tag` if it is a Harbor version. With either one left in, the
+Trivy pod asks for an image that does not exist. With
+`--reset-then-reuse-values`, add `--set trivy.image.repository=null` and
+`--set trivy.image.tag=null`.
+
+## Upgrading from Harbor 2.15
+
+Back up the database before you upgrade. Core migrates it on the first start,
+from schema version 181 to 190, and there is no way back without that backup.
+After the migration, `helm rollback` to a 2.15 chart leaves core in a crash
+loop with `no migration found for version 190`. `helm upgrade` with
+`--rollback-on-failure` (`--atomic` in Helm 3) ends the same way when a later
+step of the upgrade fails.
+
+If you are in that state, upgrade again, or restore the backup before you
+start 2.15. Changes made after the backup are lost with a restore.
 
 ## Uninstalling the Chart
 
@@ -749,7 +1010,9 @@ Kubernetes: `>=1.28.0-0`
 
 | Repository | Name | Version |
 |------------|------|---------|
-| oci://ghcr.io/valkey-io/valkey-helm | valkey | 0.9.3 |
+| oci://8gears.container-registry.com/8gcr/charts | harbor-scanner-trivy | 1.1.4 |
+| oci://ghcr.io/valkey-io/valkey-helm | valkey | 1.1.1 |
+| oci://registry-1.docker.io/cloudpirates | postgresql(postgres) | 0.24.2 |
 
 ## Values
 
@@ -767,8 +1030,9 @@ Kubernetes: `>=1.28.0-0`
 | core.autoscaling | object | See [values.yaml](values.yaml) | HorizontalPodAutoscaler configuration. When enabled the chart OMITS the static `replicas:` field on the Deployment so HPA owns the replica count. `maxReplicas` is REQUIRED. Tracks upstream goharbor/harbor-helm#1068. |
 | core.config | object | {} | Harbor Core application config (converted to env vars in ConfigMap) Any Harbor Core config can be set here without chart changes |
 | core.configureUserSettings | string | `""` | Initial user settings JSON applied on first boot |
-| core.deploymentStrategy | object | {} | Deployment strategy (empty = K8s default RollingUpdate) |
-| core.existingSecret | string | `""` | Use existing secret for Core secret |
+| core.defaultProjectName | string | `nil` | DEPRECATED: use `core.config.DEFAULT_PROJECT_NAME`. DEFAULT_PROJECT_NAME in `global.env`, `core.config`, `core.secret` or `core.extraEnv` wins over this value. Project that receives pushes and pulls without a project in the path (DEFAULT_PROJECT_NAME). Applied on every start and locked in the UI; a missing project is created as private. "" turns the fallback off; null leaves it to the UI. |
+| core.deploymentStrategy | object | {} | Deployment strategy. Unset renders RollingUpdate with maxSurge/maxUnavailable 25%; unset rollingUpdate keys default to 25%. `type: Recreate` must not set `rollingUpdate`. Releases from older charts: see Troubleshooting before switching to Recreate. |
+| core.existingSecret | string | `""` | Use existing secret for Core secret. Requires `existingSecretSecretKey`: the chart never uses the core secret as the encryption key. |
 | core.existingSecretKey | string | `"secret"` | Key in existing secret containing the Core secret |
 | core.existingXsrfSecret | string | `""` | Existing secret for XSRF key |
 | core.existingXsrfSecretKey | string | `"CSRF_KEY"` | Key in existing XSRF secret |
@@ -790,10 +1054,10 @@ Kubernetes: `>=1.28.0-0`
 | core.podAnnotations | object | `{}` | Additional pod annotations for Core |
 | core.podLabels | object | `{}` | Additional pod labels for Core |
 | core.podSecurityContext | object | `{"fsGroup":10000}` | Pod security context for Core |
-| core.probes | object | See [values.yaml](values.yaml) | Container probes, rendered verbatim (full Kubernetes probe spec — change paths, ports, timings, or swap httpGet for exec/grpc freely). `startup` gates liveness/readiness: its 2s period makes the pod Ready as soon as the endpoint responds instead of after a fixed initialDelay, while the failureThreshold gives slow first boots (DB migrations) a 180s budget. Disable a probe by setting it to null. |
+| core.probes | object | See [values.yaml](values.yaml) | Container probes, rendered verbatim (full Kubernetes probe spec — change paths, ports, timings, or swap httpGet for exec/grpc freely). `startup` gates liveness/readiness: its 2s period makes the pod Ready as soon as the endpoint responds instead of after a fixed initialDelay, while the failureThreshold gives database migrations a 5m budget (150 x 2s). A restart in the middle of a migration leaves the schema marked dirty and core does not start again until that is cleared by hand. Disable a probe by setting it to null. |
 | core.quotaUpdateProvider | string | `"db"` | Quota update provider (db or redis) |
 | core.replicas | int | `1` | Number of Core replicas (ignored when autoscaling.enabled=true) |
-| core.resources | object | `{"limits":{"memory":"512Mi"},"requests":{"cpu":"100m","memory":"256Mi"}}` | Core resource requests and limits |
+| core.resources | object | `{"limits":{"memory":"512Mi"},"requests":{"cpu":"100m","memory":"256Mi"}}` | Core resource requests and limits. Core sets its Go soft memory limit (GOMEMLIMIT) to 90% of limits.memory at startup; set GOMEMLIMIT in core.extraEnv to override it. |
 | core.secret | object | {} | Sensitive config for Core (converted to env vars in Secret) |
 | core.securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"readOnlyRootFilesystem":true,"runAsGroup":10000,"runAsNonRoot":true,"runAsUser":10000,"seccompProfile":{"type":"RuntimeDefault"}}` | Security context for Core container |
 | core.serviceAccount | object | `{"annotations":{},"automountServiceAccountToken":false,"create":true,"name":""}` | Service account settings for Core |
@@ -802,6 +1066,7 @@ Kubernetes: `>=1.28.0-0`
 | core.serviceAccount.create | bool | `true` | Create a service account for Core |
 | core.serviceAccount.name | string | `""` | Service account name (auto-generated if empty) |
 | core.serviceAnnotations | object | `{}` | Service annotations for Core service |
+| core.servicePort | int | `80` | Port the core Service listens on. CORE_URL, the token service URL, ingress, gateway, and exporter all follow it. |
 | core.tokenCert | string | `""` | Token certificate (PEM, signed by tokenKey) |
 | core.tokenKey | string | `""` | Token private key (PEM). Auto-generated if both tokenKey and tokenCert are empty and tokenSecretName is empty. |
 | core.tokenSecretName | string | `""` | Existing secret for token service key/cert (must contain keys: tls.key, tls.crt) |
@@ -829,7 +1094,7 @@ Kubernetes: `>=1.28.0-0`
 | exporter.affinity | object | `{}` | Affinity rules for Exporter pods |
 | exporter.annotations | object | `{}` | Annotations for the Exporter workload object (Deployment) |
 | exporter.config | object | {} | Exporter config as env vars. Nested maps flatten to UPPER_SNAKE_CASE via toEnvVars and are injected via envFrom. Any exporter setting works without chart changes.  Keys are used verbatim — the chart adds no prefix. The exporter reads env through viper with the `harbor` prefix, so keys must carry `HARBOR_` themselves (`HARBOR_EXPORTER_CACHE_TIME`, not `CACHE_TIME`). The nested form flattens to the same thing.  A key set here wins over the chart's own env entry for that name, including the database pool knobs — that is how the exporter gets a different POSTGRESQL_MIN_CONNS from core. |
-| exporter.deploymentStrategy | object | {} | Deployment strategy (empty = K8s default RollingUpdate) |
+| exporter.deploymentStrategy | object | {} | Deployment strategy. Unset renders RollingUpdate with maxSurge/maxUnavailable 25%; unset rollingUpdate keys default to 25%. `type: Recreate` must not set `rollingUpdate`. Releases from older charts: see Troubleshooting before switching to Recreate. |
 | exporter.enabled | bool | `true` | Enable Harbor exporter for Prometheus metrics |
 | exporter.extraEnv | list | [] | Extra environment variables with valueFrom support |
 | exporter.hostAliases | list | [] | Host entries injected into /etc/hosts (PodSpec.hostAliases). Use for private DNS that does not exist in cluster DNS — service-mesh sidecars, legacy LDAP/SMTP/proxy targets, internal CAs, etc. Format matches the Kubernetes PodSpec: a list of `{ip, hostnames}` entries. |
@@ -846,7 +1111,7 @@ Kubernetes: `>=1.28.0-0`
 | exporter.podAnnotations | object | `{}` | Additional pod annotations for Exporter |
 | exporter.podLabels | object | `{}` | Additional pod labels for Exporter |
 | exporter.podSecurityContext | object | `{"fsGroup":10000}` | Pod security context for Exporter |
-| exporter.probes | object | See [values.yaml](values.yaml) | Container probes, rendered verbatim. See `core.probes` for the tuning rationale. |
+| exporter.probes | object | See [values.yaml](values.yaml) | Container probes, rendered verbatim; see `core.probes`. Timeouts are 5s because a `/metrics` request that misses the exporter cache (off by default) queries the database, which takes 1-2s on large registries. |
 | exporter.replicas | int | `1` | Number of Exporter replicas |
 | exporter.resources | object | `{"limits":{"memory":"256Mi"},"requests":{"cpu":"100m","memory":"128Mi"}}` | Exporter resource requests and limits |
 | exporter.secret | object | {} | Sensitive config for Exporter (converted to env vars in Secret) |
@@ -895,7 +1160,7 @@ Kubernetes: `>=1.28.0-0`
 | externalRedis.password | string | `""` | External Redis password |
 | externalRedis.port | int | `6379` | External Redis port |
 | externalRedis.sentinelMasterSet | string | `""` | Sentinel master set name (for Redis Sentinel) |
-| externalRedis.tlsOptions | object | `{"enable":false,"existingCaSecret":"","existingCaSecretKey":"ca.crt"}` | TLS options for external Redis. For managed Redis with a private CA (self-hosted Redis, some on-prem managed offerings, custom certs via cert-manager), set `existingCaSecret` to a Secret holding the CA bundle. The chart mounts it on every Harbor component at `/etc/harbor/extra-ca` and sets `SSL_CERT_DIR` so Go's TLS adds it to the system trust pool — so the same Secret also covers private CAs used for S3 endpoints, OIDC, etc. Tracks upstream goharbor/harbor-helm#549. |
+| externalRedis.tlsOptions | object | `{"enable":false,"existingCaSecret":"","existingCaSecretKey":"ca.crt"}` | TLS options for external Redis. For managed Redis with a private CA (self-hosted Redis, some on-prem managed offerings, custom certs via cert-manager), set `existingCaSecret` to a Secret holding the CA bundle. The chart mounts it on every Harbor component at `/etc/harbor/ca` and sets `SSL_CERT_DIR` so Go's TLS adds it to the system trust pool — so the same Secret also covers private CAs used for S3 endpoints, OIDC, etc. Tracks upstream goharbor/harbor-helm#549. |
 | externalRedis.tlsOptions.enable | bool | `false` | Enable TLS for external Redis connection |
 | externalRedis.tlsOptions.existingCaSecret | string | `""` | Name of an existing Secret containing the CA bundle. Leave empty to use only the cluster's default trust store. |
 | externalRedis.tlsOptions.existingCaSecretKey | string | `"ca.crt"` | Key inside `existingCaSecret` that holds the PEM-encoded CA bundle. Default `ca.crt` is the convention cert-manager uses. |
@@ -912,18 +1177,25 @@ Kubernetes: `>=1.28.0-0`
 | gateway.parentRefs | list | `[]` | Gateway parent references |
 | gateway.routeOverrides | object | `{}` | Per-group overrides keyed by route group: `core` (the /api/, /v2/, ... API + data paths) and `default` (the portal / catch-all). Each group accepts `timeouts` (merged over gateway.timeouts, group wins) and `filters` (replaces gateway.filters for that group). |
 | gateway.timeouts | object | `{}` | Timeouts applied to every generated rule. Gateway API durations (e.g. "0s", "3600s"). Keys: `request`, `backendRequest`. The registry data path (`/v2/`) often needs a long `backendRequest` for large layer pushes — set it here for all rules, or per-group under `routeOverrides`. |
-| global | object | `{"imageRegistry":"","priorityClassName":"","revisionHistoryLimit":3}` | Global defaults inherited by all components |
+| global | object | `{"env":{},"imageRegistry":"","priorityClassName":"","revisionHistoryLimit":3}` | Global defaults inherited by all components |
+| global.env | object | {} | Env vars for core and jobservice, for Harbor settings both read. Flattened like `core.config`; overrides chart defaults, and `core.config` / `jobservice.env` override it. A key the chart renders from a typed value (`network.webhookEgress.policy` -> `HARBOR_WEBHOOK_EGRESS_POLICY`) is overridden too, but skips that value's schema validation: prefer the typed value. |
 | global.imageRegistry | string | `""` | Override the registry host for ALL component images at once (air-gap / mirror). When set it wins over per-component `image.registry` and `image.source`. Repository paths are preserved, so a flat mirror works (`global.imageRegistry=mirror.io` -> `mirror.io/8gcr/harbor-core`). Propagated to subcharts; the valkey subchart image must be mirrored/overridden separately (it may not honor this). |
 | global.priorityClassName | string | `""` | Priority class name for all component pods |
 | global.revisionHistoryLimit | int | `3` | Number of old ReplicaSets to retain (K8s default is 10) |
+| harbor-scanner-trivy.enabled | bool | `false` | Deploy the Trivy adapter via the harbor-scanner-trivy subchart instead of the built-in `trivy.*` templates |
+| harbor-scanner-trivy.nameOverride | string | `"scanner-trivy"` | Kept apart from the built-in `<fullname>-trivy` so switching modes replaces the StatefulSet instead of patching its immutable selector |
+| harbor-scanner-trivy.persistence.enabled | bool | `false` |  |
+| harbor-scanner-trivy.redis | object | `{"url":"redis://valkey:6379/5"}` | Cannot inherit `externalRedis` or Valkey auth; set it for those setups |
+| harbor-scanner-trivy.trivy.dbRepository | string | `"mirror.gcr.io/aquasec/trivy-db,ghcr.io/aquasecurity/trivy-db"` |  |
+| harbor-scanner-trivy.trivy.javaDBRepository | string | `"mirror.gcr.io/aquasec/trivy-java-db,ghcr.io/aquasecurity/trivy-java-db"` |  |
 | harborAdminPassword | string | `""` | Harbor admin password (initial setup). **REQUIRED** unless `existingSecretAdminPassword` is set. Do not use the legacy default `Harbor12345` — it is publicly known. For production reference a pre-created Secret via `existingSecretAdminPassword` rather than passing the value here. Rotate from the Harbor UI after first login. |
 | image | object | `{"pullPolicy":"IfNotPresent","source":"8gcr"}` | Global image settings |
 | image.pullPolicy | string | `"IfNotPresent"` | Image pull policy for all Harbor components |
-| image.source | string | `"8gcr"` | Image source preset: `8gcr` (Harbor Next builds, default) or `upstream` (docker.io/goharbor/*). Selects the registry + per-component repository for every component. Per-component `image.registry`/`image.repository` override it; `global.imageRegistry` overrides the registry on top. See the `harbor.image.sourceMap` helper for the exact map (upstream renames the registry image to `registry-photon` and trivy to `trivy-adapter-photon`). |
+| image.source | string | `"8gcr"` | Image source preset: `8gcr` (8gcr builds, default) or `upstream` (docker.io/goharbor/*). Selects the registry + per-component repository for every component. Per-component `image.registry`/`image.repository` override it; `global.imageRegistry` overrides the registry on top. See the `harbor.image.sourceMap` helper for the exact map (upstream renames the registry image to `registry-photon` and trivy to `trivy-adapter-photon`). `upstream` is DEPRECATED and will be removed in the chart for Harbor 2.18. Until then it stays the rollback path to goharbor 2.15 and 2.16. |
 | imageCredentials | object | `{}` | Credentials to pull images imageCredentials:   registry: xyz.com   username: xxx   password: yyy   email: zzz@xyz.com |
 | imagePullSecrets | list | [] | List of image pull secrets |
-| ingress | object | `{"annotations":{},"autoGenCert":true,"className":"","core":"","enabled":true,"hosts":[],"labels":{},"tls":[]}` | Ingress configuration |
-| ingress.annotations | object | `{}` | Ingress annotations |
+| ingress | object | `{"annotations":{"nginx.ingress.kubernetes.io/proxy-body-size":"0"},"autoGenCert":true,"className":"","core":"","enabled":true,"hosts":[],"labels":{},"tls":[]}` | Ingress configuration |
+| ingress.annotations | object | `{"nginx.ingress.kubernetes.io/proxy-body-size":"0"}` | Ingress annotations. proxy-body-size "0" lifts the ingress-nginx upload limit; set it to null to drop it |
 | ingress.className | string | `""` | Ingress class name |
 | ingress.core | string | `""` | Hostname override used by auto-generated ingress certificate Defaults to first ingress host, or externalURL hostname when ingress.hosts is empty |
 | ingress.enabled | bool | `true` | Enable ingress |
@@ -936,7 +1208,7 @@ Kubernetes: `>=1.28.0-0`
 | jobservice.annotations | object | `{}` | Annotations for the Jobservice workload object (Deployment) |
 | jobservice.autoscaling | object | See [values.yaml](values.yaml) | HorizontalPodAutoscaler. See `core.autoscaling` for full docs. |
 | jobservice.config | object | See [values.yaml](values.yaml) | Full Harbor jobservice `config.yml` passed through verbatim. Used only when `existingConfigMap` is empty.  Chart-managed values injected via env-var override at runtime:   - `protocol`, `port` (from chart helpers)   - `worker_pool.backend`, `worker_pool.workers` (when JOB_SERVICE_*     env vars are wired by the chart)   - `worker_pool.redis_pool.redis_url` (chart sets the URL with auth     via JOB_SERVICE_POOL_REDIS_URL; you can leave a placeholder here)   - `worker_pool.redis_pool.namespace`  The following keys are NOT env-overridable (Harbor jobservice limitation — see src/jobservice/config/config.go). You MUST set them in this block; changing `.Values.logLevel` or `.Values.metrics.enabled` globally will NOT propagate here:   - `metric.enabled`, `metric.path`, `metric.port`   - `loggers[].level`, `job_loggers[].level`   - `job_loggers[].sweeper.*`   - `reaper.*`   - `max_retrieve_size_mb` |
-| jobservice.deploymentStrategy | object | {} | Deployment strategy (empty = K8s default RollingUpdate) |
+| jobservice.deploymentStrategy | object | {} | Deployment strategy. Unset renders RollingUpdate with maxSurge/maxUnavailable 25%; unset rollingUpdate keys default to 25%. `type: Recreate` must not set `rollingUpdate`. Releases from older charts: see Troubleshooting before switching to Recreate. |
 | jobservice.env | object | {} | Supplementary env vars for the jobservice container (and the jobservice ConfigMap-env). Nested maps flatten to `UPPER_SNAKE_CASE` keys via `harbor.toEnvVars`. Use for any setting Harbor reads from env but is not part of the YAML config (e.g. webhook tuning). |
 | jobservice.existingConfigMap | string | `""` | Use an externally-managed ConfigMap containing `config.yml` instead of generating one from `config:` below. Semantics match `registry.existingConfigMap`. |
 | jobservice.existingSecret | string | `""` | Use existing secret for Jobservice secret |
@@ -965,7 +1237,7 @@ Kubernetes: `>=1.28.0-0`
 | jobservice.podSecurityContext | object | `{"fsGroup":10000}` | Pod security context for Jobservice |
 | jobservice.probes | object | See [values.yaml](values.yaml) | Container probes, rendered verbatim. See `core.probes` for the tuning rationale. Startup budget is long (120s) because jobservice waits on core availability during first boot. |
 | jobservice.replicas | int | `1` | Number of Jobservice replicas (ignored when autoscaling.enabled=true) |
-| jobservice.resources | object | `{"limits":{"memory":"512Mi"},"requests":{"cpu":"100m","memory":"256Mi"}}` | Jobservice resource requests and limits |
+| jobservice.resources | object | `{"limits":{"memory":"512Mi"},"requests":{"cpu":"100m","memory":"256Mi"}}` | Jobservice resource requests and limits. Jobservice sets its Go soft memory limit (GOMEMLIMIT) to 90% of limits.memory at startup; set GOMEMLIMIT in jobservice.extraEnv to override it. |
 | jobservice.secret | object | {} | Sensitive config for Jobservice (converted to env vars in Secret) |
 | jobservice.securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"readOnlyRootFilesystem":true,"runAsGroup":10000,"runAsNonRoot":true,"runAsUser":10000,"seccompProfile":{"type":"RuntimeDefault"}}` | Security context for Jobservice container |
 | jobservice.serviceAccount | object | `{"annotations":{},"automountServiceAccountToken":false,"create":true,"name":""}` | Service account settings for Jobservice |
@@ -974,11 +1246,13 @@ Kubernetes: `>=1.28.0-0`
 | jobservice.topologySpreadConstraints | list | `[]` | Topology spread constraints for pod scheduling |
 | logLevel | string | `"info"` | Log level for all components (debug, info, warning, error, fatal) |
 | metrics.enabled | bool | `false` | Enable metrics endpoints on all components |
-| metrics.grafanaDashboard | object | `{"annotations":{},"enabled":false,"labels":{"grafana_dashboard":"1"},"namespace":""}` | Ship the Harbor Grafana dashboard (dashboards/harbor.json) as a ConfigMap picked up by a Grafana dashboard sidecar (for example, kube-prometheus-stack) |
+| metrics.grafanaDashboard | object | `{"annotations":{},"enabled":false,"labels":{"grafana_dashboard":"1"},"namespace":"","securityHub":{"enabled":false}}` | Ship the Harbor Grafana dashboard (dashboards/harbor.json) as a ConfigMap picked up by a Grafana dashboard sidecar (for example, kube-prometheus-stack) |
 | metrics.grafanaDashboard.annotations | object | `{}` | Annotations, e.g. grafana_folder for the sidecar folder annotation |
 | metrics.grafanaDashboard.enabled | bool | `false` | Create the dashboard ConfigMap |
 | metrics.grafanaDashboard.labels | object | `{"grafana_dashboard":"1"}` | Labels the Grafana sidecar selects on |
 | metrics.grafanaDashboard.namespace | string | `""` | ConfigMap namespace (defaults to release namespace) |
+| metrics.grafanaDashboard.securityHub | object | `{"enabled":false}` | Also ship the Harbor Security Hub dashboard (dashboards/harbor-security-hub.json) in a second ConfigMap with the same namespace, labels and annotations. It needs the Infinity datasource plugin and a robot account with Security Hub read access, not Prometheus. |
+| metrics.grafanaDashboard.securityHub.enabled | bool | `false` | Create the Security Hub dashboard ConfigMap |
 | metrics.serviceMonitor | object | `{"enabled":false,"honorLabels":true,"interval":"30s","labels":{},"namespace":"","scrapeTimeout":"10s"}` | Enable Prometheus ServiceMonitor |
 | metrics.serviceMonitor.enabled | bool | `false` | Create ServiceMonitor resource |
 | metrics.serviceMonitor.honorLabels | bool | `true` | Honor labels |
@@ -987,12 +1261,13 @@ Kubernetes: `>=1.28.0-0`
 | metrics.serviceMonitor.namespace | string | `""` | ServiceMonitor namespace (defaults to release namespace) |
 | metrics.serviceMonitor.scrapeTimeout | string | `"10s"` | Scrape timeout |
 | nameOverride | string | `""` | Override the chart name |
-| network | object | `{"allowPrivateNetworkAccess":false}` | Outbound network policy for webhook and Slack notification targets |
-| network.allowPrivateNetworkAccess | bool | `false` | Allow webhook and Slack notification targets on private, loopback, link-local and cloud-metadata addresses. These are rejected by default; enable only to deliver webhooks to a trusted internal endpoint. |
+| network | object | `{"webhookEgress":{"allowlist":[],"policy":""}}` | Outbound network policy for webhook and Slack notification targets |
+| network.webhookEgress.allowlist | list | `[]` | Destinations always allowed, whatever the policy: IPs, CIDRs, hostnames and "*.domain" suffixes. Allowlisted hostnames are trusted wherever DNS points them. |
+| network.webhookEgress.policy | string | `""` | Destinations webhook and Slack notifications may reach. allow_all: no checks. block_restricted: private networks allowed; loopback, link-local and cloud metadata blocked. public_only: public addresses only. Empty means block_restricted. |
 | portal.affinity | object | `{}` | Affinity rules for Portal pods |
 | portal.annotations | object | `{}` | Annotations for the Portal workload object (Deployment) |
 | portal.autoscaling | object | See [values.yaml](values.yaml) | HorizontalPodAutoscaler. See `core.autoscaling` for full docs. |
-| portal.deploymentStrategy | object | {} | Deployment strategy (empty = K8s default RollingUpdate) |
+| portal.deploymentStrategy | object | {} | Deployment strategy. Unset renders RollingUpdate with maxSurge/maxUnavailable 25%; unset rollingUpdate keys default to 25%. `type: Recreate` must not set `rollingUpdate`. Releases from older charts: see Troubleshooting before switching to Recreate. |
 | portal.enabled | bool | `true` | Deploy the portal (Harbor UI). Set `false` for API-only installs — core serves the API, and the Ingress / Gateway route `/` to core instead of the portal. Mirrors `trivy.enabled` / `exporter.enabled`. |
 | portal.existingConfigMap | string | `""` | Use an externally-managed ConfigMap containing `nginx.conf` instead of the chart-generated one. When set, the chart skips ConfigMap generation and the Deployment mounts the named ConfigMap. Use for custom nginx configuration (TLS termination, custom headers, extra locations) without forking the chart. Semantics match `registry.existingConfigMap`. Portal serves static Angular assets via nginx and has no env/key config surface — to customize nginx.conf, point existingConfigMap at your own ConfigMap (there is no `config`/`secret` passthrough here). |
 | portal.extraEnv | list | [] | Extra environment variables with valueFrom support |
@@ -1020,9 +1295,13 @@ Kubernetes: `>=1.28.0-0`
 | portal.tolerations | list | `[]` | Tolerations for Portal pods |
 | portal.topologySpreadConstraints | list | `[]` | Topology spread constraints for pod scheduling |
 | portal.url | string | `""` | URL core uses to reach the portal (`PORTAL_URL`). Empty auto-derives the in-cluster portal service. Set this when `enabled: false` but the UI is hosted externally, so core can still proxy to it. |
-| proxy.components[0] | string | `"core"` |  |
-| proxy.components[1] | string | `"jobservice"` |  |
-| proxy.components[2] | string | `"trivy"` |  |
+| postgresql.auth.database | string | `"registry"` | Database created at initialisation |
+| postgresql.enabled | bool | `false` | Deploy PostgreSQL in-cluster and point Harbor at it (`database.*` is then ignored). Any cloudpirates/postgres value can be set here. See docs/postgresql.md. |
+| postgresql.extraVolumes | list | the pg-upgrade script, see values.yaml | Volumes added to the PostgreSQL pod. `pg-upgrade` holds the `pgdata-upgrade` script from the chart's files/pg-upgrade.sh; keep it when you add your own. |
+| postgresql.fullnameOverride | string | `"postgresql"` |  |
+| postgresql.image.tag | string | `"19.0@sha256:bb6e70add742cd868fb62cb3b2f67d1dd2bdd2b65a521e778420748753687c60"` | PostgreSQL image tag. The data lives in `<major>/docker` on the volume. |
+| postgresql.initContainers | list | pg_upgrade from 18, see values.yaml | Upgrades PostgreSQL 18 data in `18/docker` to 19 with pg_upgrade in link mode before PostgreSQL starts, and refuses older majors and layouts, which PostgreSQL 19 would otherwise skip and start empty. See docs/postgresql.md. |
+| proxy.components | list | `[core, jobservice, trivy]` | Components that get HTTP_PROXY/HTTPS_PROXY/NO_PROXY. Valid entries: `core`, `jobservice`, `trivy`, `registry`. `registry` applies to the registryctl sidecar only (see `registry.controller` for when it runs), never to the registry container, which reaches storage directly. |
 | proxy.httpProxy | string | `nil` |  |
 | proxy.httpsProxy | string | `nil` |  |
 | proxy.noProxy | string | `"127.0.0.1,localhost,.local,.internal"` |  |
@@ -1030,19 +1309,20 @@ Kubernetes: `>=1.28.0-0`
 | registry.annotations | object | `{}` | Annotations for the Registry workload object (Deployment) |
 | registry.autoscaling | object | See [values.yaml](values.yaml) | HorizontalPodAutoscaler. See `core.autoscaling` for full docs. |
 | registry.config | object | See [values.yaml](values.yaml) | Full [distribution/distribution](https://distribution.github.io/distribution/about/configuration/) `config.yml` passed through verbatim. Used only when `existingConfigMap` is empty. Replace this entire block to switch storage backends or add any field distribution supports (notifications, health, custom middleware, etc.).  Chart-managed values injected via env-var override at runtime (these ALWAYS win over what's in this block — do not duplicate here):   - `http.addr`, `http.secret`, `http.debug.prometheus.enabled`   - `redis.*` (addr, password, db, tls)   - `log.level` (from `.Values.logLevel`)   - storage credentials when `storageCredentials.<backend>.existingSecret` is set  See `storageCredentials` below for the BYO-Secret pattern. For inline credentials use `registry.secret` (b64-encoded into the generated Secret) — do not put plaintext credentials in this block, they would be visible in the ConfigMap. |
-| registry.controller | object | `{"image":{"digest":"","registry":"","repository":"","tag":""},"probes":{"liveness":{"failureThreshold":3,"httpGet":{"path":"/api/health","port":8080},"periodSeconds":10,"timeoutSeconds":3},"readiness":{"failureThreshold":2,"httpGet":{"path":"/api/health","port":8080},"periodSeconds":5,"timeoutSeconds":2},"startup":{"failureThreshold":15,"httpGet":{"path":"/api/health","port":8080},"periodSeconds":2,"timeoutSeconds":2}},"resources":{}}` | Registryctl image settings |
+| registry.controller | object | See [values.yaml](values.yaml) | Registryctl sidecar. Runs only for registry images without the GC deletion API: `image.source: upstream`, a goharbor `registry-photon` repository, or a Harbor Next registry tag before v2.17.0 (`registry.image.tag`, else the chart `appVersion`). Their jobservice runs GC deletes through it. Harbor Next 2.17.0+ registries serve the deletion API themselves and render no sidecar, so this block is ignored there. |
+| registry.controller.enabled | bool | unset (decided from the registry image) | Force the sidecar on (`true`) or off (`false`). Unset decides from `image.source` and the registry tag. Set `true` for a pre-2.17 Harbor Next registry pinned by digest or by a tag that is not a release version, together with `image.tag` or `image.digest` below. `false` with a goharbor registry image fails the render. |
 | registry.controller.image.digest | string | `""` | Pin by digest (sha256:...); used instead of tag when set |
 | registry.controller.image.registry | string | `""` | Registry host override; empty uses `image.source` (`global.imageRegistry` wins over both) |
-| registry.controller.image.repository | string | `""` | Repository override (path WITHOUT registry host); empty uses `image.source` |
-| registry.controller.image.tag | string | `""` | Registryctl image tag (defaults to appVersion) |
+| registry.controller.image.repository | string | `""` | Repository override (path WITHOUT registry host); empty uses `image.source`, or `harbor-registryctl` next to a goharbor `registry-photon` repository |
+| registry.controller.image.tag | string | `""` | Registryctl image tag. Empty uses `registry.image.tag`, else the chart `appVersion`; with `image.source: upstream`, the `appVersion`. |
 | registry.controller.probes | object | See [values.yaml](values.yaml) | Probes for the registryctl sidecar. Same shape as `core.probes`. |
 | registry.controller.resources | object | {} (uses registry.resources) | registryctl sidecar resource requests/limits. Falls back to `registry.resources` when unset, so the sidecar can be sized independently of the registry container in the same pod. |
 | registry.credentials.existingSecret | string | `""` |  |
 | registry.credentials.htpasswdString | string | `""` |  |
 | registry.credentials.password | string | `""` |  |
 | registry.credentials.username | string | `"harbor_registry_user"` |  |
-| registry.deploymentStrategy | object | {} | Deployment strategy (empty = K8s default RollingUpdate) |
-| registry.existingConfigMap | string | `""` | Use an externally-managed ConfigMap containing `config.yml` and `ctl-config.yml` instead of generating one from `config:` below. When set, the chart skips ConfigMap generation and the Deployment mounts the named ConfigMap at /etc/registry. Chart-managed runtime values (redis URL with auth, HTTP secret, storage credentials from `storageCredentials`, log level, ports) are still injected via env-var overrides on the Deployment, so they take precedence over whatever is in the external ConfigMap. Use this for kustomize/GitOps workflows where `config.yml` is owned by a separate manifest pipeline. |
+| registry.deploymentStrategy | object | {} | Deployment strategy. Unset renders RollingUpdate with maxSurge/maxUnavailable 25%; unset rollingUpdate keys default to 25%. `type: Recreate` must not set `rollingUpdate`. Releases from older charts: see Troubleshooting before switching to Recreate. |
+| registry.existingConfigMap | string | `""` | Use an externally-managed ConfigMap containing `config.yml` (plus `ctl-config.yml` when the registryctl sidecar runs) instead of generating one from `config:` below. When set, the chart skips ConfigMap generation and the Deployment mounts the named ConfigMap at /etc/registry. Chart-managed runtime values (redis URL with auth, HTTP secret, storage credentials from `storageCredentials`, log level, ports) are still injected via env-var overrides on the Deployment, so they take precedence over whatever is in the external ConfigMap. Use this for kustomize/GitOps workflows where `config.yml` is owned by a separate manifest pipeline. |
 | registry.existingSecret | string | `""` | Existing Secret that supplies `REGISTRY_HTTP_SECRET`. When set, the generated registry Secret omits `REGISTRY_HTTP_SECRET` and the deployment reads it from this Secret via env. Independent of `storageCredentials`. |
 | registry.existingSecretKey | string | `"REGISTRY_HTTP_SECRET"` | Key in `registry.existingSecret` that holds `REGISTRY_HTTP_SECRET`. |
 | registry.extraEnv | list | [] | Extra environment variables with valueFrom support |
@@ -1070,11 +1350,11 @@ Kubernetes: `>=1.28.0-0`
 | registry.probes | object | See [values.yaml](values.yaml) | Probes for the registry container. Full Kubernetes probe specs, rendered verbatim — see `core.probes` for the tuning rationale. |
 | registry.replicas | int | `1` | Number of Registry replicas (ignored when autoscaling.enabled=true) |
 | registry.resources | object | `{"limits":{"memory":"512Mi"},"requests":{"cpu":"100m","memory":"256Mi"}}` | Registry resource requests and limits |
-| registry.secret | object | {} | Sensitive config for Registry. Each key is b64-encoded into the generated registry Secret and injected on both `registry` and `registryctl` containers via `envFrom`. Use for inline credentials, e.g.:      secret:       REGISTRY_STORAGE_S3_ACCESSKEY: <plaintext>       REGISTRY_STORAGE_S3_SECRETKEY: <plaintext>  Prefer `storageCredentials.<backend>.existingSecret` for production (External-Secrets-Operator / Vault / SealedSecrets workflows). |
+| registry.secret | object | {} | Sensitive config for Registry. Each key is b64-encoded into the generated registry Secret and injected on the `registry` container (and the `registryctl` sidecar when it runs) via `envFrom`. Use for inline credentials, e.g.:      secret:       REGISTRY_STORAGE_S3_ACCESSKEY: <plaintext>       REGISTRY_STORAGE_S3_SECRETKEY: <plaintext>  Prefer `storageCredentials.<backend>.existingSecret` for production (External-Secrets-Operator / Vault / SealedSecrets workflows). |
 | registry.securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"readOnlyRootFilesystem":true,"runAsGroup":10000,"runAsNonRoot":true,"runAsUser":10000,"seccompProfile":{"type":"RuntimeDefault"}}` | Security context for Registry container |
 | registry.serviceAccount | object | `{"annotations":{},"automountServiceAccountToken":false,"create":true,"name":""}` | Service account settings for Registry |
 | registry.serviceAccount.automountServiceAccountToken | bool | `false` | Automount service account token |
-| registry.storageCredentials | object | See [values.yaml](values.yaml) | BYO Secret references for storage credentials. The chart injects the credential as an env var on both `registry` and `registryctl` containers; distribution honors `REGISTRY_STORAGE_<BACKEND>_<KEY>` env overrides for any backend. Set the entry matching the backend you configured in `config.storage`. Other entries stay empty.  Env injection is gated only on `existingSecret` being non-empty (not on which backend is active in `config:`). Setting credentials for an inactive backend is harmless — distribution ignores env vars not matching its active driver. |
+| registry.storageCredentials | object | See [values.yaml](values.yaml) | BYO Secret references for storage credentials. The chart injects the credential as an env var on the `registry` container (and the `registryctl` sidecar when it runs); distribution honors `REGISTRY_STORAGE_<BACKEND>_<KEY>` env overrides for any backend. Set the entry matching the backend you configured in `config.storage`. Other entries stay empty.  Env injection is gated only on `existingSecret` being non-empty (not on which backend is active in `config:`). Setting credentials for an inactive backend is harmless — distribution ignores env vars not matching its active driver. |
 | registry.storageCredentials.azure.existingSecret | string | `""` | Existing Secret containing the Azure storage account key. |
 | registry.storageCredentials.azure.existingSecretKey | string | `"REGISTRY_STORAGE_AZURE_ACCOUNTKEY"` | Key in `existingSecret` holding the account key. |
 | registry.storageCredentials.gcs.existingSecret | string | `""` | Existing Secret containing the GCS service-account keyfile. When set, mounted at /etc/registry/gcs/key.json — reference this path from `config.storage.gcs.keyfile`. Leave empty when using Workload Identity (set `serviceAccount.annotations` instead). |
@@ -1086,6 +1366,26 @@ Kubernetes: `>=1.28.0-0`
 | registry.storageCredentials.s3.existingSecretSecretKeyKey | string | `"REGISTRY_STORAGE_S3_SECRETKEY"` | Key in `existingSecret` holding the secret access key. |
 | registry.tolerations | list | `[]` | Tolerations for Registry pods |
 | registry.topologySpreadConstraints | list | `[]` | Topology spread constraints for pod scheduling |
+| scannerRegistration.activeDeadlineSeconds | int | `720` | Seconds the Job may run in total. Must be larger than `waitSeconds`. |
+| scannerRegistration.affinity | object | `{}` | Affinity for the Job pod |
+| scannerRegistration.backoffLimit | int | `0` | Retries of the Job pod before the Job fails. The script does its own retries, so this stays 0. |
+| scannerRegistration.enabled | bool | `true` | Render the registration Job. It also needs at least one entry in `extra`. |
+| scannerRegistration.existingSecret | string | `""` | Secret with the password of `username`. Empty uses the admin password of this release (`existingSecretAdminPassword`, or the generated core Secret). |
+| scannerRegistration.existingSecretPasswordKey | string | `"password"` | Key of the password in `existingSecret` |
+| scannerRegistration.extra | list | `[]` | Scanners to register. Each entry needs `name` and `url`; optional keys are `description`, `default` (make it the default scanner), `useInternalAddr`, `skipCertVerify` and `apiKeySecret` (`name` and `key` of a Secret that holds the adapter API key). |
+| scannerRegistration.image | object | `{"digest":"","registry":"docker.io","repository":"curlimages/curl","tag":"8.23.0"}` | Job image. Needs `curl`, `sh` and the usual tools such as `sed`, `grep`, `tr` and `date`. |
+| scannerRegistration.image.digest | string | `""` | Pin by digest (sha256:...); used instead of tag when set |
+| scannerRegistration.image.registry | string | `"docker.io"` | Registry host override (`global.imageRegistry` wins) |
+| scannerRegistration.image.repository | string | `"curlimages/curl"` | Repository path |
+| scannerRegistration.image.tag | string | `"8.23.0"` | Image tag |
+| scannerRegistration.nodeSelector | object | `{}` | Node selector for the Job pod |
+| scannerRegistration.podAnnotations | object | `{}` | Annotations for the Job pod |
+| scannerRegistration.podSecurityContext | object | `{"runAsNonRoot":true,"runAsUser":65534,"seccompProfile":{"type":"RuntimeDefault"}}` | Pod security context. Set `runAsUser` to null on OpenShift. |
+| scannerRegistration.resources | object | `{"limits":{"memory":"64Mi"},"requests":{"cpu":"10m","memory":"32Mi"}}` | Resources of the Job container |
+| scannerRegistration.securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"readOnlyRootFilesystem":true}` | Container security context |
+| scannerRegistration.tolerations | list | `[]` | Tolerations for the Job pod |
+| scannerRegistration.username | string | `"admin"` | Harbor user that registers the scanners. Needs the system admin role. |
+| scannerRegistration.waitSeconds | int | `600` | Seconds the script waits for Harbor and the adapters to answer, counted from its start. After that it stops and the Job fails. |
 | secretKey | string | auto-generated | Secret key for encryption (16 characters) Used for encrypting credentials stored in the database |
 | tls.certManager.duration | string | `"2160h"` | Certificate duration |
 | tls.certManager.enabled | bool | `false` | Enable cert-manager for TLS certificates |
@@ -1120,7 +1420,7 @@ Kubernetes: `>=1.28.0-0`
 | trivy.image.digest | string | `""` | Pin by digest (sha256:...); used instead of tag when set |
 | trivy.image.registry | string | `""` | Registry host override; empty uses `image.source` (`global.imageRegistry` wins over both) |
 | trivy.image.repository | string | `""` | Repository override (path WITHOUT registry host); empty uses `image.source` |
-| trivy.image.tag | string | `""` | Trivy adapter image tag (defaults to appVersion) |
+| trivy.image.tag | string | `""` | Trivy adapter image tag (defaults to the `image.source` pin, else appVersion) |
 | trivy.initContainers | list | `[]` | Init containers (run before main containers) |
 | trivy.insecure | bool | `false` | Skip verifying registry certificate |
 | trivy.javaDBRepository[0] | string | `"mirror.gcr.io/aquasec/trivy-java-db"` |  |
@@ -1156,10 +1456,11 @@ Kubernetes: `>=1.28.0-0`
 | trivy.vulnType | string | `"os,library"` | Vulnerability types to scan (os,library) |
 | valkey.architecture | string | `"standalone"` | Valkey architecture: standalone or replication |
 | valkey.auth | object | `{"enabled":false,"password":""}` | Valkey authentication settings |
-| valkey.dataStorage | object | `{"enabled":false}` | Valkey persistence configuration |
+| valkey.deploymentStrategy | string | `"RollingUpdate"` | Valkey Deployment update strategy. RollingUpdate starts the new pod before the old one stops, as earlier chart versions did. With `persistence.enabled`, the new pod then misses everything written since the last automatic save (up to about an hour), and on a ReadWriteOnce volume (the default) the upgrade hangs if it lands on another node. Set `Recreate` there; it keeps the data and costs a short Redis outage on each upgrade (see "Keep the Valkey data" and Troubleshooting in the README before switching an existing release). |
 | valkey.enabled | bool | `true` | Enable Valkey subchart |
 | valkey.fullnameOverride | string | `"valkey"` |  |
 | valkey.initResources | object | `{"limits":{"memory":"64Mi"},"requests":{"cpu":"10m","memory":"32Mi"}}` | Resources for the valkey init container (subchart passthrough) |
+| valkey.persistence | object | `{"enabled":false}` | Valkey persistence configuration. Redis data is disposable, so it lives on an emptyDir by default. |
 | valkey.podSecurityContext.fsGroup | int | `1000` |  |
 | valkey.podSecurityContext.runAsGroup | int | `1000` |  |
 | valkey.podSecurityContext.runAsUser | int | `1000` |  |
@@ -1201,7 +1502,7 @@ This chart is a redesign, not a drop-in replacement. Migration steps:
 |---------------|-------------|
 | `expose.type: ingress` | `ingress.enabled: true` |
 | `expose.ingress.*` | `ingress.*` |
-| `database.type: internal` | Not supported — use external DB |
+| `database.type: internal` | `postgresql.enabled: true` (see [docs/postgresql.md](docs/postgresql.md)) or an external database |
 | `database.external.*` | `database.*` |
 | `redis.type: internal` | `valkey.enabled: true` |
 | `redis.external.*` | `externalRedis.*` |
@@ -1221,7 +1522,7 @@ database.
 
 If you see validation errors, check:
 - `externalURL` must be a valid URL starting with `http://` or `https://`
-- `database.host` is required
+- `database.host` is required unless `postgresql.enabled` is `true`
 - Resource values must be valid Kubernetes quantities
 
 ### Pods CrashLooping
@@ -1235,6 +1536,74 @@ kubectl logs -n harbor deploy/my-harbor-registry
 Common issues:
 - Database connection failed — verify `database.host` and credentials
 - Redis connection failed — verify Valkey is running or `externalRedis` config
+
+### Core stops with `Dirty database version`
+
+Core migrates the database when it starts. If the pod is stopped during a
+migration, core exits on every later start with `Dirty database version 190.
+Fix and force version.` The migration to 2.16 (version 190) runs in one
+transaction and is safe to run again, so you can go back to version 181 and
+let core repeat it:
+
+1. Back up the database.
+2. Stop core and wait until the interrupted migration has left the database.
+   The second command must return no rows:
+
+   ```bash
+   kubectl scale deploy/my-harbor-core -n harbor --replicas=0
+   psql "$HARBOR_DB_URL" -c "SELECT pid, state, query FROM pg_stat_activity
+     WHERE datname = current_database() AND query ~ 'artifact_accessory ADD COLUMN' AND pid <> pg_backend_pid()"
+   ```
+
+3. Reset the version and start core again:
+
+   ```bash
+   psql "$HARBOR_DB_URL" -c "UPDATE schema_migrations SET version = 181, dirty = false WHERE version = 190 AND dirty"
+   kubectl scale deploy/my-harbor-core -n harbor --replicas=1
+   ```
+
+Use your own replica count in the last command. For any other version, look at
+the core log for the statement that failed before you change the version.
+
+Kubernetes restarts core if it is not up after five minutes. If your database
+is large and the migration may take longer, raise the limit for the upgrade, for
+example `--set core.probes.startup.failureThreshold=1800` for one hour. `helm
+upgrade` with `--rollback-on-failure` (`--atomic` in Helm 3) also rolls back
+after five minutes by default, so pass a larger `--timeout` as well, for example
+`--timeout 1h`.
+
+### Switching to Recreate fails with `spec.strategy.rollingUpdate: Forbidden`
+
+The chart renders every Deployment strategy explicitly, so helm owns
+`rollingUpdate` and drops it when you set `deploymentStrategy.type: Recreate`.
+Releases installed with an older chart under server-side apply (the helm 4
+default) that left `maxSurge` or `maxUnavailable` to the API defaults never
+owned those fields, so the API keeps them. Upgrade to this chart once with the
+RollingUpdate strategy, then switch to Recreate in a second upgrade. If your
+values already set both keys, a single upgrade is enough. A single
+`helm upgrade --server-side=false` also works, but the release then stays on
+client-side apply.
+
+### Trivy StatefulSet: updates to statefulset spec are forbidden
+
+Charts up to 2.2.2 put the chart and app version into the labels of the
+Trivy `volumeClaimTemplates`, which the chart renders when
+`trivy.persistence.enabled` is `true` and `trivy.persistence.existingClaim` is
+empty. Kubernetes does not allow changes to
+that field, so an upgrade to another version fails with `StatefulSet.apps
+"my-harbor-trivy" is invalid: spec: Forbidden: updates to statefulset spec`.
+
+Current charts read the labels from the running StatefulSet and keep them.
+This works with `helm upgrade` and with Flux, which runs real Helm upgrades.
+Argo CD renders the chart without cluster access, so it cannot read them.
+Delete the StatefulSet once and keep its pod and volume, then sync again:
+
+```bash
+kubectl delete statefulset my-harbor-trivy --namespace harbor --cascade=orphan
+```
+
+The new StatefulSet adopts the running pod and the existing volume. New
+installs have no version in these labels and do not need this step.
 
 ### Permission Denied Errors
 
@@ -1261,4 +1630,4 @@ task helm:ci                  # full quality gate (what Chart CI runs)
 ```
 
 ----------------------------------------------
-Autogenerated from chart metadata using [helm-docs v1.14.2](https://github.com/norwoodj/helm-docs/releases/v1.14.2)
+Autogenerated from chart metadata using [helm-docs v1.16.1](https://github.com/norwoodj/helm-docs/releases/v1.16.1)

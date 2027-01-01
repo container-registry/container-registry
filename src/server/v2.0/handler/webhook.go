@@ -157,6 +157,9 @@ func (n *webhookAPI) CreateWebhookPolicyOfProject(ctx context.Context, params we
 		log.Warningf("failed to call JSONCopy on notification policy when CreateWebhookPolicyOfProject, error: %v", err)
 	}
 
+	if strings.TrimSpace(policy.Name) == "" {
+		return n.SendError(ctx, errors.BadRequestError(nil).WithMessage("the webhook policy name is required"))
+	}
 	if ok, err := n.validateEventTypes(policy); !ok {
 		return n.SendError(ctx, err)
 	}
@@ -196,6 +199,9 @@ func (n *webhookAPI) UpdateWebhookPolicyOfProject(ctx context.Context, params we
 		log.Warningf("failed to call JSONCopy on notification policy when UpdateWebhookPolicyOfProject, error: %v", err)
 	}
 
+	if strings.TrimSpace(policy.Name) == "" {
+		return n.SendError(ctx, errors.BadRequestError(nil).WithMessage("the webhook policy name is required"))
+	}
 	if ok, err := n.validateEventTypes(policy); !ok {
 		return n.SendError(ctx, err)
 	}
@@ -423,7 +429,7 @@ func (n *webhookAPI) validateTargets(ctx context.Context, policy *policy_model.P
 		if err != nil {
 			return false, errors.New(err).WithCode(errors.BadRequestCode)
 		}
-		// Reject targets resolving to private/loopback/link-local/metadata addresses (CWE-918).
+		// Reject targets the jobservice egress policy would refuse (CWE-918).
 		if err := n.validateTargetHost(validationCtx, url.Hostname(), validatedHosts); err != nil {
 			return false, errors.New(err).WithCode(errors.BadRequestCode)
 		}
@@ -433,7 +439,7 @@ func (n *webhookAPI) validateTargets(ctx context.Context, policy *policy_model.P
 		// don't allow set the payload format for slack type
 		// slack should be migrated as a kind of payload in the future
 		if len(target.PayloadFormat) > 0 && target.Type == "slack" {
-			return false, errors.New(nil).WithMessage("set payload format is not allowed for slack").WithCode(errors.BadRequestCode)
+			return false, errors.New(nil).WithMessage("Setting payload format is not allowed for Slack").WithCode(errors.BadRequestCode)
 		}
 
 		if len(target.PayloadFormat) > 0 && !isPayloadFormatSupported(target.PayloadFormat) {
@@ -447,7 +453,7 @@ func (n *webhookAPI) validateTargets(ctx context.Context, policy *policy_model.P
 	return true, nil
 }
 
-// validateTargetHost rejects a webhook target hostname that resolves to a non-public address.
+// validateTargetHost rejects a webhook target hostname that resolves to a blocked address.
 // Hosts already validated in the same call are skipped, and the number of distinct hosts is
 // capped so a single policy cannot force an unbounded number of DNS lookups.
 func (n *webhookAPI) validateTargetHost(ctx context.Context, host string, validatedHosts map[string]struct{}) error {
@@ -458,7 +464,7 @@ func (n *webhookAPI) validateTargetHost(ctx context.Context, host string, valida
 	if len(validatedHosts) >= maxWebhookTargetHosts {
 		return fmt.Errorf("notification policy exceeds %d distinct target hostnames", maxWebhookTargetHosts)
 	}
-	if err := commonhttp.ValidatePublicNetworkTarget(ctx, n.targetResolver, host); err != nil {
+	if err := commonhttp.ValidateNetworkTarget(ctx, n.targetResolver, host); err != nil {
 		return err
 	}
 	validatedHosts[host] = struct{}{}

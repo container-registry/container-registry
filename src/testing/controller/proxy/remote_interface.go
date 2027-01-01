@@ -16,6 +16,50 @@ type RemoteInterface struct {
 	mock.Mock
 }
 
+// BlobRangeReader provides a mock function with given fields: repo, dig, byteRange
+func (_m *RemoteInterface) BlobRangeReader(repo string, dig string, byteRange string) (int64, string, io.ReadCloser, error) {
+	ret := _m.Called(repo, dig, byteRange)
+
+	if len(ret) == 0 {
+		panic("no return value specified for BlobRangeReader")
+	}
+
+	var r0 int64
+	var r1 string
+	var r2 io.ReadCloser
+	var r3 error
+	if rf, ok := ret.Get(0).(func(string, string, string) (int64, string, io.ReadCloser, error)); ok {
+		return rf(repo, dig, byteRange)
+	}
+	if rf, ok := ret.Get(0).(func(string, string, string) int64); ok {
+		r0 = rf(repo, dig, byteRange)
+	} else {
+		r0 = ret.Get(0).(int64)
+	}
+
+	if rf, ok := ret.Get(1).(func(string, string, string) string); ok {
+		r1 = rf(repo, dig, byteRange)
+	} else {
+		r1 = ret.Get(1).(string)
+	}
+
+	if rf, ok := ret.Get(2).(func(string, string, string) io.ReadCloser); ok {
+		r2 = rf(repo, dig, byteRange)
+	} else {
+		if ret.Get(2) != nil {
+			r2 = ret.Get(2).(io.ReadCloser)
+		}
+	}
+
+	if rf, ok := ret.Get(3).(func(string, string, string) error); ok {
+		r3 = rf(repo, dig, byteRange)
+	} else {
+		r3 = ret.Error(3)
+	}
+
+	return r0, r1, r2, r3
+}
+
 // BlobReader provides a mock function with given fields: repo, dig
 func (_m *RemoteInterface) BlobReader(repo string, dig string) (int64, io.ReadCloser, error) {
 	ret := _m.Called(repo, dig)
@@ -51,6 +95,34 @@ func (_m *RemoteInterface) BlobReader(repo string, dig string) (int64, io.ReadCl
 	}
 
 	return r0, r1, r2
+}
+
+// BlobSize provides a mock function with given fields: repo, dig
+func (_m *RemoteInterface) BlobSize(repo string, dig string) (int64, error) {
+	ret := _m.Called(repo, dig)
+
+	if len(ret) == 0 {
+		panic("no return value specified for BlobSize")
+	}
+
+	var r0 int64
+	var r1 error
+	if rf, ok := ret.Get(0).(func(string, string) (int64, error)); ok {
+		return rf(repo, dig)
+	}
+	if rf, ok := ret.Get(0).(func(string, string) int64); ok {
+		r0 = rf(repo, dig)
+	} else {
+		r0 = ret.Get(0).(int64)
+	}
+
+	if rf, ok := ret.Get(1).(func(string, string) error); ok {
+		r1 = rf(repo, dig)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
 }
 
 // ListReferrers provides a mock function with given fields: repo, digest, rawQuery

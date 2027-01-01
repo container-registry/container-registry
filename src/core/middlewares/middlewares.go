@@ -22,6 +22,7 @@ import (
 
 	"github.com/goharbor/harbor/src/pkg/distribution"
 	"github.com/goharbor/harbor/src/server/middleware"
+	"github.com/goharbor/harbor/src/server/middleware/adminpassword"
 	"github.com/goharbor/harbor/src/server/middleware/artifactinfo"
 	"github.com/goharbor/harbor/src/server/middleware/csrf"
 	"github.com/goharbor/harbor/src/server/middleware/log"
@@ -61,6 +62,8 @@ var (
 		middleware.MethodAndPathSkipper(http.MethodPut, distribution.BlobUploadURLRegexp),
 		middleware.MethodAndPathSkipper(http.MethodPost, distribution.InitiateBlobUploadRegexp),
 		middleware.MethodAndPathSkipper(http.MethodPost, match("^/service/token")),
+		// the scan controller opens its own transaction
+		middleware.MethodAndPathSkipper(http.MethodPost, match(`^/api/v2\.0/projects/[^/]+/repositories/.+/artifacts/[^/]+/scan$`)),
 		func(r *http.Request) bool { // skip tx for GET, HEAD and Options requests
 			m := r.Method
 			return m == http.MethodGet || m == http.MethodHead || m == http.MethodOptions
@@ -75,6 +78,7 @@ var (
 	readonlySkippers = []middleware.Skipper{
 		middleware.MethodAndPathSkipper(http.MethodPut, match("^/api/v2.0/configurations")),
 		middleware.MethodAndPathSkipper(http.MethodPut, match("^/api/internal/configurations")),
+		middleware.MethodAndPathSkipper(http.MethodPut, match("^/api/v2.0/features/")),
 		middleware.MethodAndPathSkipper(http.MethodPost, match("^/c/login")),
 		middleware.MethodAndPathSkipper(http.MethodPost, match("^/c/userExists")),
 		middleware.MethodAndPathSkipper(http.MethodPost, match("^/c/oidc/onboard")),
@@ -133,6 +137,7 @@ func middlewareChain() []middlewareEntry {
 		// log middleware should be after the security middleware so that the user info can be logged
 		{"log", log.Middleware()},
 		{"security-unauthorized", security.UnauthorizedMiddleware()},
+		{"adminpassword", adminpassword.Middleware(pingSkipper)},
 		{"readonly", readonly.Middleware(readonlySkippers...)},
 		{"transaction", transaction.Middleware(dbTxSkippers...)},
 	}

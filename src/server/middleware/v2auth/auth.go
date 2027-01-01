@@ -33,10 +33,12 @@ import (
 	"github.com/goharbor/harbor/src/lib/errors"
 	lib_http "github.com/goharbor/harbor/src/lib/http"
 	"github.com/goharbor/harbor/src/lib/log"
+	"github.com/goharbor/harbor/src/lib/orm"
 )
 
 const (
 	authHeader = "Authorization"
+	retryAfter = "5"
 )
 
 type reqChecker struct {
@@ -50,7 +52,7 @@ func (rc *reqChecker) check(req *http.Request) (string, error) {
 	}
 	al := accessList(req)
 	if len(al) == 0 {
-		return "", fmt.Errorf("un-recognized request: %s %s", req.Method, req.URL.Path)
+		return "", fmt.Errorf("unrecognized request: %s %s", req.Method, req.URL.Path)
 	}
 	for _, a := range al {
 		if a.target == login && !securityCtx.IsAuthenticated() {
@@ -64,11 +66,14 @@ func (rc *reqChecker) check(req *http.Request) (string, error) {
 		}
 		if a.target == repository && req.Header.Get(authHeader) == "" &&
 			(req.Method == http.MethodHead || req.Method == http.MethodGet) { // make sure 401 is returned for CLI HEAD, see #11271
-			return getChallenge(req, al), fmt.Errorf("authorize header needed to send HEAD to repository")
+			return getChallenge(req, al), fmt.Errorf("authorization header is required to send HEAD to repository")
 		} else if a.target == repository {
 			pn := strings.Split(a.name, "/")[0]
 			pid, err := rc.projectID(req.Context(), pn)
 			if err != nil {
+				if errors.ErrCode(err) == errors.GeneralCode {
+					return "", lookupError(err)
+				}
 				return "", err
 			}
 			resource := rbac_project.NewNamespace(pid).Resource(rbac.ResourceRepository)
@@ -89,14 +94,34 @@ func (rc *reqChecker) projectID(ctx context.Context, name string) (int64, error)
 	return p.ProjectID, nil
 }
 
+// hasBasicAuthScheme reports whether an Authorization header value uses the
+// Basic scheme. RFC 7235 section 2.1 makes the scheme token
+// case-insensitive, so "basic", "Basic" and "BASIC" are all Basic.
+func hasBasicAuthScheme(auth string) bool {
+	if len(auth) < len("basic ") {
+		return false
+	}
+	return strings.EqualFold(auth[:len("basic ")], "basic ")
+}
+
 func getChallenge(req *http.Request, accessList []access) string {
 	logger := log.G(req.Context())
 	auth := req.Header.Get(authHeader)
-	if len(auth) > 0 || lib.V2CatalogURLRe.MatchString(req.URL.Path) {
-		// Return basic auth challenge by default, incl. request to '/v2/_catalog'
+	// A request that already carries Basic credentials isn't following the
+	// OCI/Docker Bearer token flow, so challenge it with Basic too instead of
+	// pointing it at the token service. '/v2/_catalog' always gets a Basic
+	// challenge regardless of any auth header present.
+	//
+	// The scheme is compared case-insensitively: RFC 7235 section 2.1 defines
+	// the auth-scheme token as case-insensitive, and a client sending
+	// "basic ..." must still be challenged with Basic rather than being
+	// redirected to the token service.
+	if hasBasicAuthScheme(auth) || lib.V2CatalogURLRe.MatchString(req.URL.Path) {
 		return `Basic realm="harbor"`
 	}
-	// No auth header, treat it as CLI and redirect to token service
+
+	// No auth header, or a Bearer header needing refresh: treat it as an
+	// OCI/CLI client and redirect to token service
 	tokenSvc, err := tokenSvcURL(req)
 	if err != nil {
 		logger.Errorf("failed to get the endpoint for token service, error: %v", err)
@@ -156,13 +181,21 @@ func match(ctx context.Context, reqHost, rawURL string) bool {
 	if cfgURL.Scheme == "https" && strings.HasSuffix(reqHost, ":443") {
 		reqHost = strings.TrimSuffix(reqHost, ":443")
 	}
-	return reqHost == cfgURL.Host
+	return strings.EqualFold(reqHost, cfgURL.Host)
 }
 
 var (
 	once    sync.Once
 	checker reqChecker
 )
+
+// lookupError keeps an uncoded project lookup failure from becoming a 401.
+func lookupError(err error) error {
+	if orm.IsConnectionError(err) {
+		return errors.ServiceUnavailableError(err)
+	}
+	return errors.UnknownError(err)
+}
 
 // Middleware checks the permission of the request to access the artifact
 func Middleware() func(http.Handler) http.Handler {
@@ -176,6 +209,15 @@ func Middleware() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
 			if challenge, err := checker.check(req); err != nil {
+				if errors.IsErr(err, errors.ServiceUnavailableCode) {
+					rw.Header().Set("Retry-After", retryAfter)
+					lib_http.SendError(rw, err)
+					return
+				}
+				if errors.IsErr(err, errors.GeneralCode) {
+					lib_http.SendError(rw, err)
+					return
+				}
 				// the header is needed for "docker manifest" commands: https://github.com/docker/cli/issues/989
 				rw.Header().Set("Docker-Distribution-Api-Version", "registry/2.0")
 				rw.Header().Set("Www-Authenticate", challenge)

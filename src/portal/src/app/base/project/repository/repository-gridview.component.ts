@@ -23,14 +23,17 @@ import {
     SimpleChanges,
     ViewChild,
 } from '@angular/core';
-import { forkJoin, Observable, of, Subscription } from 'rxjs';
+import { forkJoin, Observable, of, Subject, Subscription } from 'rxjs';
 import {
     catchError,
     debounceTime,
     distinctUntilChanged,
     finalize,
     map,
+    repeat,
+    skip,
     switchMap,
+    takeUntil,
 } from 'rxjs/operators';
 import { TranslateService } from '@ngx-translate/core';
 import { ClrDatagridStateInterface } from '@clr/angular';
@@ -54,6 +57,13 @@ import {
     setPageSizeToLocalStorage,
 } from '../../../shared/units/utils';
 import { ErrorHandler } from '../../../shared/units/error-handler';
+import { PushImageButtonComponent } from '../../../shared/components/push-image/push-image.component';
+import {
+    groupPushSections,
+    PushSectionGroup,
+    pushSections,
+} from '../../../shared/components/push-image/push-sections';
+import { AppConfigService } from '../../../services/app-config.service';
 import {
     CARD_VIEW_LOCALSTORAGE_KEY,
     ConfirmationButtons,
@@ -72,6 +82,12 @@ import { ConfirmationDialogComponent } from '../../../shared/components/confirma
 import { OperationService } from '../../../shared/components/operation/operation.service';
 import { Project } from '../project';
 import { ActivatedRoute, Router } from '@angular/router';
+import {
+    BookmarkKind,
+    BookmarkTarget,
+    REPOSITORY_FILTER_PARAM,
+    replaceQueryParam,
+} from '../../../shared/services/bookmark.service';
 import { SessionService } from '../../../shared/services/session.service';
 import { GridViewComponent } from './gridview/grid-view.component';
 import { Repository as NewRepository } from '../../../../../ng-swagger-gen/models/repository';
@@ -100,7 +116,6 @@ export class RepositoryGridviewComponent
     downloadLink: string;
     @Input() urlPrefix: string;
     projectId: number;
-    hasProjectAdminRole: boolean;
     hasSignedIn: boolean;
     projectName: string;
     mode = 'standalone';
@@ -131,10 +146,22 @@ export class RepositoryGridviewComponent
     @ViewChild('gridView') gridView: GridViewComponent;
     hasCreateRepositoryPermission: boolean;
     hasDeleteRepositoryPermission: boolean;
+    hasUpdateRepositoryPermission: boolean;
     @ViewChild(FilterComponent, { static: true })
     filterComponent: FilterComponent;
     searchSub: Subscription;
     isProxyCacheProject: boolean = false;
+    @ViewChild(PushImageButtonComponent) pushButton: PushImageButtonComponent;
+    pushGuideGroups: PushSectionGroup[] = [];
+    // True while the latest list request has been answered by the server.
+    private listLoaded = false;
+    filterBookmark: BookmarkTarget;
+    private queryParamSub: Subscription;
+    // Only the latest list request may fill the grid.
+    private loadSub: Subscription;
+    private nextPageSub: Subscription;
+    private readonly searchReset = new Subject<void>();
+    private destroyed = false;
 
     constructor(
         private errorHandlerService: ErrorHandler,
@@ -147,7 +174,8 @@ export class RepositoryGridviewComponent
         private session: SessionService,
         private router: Router,
         private event: EventService,
-        private cd: ChangeDetectorRef
+        private cd: ChangeDetectorRef,
+        private appConfigService: AppConfigService
     ) {
         if (localStorage) {
             this.isCardView =
@@ -194,19 +222,37 @@ export class RepositoryGridviewComponent
         let resolverData = this.route.snapshot.parent.parent.data;
         if (resolverData) {
             let pro: Project = <Project>resolverData['projectResolver'];
-            this.hasProjectAdminRole = pro.has_project_admin_role;
             this.projectName = pro.name;
             if (pro.registry_id) {
                 this.isProxyCacheProject = true;
             }
         }
+        this.pushGuideGroups = this.buildPushGuideGroups();
         this.hasSignedIn = this.session.getCurrentUser() !== null;
         // Get system info for tag views
         this.getSystemInfo();
-        if (this.isCardView) {
-            this.doSearchRepoNames('', true);
+        const initialFilter: string =
+            this.route.snapshot.queryParams?.[REPOSITORY_FILTER_PARAM] || '';
+        if (initialFilter) {
+            this.filterComponent.isExpanded = true;
         }
-        this.lastFilteredRepoName = '';
+        if (this.isCardView) {
+            this.doSearchRepoNames(initialFilter, true);
+        }
+        this.lastFilteredRepoName = initialFilter;
+        this.updateFilterBookmark();
+        // A filter bookmark opened while this list is on screen only changes the query.
+        this.queryParamSub = this.route.queryParamMap
+            .pipe(skip(1))
+            .subscribe(params => {
+                const name = params.get(REPOSITORY_FILTER_PARAM) || '';
+                if (name !== (this.lastFilteredRepoName || '')) {
+                    if (name) {
+                        this.filterComponent.isExpanded = true;
+                    }
+                    this.doSearchRepoNames(name, false, false);
+                }
+            });
         this.getHelmChartVersionPermission(this.projectId);
         if (!this.searchSub) {
             this.searchSub = this.filterComponent.filterTerms
@@ -214,7 +260,10 @@ export class RepositoryGridviewComponent
                     debounceTime(500),
                     distinctUntilChanged(),
                     switchMap(repoName => {
+                        this.loadSub?.unsubscribe();
+                        this.nextPageSub?.unsubscribe();
                         this.lastFilteredRepoName = repoName as string;
+                        this.updateFilterBookmark(true);
                         this.currentPage = 1;
                         // Pagination
                         let params: NewRepositoryService.ListRepositoriesParams =
@@ -229,14 +278,19 @@ export class RepositoryGridviewComponent
                             );
                         }
                         this.loading = true;
+                        this.listLoaded = false;
                         return this.newRepoService
                             .listRepositoriesResponse(params)
                             .pipe(finalize(() => (this.loading = false)));
-                    })
+                    }),
+                    // An explicit load drops a pending typed term and its request.
+                    takeUntil(this.searchReset),
+                    repeat()
                 )
                 .subscribe(
                     (repo: __StrictHttpResponse<Array<NewRepository>>) => {
                         this.totalCount = +repo.headers.get('x-total-count');
+                        this.listLoaded = true;
                         this.repositories = repo.body;
                     },
                     error => {
@@ -245,6 +299,30 @@ export class RepositoryGridviewComponent
                 );
         }
     }
+    private updateFilterBookmark(syncUrl: boolean = false): void {
+        const name = this.lastFilteredRepoName || '';
+        // Late callbacks, such as a finished delete, must not rewrite the next page's URL.
+        if (syncUrl && !this.destroyed) {
+            replaceQueryParam(
+                this.router,
+                this.route,
+                REPOSITORY_FILTER_PARAM,
+                name
+            );
+        }
+        if (this.filterBookmark?.query === name) {
+            return;
+        }
+        this.filterBookmark = name
+            ? {
+                  kind: BookmarkKind.REPOSITORY_FILTER,
+                  projectId: +this.projectId,
+                  projectName: this.projectName,
+                  query: name,
+                  defaultLabel: `${this.projectName} · ${name}`,
+              }
+            : null;
+    }
     getSystemInfo() {
         this.systemInfoService.getSystemInfo().subscribe(
             systemInfo => (this.systemInfo = systemInfo),
@@ -252,6 +330,10 @@ export class RepositoryGridviewComponent
         );
     }
     ngOnDestroy() {
+        this.destroyed = true;
+        this.queryParamSub?.unsubscribe();
+        this.loadSub?.unsubscribe();
+        this.nextPageSub?.unsubscribe();
         if (this.searchSub) {
             this.searchSub.unsubscribe();
             this.searchSub = null;
@@ -338,8 +420,13 @@ export class RepositoryGridviewComponent
             );
     }
 
-    doSearchRepoNames(repoName: string, isFirstLoadingGridView?: boolean) {
+    doSearchRepoNames(
+        repoName: string,
+        isFirstLoadingGridView?: boolean,
+        syncUrl: boolean = !isFirstLoadingGridView
+    ) {
         this.lastFilteredRepoName = repoName;
+        this.updateFilterBookmark(syncUrl);
         this.currentPage = 1;
         let st: ClrDatagridStateInterface = this.currentState;
         if (!st || !st.page) {
@@ -424,13 +511,16 @@ export class RepositoryGridviewComponent
         if (this.lastFilteredRepoName) {
             params.q = encodeURIComponent(`name=~${this.lastFilteredRepoName}`);
         }
+        this.nextPageSub?.unsubscribe();
         this.loading = true;
-        this.newRepoService
+        this.listLoaded = false;
+        this.nextPageSub = this.newRepoService
             .listRepositoriesResponse(params)
             .pipe(finalize(() => (this.loading = false)))
             .subscribe(
                 (repo: __StrictHttpResponse<Array<NewRepository>>) => {
                     this.totalCount = +repo.headers.get('x-total-count');
+                    this.listLoaded = true;
                     this.repositoriesCopy = repo.body;
                     this.repositories = this.repositories.concat(
                         this.repositoriesCopy
@@ -448,6 +538,13 @@ export class RepositoryGridviewComponent
     ): void {
         if (!state || !state.page) {
             return;
+        }
+        this.loadSub?.unsubscribe();
+        this.nextPageSub?.unsubscribe();
+        this.searchReset.next();
+        // The dropped term must not stay in the box as if it were applied.
+        if (this.filterComponent) {
+            this.filterComponent.currentValue = this.lastFilteredRepoName || '';
         }
         this.pageSize = state.page.size;
         setPageSizeToLocalStorage(
@@ -481,10 +578,11 @@ export class RepositoryGridviewComponent
             params.sort = getSortingString(state);
         }
         this.loading = true;
+        this.listLoaded = false;
         if (isFirstLoadingGridView) {
             this.isFirstLoadingGridView = true;
         }
-        this.newRepoService
+        this.loadSub = this.newRepoService
             .listRepositoriesResponse(params)
             .pipe(
                 finalize(() => {
@@ -495,6 +593,7 @@ export class RepositoryGridviewComponent
             .subscribe(
                 (repo: __StrictHttpResponse<Array<NewRepository>>) => {
                     this.totalCount = +repo.headers.get('x-total-count');
+                    this.listLoaded = true;
                     this.repositories = repo.body;
                     // Do customising filtering and sorting
                     this.repositories = doFiltering<NewRepository>(
@@ -579,6 +678,31 @@ export class RepositoryGridviewComponent
         }
     }
 
+    // The guide shows only for a project the server reported as empty, unfiltered.
+    get showPushGuide(): boolean {
+        return (
+            !!this.hasCreateRepositoryPermission &&
+            !this.isProxyCacheProject &&
+            this.listLoaded &&
+            this.totalCount === 0 &&
+            !this.lastFilteredRepoName &&
+            !this.currentState?.filters?.length
+        );
+    }
+
+    // Same sections and order as the push dialog; only ids and titles are used.
+    private buildPushGuideGroups(): PushSectionGroup[] {
+        return groupPushSections(
+            pushSections('', this.projectName, key =>
+                this.appConfigService.featureEnabled(key)
+            )
+        );
+    }
+
+    openPushDialog(id: string): void {
+        this.pushButton?.open(id);
+    }
+
     getHelmChartVersionPermission(projectId: number): void {
         if (
             !this.hasSignedIn &&
@@ -586,6 +710,7 @@ export class RepositoryGridviewComponent
         ) {
             this.hasCreateRepositoryPermission = false;
             this.hasDeleteRepositoryPermission = false;
+            this.hasUpdateRepositoryPermission = false;
             return;
         }
 
@@ -601,13 +726,21 @@ export class RepositoryGridviewComponent
                 USERSTATICPERMISSION.REPOSITORY.KEY,
                 USERSTATICPERMISSION.REPOSITORY.VALUE.DELETE
             );
+        let hasUpdateRepositoryPermission =
+            this.userPermissionService.getPermission(
+                this.projectId,
+                USERSTATICPERMISSION.REPOSITORY.KEY,
+                USERSTATICPERMISSION.REPOSITORY.VALUE.UPDATE
+            );
         forkJoin(
             hasCreateRepositoryPermission,
-            hasDeleteRepositoryPermission
+            hasDeleteRepositoryPermission,
+            hasUpdateRepositoryPermission
         ).subscribe(
             permissions => {
                 this.hasCreateRepositoryPermission = permissions[0] as boolean;
                 this.hasDeleteRepositoryPermission = permissions[1] as boolean;
+                this.hasUpdateRepositoryPermission = permissions[2] as boolean;
             },
             error => this.errorHandlerService.error(error)
         );

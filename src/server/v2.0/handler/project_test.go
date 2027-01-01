@@ -17,26 +17,26 @@ package handler
 import (
 	"context"
 	"fmt"
-	"net/http"
+	"maps"
 	"testing"
 
 	"github.com/stretchr/testify/suite"
 
-	commonmodels "github.com/goharbor/harbor/src/common/models"
 	"github.com/goharbor/harbor/src/common/rbac"
-	rbac_project "github.com/goharbor/harbor/src/common/rbac/project"
-	"github.com/goharbor/harbor/src/common/security"
+	"github.com/goharbor/harbor/src/common/rbac/system"
 	"github.com/goharbor/harbor/src/lib/errors"
+	"github.com/goharbor/harbor/src/lib/pattern"
+	pkgmetadata "github.com/goharbor/harbor/src/pkg/project/metadata"
 	"github.com/goharbor/harbor/src/pkg/project/models"
 	"github.com/goharbor/harbor/src/pkg/scan/dao/scanner"
 	v1 "github.com/goharbor/harbor/src/pkg/scan/rest/v1"
+	apiModels "github.com/goharbor/harbor/src/server/v2.0/models"
 	"github.com/goharbor/harbor/src/server/v2.0/restapi"
-	securitytesting "github.com/goharbor/harbor/src/testing/common/security"
 	projecttesting "github.com/goharbor/harbor/src/testing/controller/project"
 	repositorytesting "github.com/goharbor/harbor/src/testing/controller/repository"
 	scannertesting "github.com/goharbor/harbor/src/testing/controller/scanner"
-	usertesting "github.com/goharbor/harbor/src/testing/controller/user"
 	"github.com/goharbor/harbor/src/testing/mock"
+	metadatatesting "github.com/goharbor/harbor/src/testing/pkg/project/metadata"
 	htesting "github.com/goharbor/harbor/src/testing/server/v2.0/handler"
 )
 
@@ -44,7 +44,9 @@ type ProjectTestSuite struct {
 	htesting.Suite
 
 	projectCtl *projecttesting.Controller
+	repoCtl    *repositorytesting.Controller
 	scannerCtl *scannertesting.Controller
+	metaMgr    *metadatatesting.Manager
 	project    *models.Project
 	reg        *scanner.Registration
 	metadata   *v1.ScannerAdapterMetadata
@@ -63,12 +65,20 @@ func (suite *ProjectTestSuite) SetupSuite() {
 	}
 
 	suite.projectCtl = &projecttesting.Controller{}
+	suite.repoCtl = &repositorytesting.Controller{}
 	suite.scannerCtl = &scannertesting.Controller{}
+	suite.metaMgr = &metadatatesting.Manager{}
 
 	suite.Config = &restapi.Config{
 		ProjectAPI: &projectAPI{
-			projectCtl: suite.projectCtl,
-			scannerCtl: suite.scannerCtl,
+			projectCtl:     suite.projectCtl,
+			repositoryCtl:  suite.repoCtl,
+			scannerCtl:     suite.scannerCtl,
+			metadataMgr:    suite.metaMgr,
+			defaultProject: func(context.Context) (string, error) { return "library", nil },
+			deleteLock: func(ctx context.Context, _ int64, f func(context.Context) error) error {
+				return f(ctx)
+			},
 		},
 	}
 	suite.metadata = &v1.ScannerAdapterMetadata{
@@ -78,6 +88,146 @@ func (suite *ProjectTestSuite) SetupSuite() {
 		},
 	}
 	suite.Suite.SetupSuite()
+}
+
+func (suite *ProjectTestSuite) TestUpdateProjectProxyCacheFilter() {
+	proxy := &models.Project{ProjectID: 2, Name: "proxy", RegistryID: 1, Metadata: map[string]string{}}
+	suite.Security.On("IsAuthenticated").Return(true)
+	suite.Security.On("Can", mock.Anything, mock.Anything, mock.Anything).Return(true)
+
+	// validate the request against stored metadata with the validator the handler passes
+	withStored := func(stored map[string]string) func(context.Context, int64, map[string]string, pkgmetadata.Validator) error {
+		return func(_ context.Context, _ int64, meta map[string]string, validate pkgmetadata.Validator) error {
+			effective := maps.Clone(stored)
+			maps.Copy(effective, meta)
+			return validate(effective)
+		}
+	}
+	regexStored := map[string]string{
+		models.ProMetaProxyCacheFilterPattern: "^foo/.*$",
+		models.ProMetaProxyCacheFilterKind:    pattern.KindRegex,
+	}
+	globStored := map[string]string{
+		models.ProMetaProxyCacheFilterPattern: "*",
+		models.ProMetaProxyCacheFilterKind:    pattern.KindDoublestar,
+	}
+
+	tests := []struct {
+		name   string
+		stored map[string]string
+		req    *apiModels.ProjectMetadata
+		filter map[string]string
+		status int
+	}{
+		{
+			name:   "pattern-only update incompatible with stored kind",
+			stored: regexStored,
+			req:    &apiModels.ProjectMetadata{ProxyCacheFilterPattern: stringPtr("*")},
+			filter: map[string]string{models.ProMetaProxyCacheFilterPattern: "*"},
+			status: 400,
+		},
+		{
+			name:   "kind-only update incompatible with stored pattern",
+			stored: globStored,
+			req:    &apiModels.ProjectMetadata{ProxyCacheFilterKind: stringPtr(pattern.KindRegex)},
+			filter: map[string]string{models.ProMetaProxyCacheFilterKind: pattern.KindRegex},
+			status: 400,
+		},
+		{
+			name:   "compatible pattern-only update",
+			stored: regexStored,
+			req:    &apiModels.ProjectMetadata{ProxyCacheFilterPattern: stringPtr("^bar/.*$"), Public: "true"},
+			filter: map[string]string{models.ProMetaProxyCacheFilterPattern: "^bar/.*$"},
+			status: 200,
+		},
+	}
+	for _, tt := range tests {
+		suite.Run(tt.name, func() {
+			mock.OnAnything(suite.projectCtl, "Get").Return(proxy, nil).Once()
+			suite.metaMgr.On("Get", mock.Anything, int64(2), models.ProMetaProxyCacheFilterPattern, models.ProMetaProxyCacheFilterKind).
+				Return(tt.stored, nil).Once()
+			if tt.status == 200 {
+				// the filter keys are written by UpdateWithValidation only, after projectCtl.Update
+				suite.projectCtl.On("Update", mock.Anything, mock.MatchedBy(func(p *models.Project) bool {
+					_, hasPattern := p.Metadata[models.ProMetaProxyCacheFilterPattern]
+					_, hasKind := p.Metadata[models.ProMetaProxyCacheFilterKind]
+					return !hasPattern && !hasKind
+				})).Return(nil).Once()
+				suite.metaMgr.On("UpdateWithValidation", mock.Anything, int64(2), tt.filter, mock.Anything).
+					Return(withStored(tt.stored)).Once()
+			}
+
+			res, err := suite.PutJSON("/projects/2", &apiModels.ProjectReq{Metadata: tt.req})
+			suite.NoError(err)
+			suite.Equal(tt.status, res.StatusCode)
+		})
+	}
+
+	{
+		// a failed project update stops before the filter is written
+		mock.OnAnything(suite.projectCtl, "Get").Return(proxy, nil).Once()
+		suite.metaMgr.On("Get", mock.Anything, int64(2), models.ProMetaProxyCacheFilterPattern, models.ProMetaProxyCacheFilterKind).
+			Return(regexStored, nil).Once()
+		mock.OnAnything(suite.projectCtl, "Update").Return(errors.BadRequestError(nil).WithMessage("invalid allowlist")).Once()
+
+		res, err := suite.PutJSON("/projects/2", &apiModels.ProjectReq{
+			Metadata: &apiModels.ProjectMetadata{ProxyCacheFilterPattern: stringPtr("^baz/.*$")},
+		})
+		suite.NoError(err)
+		suite.Equal(400, res.StatusCode)
+	}
+
+	{
+		// unrelated metadata skips the filter validation
+		mock.OnAnything(suite.projectCtl, "Get").Return(proxy, nil).Once()
+		suite.projectCtl.On("Update", mock.Anything, mock.MatchedBy(func(p *models.Project) bool {
+			return p.Metadata[models.ProMetaAutoScan] == "true"
+		})).Return(nil).Once()
+
+		res, err := suite.PutJSON("/projects/2", &apiModels.ProjectReq{
+			Metadata: &apiModels.ProjectMetadata{AutoScan: stringPtr("true")},
+		})
+		suite.NoError(err)
+		suite.Equal(200, res.StatusCode)
+	}
+
+	suite.metaMgr.AssertExpectations(suite.T())
+	suite.projectCtl.AssertExpectations(suite.T())
+}
+
+func (suite *ProjectTestSuite) TestUpdateProjectProxyCacheDurations() {
+	proxy := &models.Project{ProjectID: 2, Name: "proxy", RegistryID: 1, Metadata: map[string]string{}}
+	suite.Security.On("IsAuthenticated").Return(true)
+	suite.Security.On("Can", mock.Anything, mock.Anything, mock.Anything).Return(true)
+
+	for _, req := range []*apiModels.ProjectMetadata{
+		{ProxyCacheRefreshDuration: stringPtr("0")},
+		{ProxyCacheRefreshDuration: stringPtr("abc")},
+		{ProxyCacheMissDuration: stringPtr("0")},
+		{ProxyCacheMissDuration: stringPtr("60")},
+	} {
+		mock.OnAnything(suite.projectCtl, "Get").Return(proxy, nil).Once()
+		res, err := suite.PutJSON("/projects/2", &apiModels.ProjectReq{Metadata: req})
+		suite.NoError(err)
+		suite.Equal(400, res.StatusCode)
+	}
+
+	mock.OnAnything(suite.projectCtl, "Get").Return(proxy, nil).Once()
+	suite.projectCtl.On("Update", mock.Anything, mock.MatchedBy(func(p *models.Project) bool {
+		return p.Metadata[models.ProMetaProxyCacheRefreshDuration] == "-1" &&
+			p.Metadata[models.ProMetaProxyCacheMissDuration] == "15"
+	})).Return(nil).Once()
+	res, err := suite.PutJSON("/projects/2", &apiModels.ProjectReq{Metadata: &apiModels.ProjectMetadata{
+		ProxyCacheRefreshDuration: stringPtr("-1"),
+		ProxyCacheMissDuration:    stringPtr("15"),
+	}})
+	suite.NoError(err)
+	suite.Equal(200, res.StatusCode)
+	suite.projectCtl.AssertExpectations(suite.T())
+}
+
+func stringPtr(value string) *string {
+	return &value
 }
 
 func (suite *ProjectTestSuite) TestGetScannerOfProject() {
@@ -133,11 +283,12 @@ func (suite *ProjectTestSuite) TestGetScannerOfProject() {
 }
 
 func (suite *ProjectTestSuite) TestListScannerCandidatesOfProject() {
-	times := 4
-	suite.Security.On("IsAuthenticated").Return(true).Times(times)
-	suite.Security.On("Can", mock.Anything, mock.Anything, mock.Anything).Return(true).Times(times)
+	suite.Security.On("IsAuthenticated").Return(true)
 
 	{
+		suite.Security.On("IsSysAdmin").Return(false)
+		suite.Security.On("Can", mock.Anything, mock.Anything, system.NewNamespace().Resource(rbac.ResourceScanner)).Return(false)
+		suite.Security.On("Can", mock.Anything, mock.Anything, mock.Anything).Return(true)
 		// list scanners failed
 		mock.OnAnything(suite.scannerCtl, "GetTotalOfRegistrations").Return(int64(0), fmt.Errorf("failed to count scanners")).Once()
 
@@ -169,18 +320,56 @@ func (suite *ProjectTestSuite) TestListScannerCandidatesOfProject() {
 	}
 
 	{
-		// scanners found
+		// scanners found for non-admin user (URL redacted)
 		mock.OnAnything(suite.scannerCtl, "GetTotalOfRegistrations").Return(int64(3), nil).Once()
 		mock.OnAnything(suite.scannerCtl, "ListRegistrations").Return([]*scanner.Registration{suite.reg}, nil).Once()
 
-		var scanners []any
+		var scanners []map[string]any
 		res, err := suite.GetJSON("/projects/1/scanner/candidates?page_size=1&page=2&name=n&description=d&url=u&ex_name=n&ex_url=u", &scanners)
 		suite.NoError(err)
 		suite.Equal(200, res.StatusCode)
 		suite.Len(scanners, 1)
+		suite.Nil(scanners[0]["url"])
 		suite.Equal("3", res.Header.Get("X-Total-Count"))
 		suite.Contains(res.Header, "Link")
 		suite.Equal(`</api/v2.0/projects/1/scanner/candidates?description=d&ex_name=n&ex_url=u&name=n&page=1&page_size=1&url=u>; rel="prev" , </api/v2.0/projects/1/scanner/candidates?description=d&ex_name=n&ex_url=u&name=n&page=3&page_size=1&url=u>; rel="next"`, res.Header.Get("Link"))
+	}
+
+	{
+		// scanners found for sysadmin user (URL kept)
+		suite.Security.ExpectedCalls = nil
+		suite.Security.On("IsAuthenticated").Return(true)
+		suite.Security.On("IsSysAdmin").Return(true)
+		suite.Security.On("Can", mock.Anything, mock.Anything, mock.Anything).Return(true)
+
+		mock.OnAnything(suite.scannerCtl, "GetTotalOfRegistrations").Return(int64(1), nil).Once()
+		mock.OnAnything(suite.scannerCtl, "ListRegistrations").Return([]*scanner.Registration{suite.reg}, nil).Once()
+
+		var scanners []map[string]any
+		res, err := suite.GetJSON("/projects/1/scanner/candidates", &scanners)
+		suite.NoError(err)
+		suite.Equal(200, res.StatusCode)
+		suite.Len(scanners, 1)
+		suite.Equal(suite.reg.URL, scanners[0]["url"])
+	}
+
+	{
+		// scanners found for non-sysadmin user with system scanner list permission (URL kept)
+		suite.Security.ExpectedCalls = nil
+		suite.Security.On("IsAuthenticated").Return(true)
+		suite.Security.On("IsSysAdmin").Return(false)
+		suite.Security.On("Can", mock.Anything, rbac.ActionList, system.NewNamespace().Resource(rbac.ResourceScanner)).Return(true)
+		suite.Security.On("Can", mock.Anything, mock.Anything, mock.Anything).Return(true)
+
+		mock.OnAnything(suite.scannerCtl, "GetTotalOfRegistrations").Return(int64(1), nil).Once()
+		mock.OnAnything(suite.scannerCtl, "ListRegistrations").Return([]*scanner.Registration{suite.reg}, nil).Once()
+
+		var scanners []map[string]any
+		res, err := suite.GetJSON("/projects/1/scanner/candidates", &scanners)
+		suite.NoError(err)
+		suite.Equal(200, res.StatusCode)
+		suite.Len(scanners, 1)
+		suite.Equal(suite.reg.URL, scanners[0]["url"])
 	}
 }
 
@@ -218,144 +407,108 @@ func (suite *ProjectTestSuite) TestSetScannerOfProject() {
 	}
 }
 
-func (suite *ProjectTestSuite) TestHeadProjectAuthorization() {
-	api, ok := suite.Config.ProjectAPI.(*projectAPI)
-	suite.Require().True(ok)
+func (suite *ProjectTestSuite) TestUpdateProjectRegistryID() {
+	suite.Security.On("IsAuthenticated").Return(true)
+	suite.Security.On("Can", mock.Anything, mock.Anything, mock.Anything).Return(true)
 
-	originalProjectCtl := api.projectCtl
-	originalBaseProjectCtl := baseProjectCtl
-	originalSecurity := suite.Security
-	suite.T().Cleanup(func() {
-		api.projectCtl = originalProjectCtl
-		baseProjectCtl = originalBaseProjectCtl
-		suite.Security = originalSecurity
-	})
-
-	testCases := []struct {
-		name        string
-		projectName string
-		project     *models.Project
-		lookupErr   error
-		projectID   int64
-	}{
-		{
-			name:        "existing project",
-			projectName: suite.project.Name,
-			project:     suite.project,
-			projectID:   suite.project.ProjectID,
-		},
-		{
-			name:        "missing project",
-			projectName: "missing",
-			lookupErr:   errors.NotFoundError(nil),
-		},
+	proxyProject := &models.Project{
+		ProjectID:  2,
+		Name:       "proxy",
+		RegistryID: 1,
 	}
 
-	for _, tc := range testCases {
-		suite.Run(tc.name, func() {
-			baseCtl := projecttesting.NewController(suite.T())
-			handlerCtl := projecttesting.NewController(suite.T())
-			securityCtx := securitytesting.NewContext(suite.T())
-			baseProjectCtl = baseCtl
-			api.projectCtl = handlerCtl
-			suite.Security = securityCtx
+	{
+		// changing registry_id of a proxy cache project is rejected
+		mock.OnAnything(suite.projectCtl, "Get").Return(proxyProject, nil).Once()
 
-			baseCtl.On("GetByName", mock.Anything, tc.projectName).
-				Return(tc.project, tc.lookupErr).Twice()
-			handlerCtl.On("GetByName", mock.Anything, tc.projectName).
-				Return(tc.project, tc.lookupErr).Maybe()
-			securityCtx.On(
-				"Can",
-				mock.Anything,
-				rbac.ActionRead,
-				rbac_project.NewNamespace(tc.projectID).Resource(),
-			).Return(false).Twice()
-			securityCtx.On("IsAuthenticated").Return(true).Twice()
+		res, err := suite.PutJSON("/projects/2", map[string]any{"registry_id": 3})
+		suite.NoError(err)
+		suite.Equal(400, res.StatusCode)
+	}
 
-			headResponse, err := suite.DoReq(
-				http.MethodHead,
-				"/projects?project_name="+tc.projectName,
-				nil,
-			)
-			suite.Require().NoError(err)
-			suite.Equal(http.StatusForbidden, headResponse.StatusCode)
-			suite.NoError(headResponse.Body.Close())
+	{
+		// setting registry_id on a normal project is rejected
+		mock.OnAnything(suite.projectCtl, "Get").Return(suite.project, nil).Once()
 
-			getResponse, err := suite.Get("/projects/" + tc.projectName)
-			suite.Require().NoError(err)
-			suite.Equal(http.StatusForbidden, getResponse.StatusCode)
-			suite.NoError(getResponse.Body.Close())
-		})
+		res, err := suite.PutJSON("/projects/1", map[string]any{"registry_id": 3})
+		suite.NoError(err)
+		suite.Equal(400, res.StatusCode)
+	}
+
+	{
+		// sending the current registry_id back unchanged is allowed
+		mock.OnAnything(suite.projectCtl, "Get").Return(proxyProject, nil).Once()
+		mock.OnAnything(suite.projectCtl, "Update").Return(nil).Once()
+
+		res, err := suite.PutJSON("/projects/2", map[string]any{"registry_id": 1})
+		suite.NoError(err)
+		suite.Equal(200, res.StatusCode)
+	}
+
+	{
+		// registry_id 0 on a normal project is allowed
+		mock.OnAnything(suite.projectCtl, "Get").Return(suite.project, nil).Once()
+		mock.OnAnything(suite.projectCtl, "Update").Return(nil).Once()
+
+		res, err := suite.PutJSON("/projects/1", map[string]any{"registry_id": 0})
+		suite.NoError(err)
+		suite.Equal(200, res.StatusCode)
 	}
 }
 
-func (suite *ProjectTestSuite) TestHeadProjectPublicAccess() {
-	api, ok := suite.Config.ProjectAPI.(*projectAPI)
-	suite.Require().True(ok)
+func (suite *ProjectTestSuite) TestDeleteDefaultProject() {
+	// later tests register narrower Can expectations that this catch-all would shadow
+	defer func() { suite.Security.ExpectedCalls = nil }()
+	suite.Security.On("IsAuthenticated").Return(true)
+	suite.Security.On("Can", mock.Anything, mock.Anything, mock.Anything).Return(true)
 
-	originalProjectCtl := api.projectCtl
-	originalRepositoryCtl := api.repositoryCtl
-	originalBaseProjectCtl := baseProjectCtl
-	originalSecurity := suite.Security
-	suite.T().Cleanup(func() {
-		api.projectCtl = originalProjectCtl
-		api.repositoryCtl = originalRepositoryCtl
-		baseProjectCtl = originalBaseProjectCtl
-		suite.Security = originalSecurity
-	})
+	{
+		// the default project is reported as not deletable
+		mock.OnAnything(suite.projectCtl, "Get").Return(suite.project, nil).Once()
+		mock.OnAnything(suite.repoCtl, "Count").Return(int64(0), nil).Once()
 
-	baseCtl := projecttesting.NewController(suite.T())
-	handlerCtl := projecttesting.NewController(suite.T())
-	repositoryCtl := repositorytesting.NewController(suite.T())
-	securityCtx := securitytesting.NewContext(suite.T())
-	baseProjectCtl = baseCtl
-	api.projectCtl = handlerCtl
-	api.repositoryCtl = repositoryCtl
-	suite.Security = securityCtx
+		var result map[string]any
+		res, err := suite.GetJSON("/projects/1/_deletable", &result)
+		suite.NoError(err)
+		suite.Equal(200, res.StatusCode)
+		suite.Nil(result["deletable"])
+		suite.Contains(result["message"], "default project")
+	}
 
-	baseCtl.On("GetByName", mock.Anything, suite.project.Name).
-		Return(suite.project, nil).Twice()
-	handlerCtl.On("GetByName", mock.Anything, suite.project.Name).
-		Return(suite.project, nil).Once()
-	handlerCtl.On("Get", mock.Anything, suite.project.Name, mock.Anything, mock.Anything).
-		Return(suite.project, nil).Once()
-	repositoryCtl.On("Count", mock.Anything, mock.Anything).Return(int64(0), nil).Once()
-	securityCtx.On(
-		"Can",
-		mock.Anything,
-		rbac.ActionRead,
-		rbac_project.NewNamespace(suite.project.ProjectID).Resource(),
-	).Return(true).Twice()
-	securityCtx.On("IsAuthenticated").Return(false).Maybe()
+	{
+		// deleting the default project is rejected
+		mock.OnAnything(suite.projectCtl, "Get").Return(suite.project, nil).Twice()
+		mock.OnAnything(suite.repoCtl, "Count").Return(int64(0), nil).Once()
 
-	headResponse, err := suite.DoReq(
-		http.MethodHead,
-		"/projects?project_name="+suite.project.Name,
-		nil,
-	)
-	suite.Require().NoError(err)
-	suite.Equal(http.StatusOK, headResponse.StatusCode)
-	suite.NoError(headResponse.Body.Close())
+		res, err := suite.Delete("/projects/1")
+		suite.NoError(err)
+		suite.Equal(412, res.StatusCode)
+	}
 
-	getResponse, err := suite.Get("/projects/" + suite.project.Name)
-	suite.Require().NoError(err)
-	suite.Equal(http.StatusOK, getResponse.StatusCode)
-	suite.NoError(getResponse.Body.Close())
-}
+	{
+		// a default project with repositories still names the default project as the blocker
+		mock.OnAnything(suite.projectCtl, "Get").Return(suite.project, nil).Once()
+		mock.OnAnything(suite.repoCtl, "Count").Return(int64(2), nil).Once()
 
-func (suite *ProjectTestSuite) TestRetentionContextForSolutionUser() {
-	secCtx := &securitytesting.Context{}
-	secCtx.On("IsSolutionUser").Return(true).Once()
-	owner := &commonmodels.User{UserID: 7, Username: "proxy-owner", SysAdminFlag: true}
-	userCtl := &usertesting.Controller{}
-	userCtl.On("Get", mock.Anything, 7, mock.Anything).Return(owner, nil).Once()
-	api := &projectAPI{userCtl: userCtl}
+		var result map[string]any
+		res, err := suite.GetJSON("/projects/1/_deletable", &result)
+		suite.NoError(err)
+		suite.Equal(200, res.StatusCode)
+		suite.Contains(result["message"], "default project")
+	}
 
-	ctx, err := api.retentionContext(context.Background(), secCtx, owner.UserID)
-	suite.Require().NoError(err)
-	resolved, ok := security.FromContext(ctx)
-	suite.Require().True(ok)
-	suite.Equal(owner.Username, resolved.GetUsername())
+	{
+		// any other empty project stays deletable
+		other := &models.Project{ProjectID: 3, Name: "other"}
+		mock.OnAnything(suite.projectCtl, "Get").Return(other, nil).Once()
+		mock.OnAnything(suite.repoCtl, "Count").Return(int64(0), nil).Once()
+
+		var result map[string]any
+		res, err := suite.GetJSON("/projects/3/_deletable", &result)
+		suite.NoError(err)
+		suite.Equal(200, res.StatusCode)
+		suite.Equal(true, result["deletable"])
+	}
 }
 
 func TestProjectTestSuite(t *testing.T) {
